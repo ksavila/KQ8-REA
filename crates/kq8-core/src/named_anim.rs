@@ -313,6 +313,29 @@ impl NamedAnimPlayer {
         true
     }
 
+    /// Return a scripted Special sequence to this actor's own movements.
+    pub fn request_base_list(&mut self) {
+        if let Some(lists) = self.lists.as_mut() {
+            let end = lists.ranges.values().filter(|r| r.start > 0).map(|r| r.start).min().unwrap_or(self.movements.len());
+            let base = 0..end;
+            lists.pending = (base != lists.active).then_some(base);
+        }
+    }
+
+    pub fn active_list_name(&self) -> Option<&str> {
+        let lists = self.lists.as_ref()?;
+        lists.ranges.iter().find(|(_, range)| *range == &lists.active).map(|(name, _)| name.as_str())
+    }
+
+    /// Restore a saved animation without restarting its current movement.
+    pub fn restore_active_list(&mut self, file: &str) -> bool {
+        let Some(lists) = self.lists.as_mut() else { return false };
+        let Some(range) = lists.ranges.get(&file.to_ascii_lowercase()) else { return false };
+        lists.active = range.clone();
+        lists.pending = None;
+        true
+    }
+
     /// Enable the frame-driven movement of a character. Both Temple 4
     /// Lucreto placements use the same physical backwards stagger.
     pub fn character_steps(&mut self, class: kq8_data::characters::Class) {

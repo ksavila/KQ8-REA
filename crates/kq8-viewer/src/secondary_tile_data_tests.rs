@@ -176,7 +176,7 @@ fn original_secondary_tile_data_matrix() {
         let expected: BTreeMap<_, _> = text.lines().filter_map(|line| {
             let words: Vec<_> = line.split('#').next()?.split_whitespace().collect();
             (words.len() == 6 && words[0].eq_ignore_ascii_case("sendEvent") && words[4] == "2403")
-                .then(|| (words[2].to_ascii_lowercase(), words[1].parse::<f64>().unwrap()))
+                .then(|| (words[2].to_ascii_lowercase(), f64::from(words[1].parse::<f32>().unwrap())))
         }).collect();
         assert_eq!(cues.iter().map(|e| (e.target.to_ascii_lowercase(), e.due)).collect::<BTreeMap<_, _>>(), expected);
         assert!(south.world.requests.iter().any(|r| matches!(r, Request::ConnorAuto { auto, .. } if auto.target == [92640.0, 149100.0])));

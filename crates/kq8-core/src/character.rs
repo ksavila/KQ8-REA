@@ -177,6 +177,7 @@ pub struct Character {
     /// Special list items not handled yet, and the movement it waits for.
     special: VecDeque<String>,
     special_playing: Option<String>,
+    special_list_file: Option<String>,
     rng: Rng,
     /// The point it is turning to (rule 23), if any.
     pub turn_to: Option<[f32; 2]>,
@@ -196,6 +197,8 @@ pub struct Character {
     /// `colliderMask`, default 0x42 / 0x281F), set by the loader.
     pub collision_type: u32,
     pub collision_mask: u32,
+    /// Explicit collisionShape=2 uses the placed bounds for movement contacts.
+    pub box_collision: bool,
     /// Its `BOUNDS.KQ` box (rule 9), set by the loader; `None` = no box
     /// (never solid).
     pub bounds: Option<([f32; 3], [f32; 3])>,
@@ -365,6 +368,7 @@ impl Character {
             random_pending: false,
             special: VecDeque::new(),
             special_playing: None,
+            special_list_file: None,
             pre_special_stop: false,
             prepared_next: None,
             rng: Rng::new(seed),
@@ -376,6 +380,7 @@ impl Character {
             hits_buildings: false,
             collision_type: kq8_data::characters::CHARACTER_TYPE,
             collision_mask: kq8_data::characters::CHARACTER_MASK,
+            box_collision: false,
             bounds: None,
             falling_from: None,
             mover_started: false,
@@ -384,6 +389,23 @@ impl Character {
             fight: None,
             unborn: false,
         }
+    }
+
+    /// As an obstacle for other movers. Q222: the Swamp talker's scripted
+    /// spot is inside a stack cylinder but clear of its authored bounds.
+    /// Treat shape 2 as the same box used by objects. Original dispatch
+    /// for this override is still unverified.
+    pub(crate) fn movement_collider(&self, name: &str, placement: crate::collide::Placement) -> Option<crate::collide::CylinderCollider> {
+        use crate::collide::{BoxCollider, ColliderKind, CylinderCollider};
+        let (min, max) = self.bounds?;
+        let mut body = CylinderCollider::from_box(name, placement.position, min, max, self.collision_type, self.collision_mask);
+        if self.box_collision {
+            body.box_shape = Some(std::sync::Arc::new(BoxCollider {
+                name: name.into(), min, max, placement,
+                kind: ColliderKind { collision_type: self.collision_type, collision_mask: self.collision_mask, ..Default::default() },
+            }));
+        }
+        Some(body)
     }
 
     /// Scripted collision changes and restored fields share the loader's
@@ -1092,6 +1114,7 @@ impl Character {
             self.wait_at = None;
             self.special = list.split(',').map(str::trim).filter(|w| !w.is_empty()).map(str::to_string).collect();
             self.special_playing = None;
+            self.special_list_file = None;
             notes.push(format!("state Special, list '{list}' ({} items)", self.special.len()));
             self.start_up_in_state(player, &mut notes);
             self.special_next(player, &mut notes);
@@ -1129,8 +1152,19 @@ impl Character {
     /// used up → Wait.
     fn special_next(&mut self, player: &mut NamedAnimPlayer, notes: &mut Vec<String>) {
         while let Some(item) = self.special.pop_front() {
-            if item.to_ascii_lowercase().starts_with("animlist") {
-                notes.push(format!("Special item '{item}': other movement lists for characters are not built (none in Daventry); skipped"));
+            if let Some(file) = item.to_ascii_lowercase().strip_prefix("animlist=").map(str::to_owned) {
+                self.special_list_file = Some(file.clone());
+                notes.push(format!("Special item '{item}': prepared {file}"));
+                continue;
+            }
+            if item.eq_ignore_ascii_case("AnimListOn") {
+                let found = self.special_list_file.as_deref().is_some_and(|file| player.request_list(file));
+                notes.push(format!("Special item '{item}': {}", if found { "selected for next movement" } else { "list unavailable" }));
+                continue;
+            }
+            if item.eq_ignore_ascii_case("AnimListOff") {
+                player.request_base_list();
+                notes.push(format!("Special item '{item}': own list selected for next movement"));
                 continue;
             }
             if item.eq_ignore_ascii_case("Inv") {
@@ -1151,6 +1185,8 @@ impl Character {
             return;
         }
         notes.push("Special list used up".into());
+        player.request_base_list();
+        self.special_list_file = None;
         self.enter_wait(player, notes);
     }
 }
@@ -1269,6 +1305,7 @@ fn times(a: &[[f32; 3]; 3], b: &[[f32; 3]; 3]) -> [[f32; 3]; 3] {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::collide::Placement;
     use crate::named_anim::tests::movement;
 
     #[test]
@@ -1699,6 +1736,30 @@ pub(crate) mod tests {
         run(&mut c, &mut p, n, 17, &mut log);
         assert_eq!(c.state, State::Wait, "{log:?}");
         assert!(p.movement_name().eq_ignore_ascii_case("stop"));
+    }
+
+    #[test]
+    fn character_special_uses_named_animation_list_and_returns_to_own_list() {
+        let mut c = character(0x20);
+        let mut p = NamedAnimPlayer::new("Weirdling", vec![
+            movement("stop", 0., 1., true, true, vec![]),
+            movement("pike0", 0., 1., false, false, vec![]),
+            movement("pike4", 0., 1., false, false, vec![]),
+        ], 0, Placement::at([0.; 3]));
+        p.set_lists("weird.anm", [("pikeanim.anm".into(), 1..3)].into());
+        let line = c.set_state(&mut p, "Special", &["AnimList=pikeanim.anm,AnimListOn,pike0,pike4".into()], 0.);
+        assert!(line.contains("selected for next movement"), "{line}");
+        assert_eq!((p.current, p.movement_name()), (1, "pike0"));
+        let mut notes = Vec::new();
+        p.phase = 1.;
+        p.playing = false;
+        c.after_end(&mut p, "pike0", &mut notes);
+        assert_eq!((p.current, p.movement_name()), (2, "pike4"));
+        p.phase = 1.;
+        p.playing = false;
+        c.after_end(&mut p, "pike4", &mut notes);
+        assert_eq!(c.state, State::Wait);
+        assert_eq!((p.current, p.movement_name()), (0, "Stop"));
     }
 
     #[test]

@@ -69,6 +69,7 @@ fn fixture(
     let mut menu = Menu::open(path, vec![], false, &mut log).unwrap();
     menu.art.resize(false);
     menu.options = Some(options_menu::Screen::open(path, &menu.art).unwrap());
+    let original_graphics = graphics_menu::Screen::open(path, &menu.art).unwrap();
     let mut settings = Preferences::load(path).settings;
     settings.graphics.mode = saved.into();
     settings.graphics.high_resolution = false;
@@ -93,6 +94,7 @@ fn fixture(
     app.init_resource::<crate::world_build::WorldChange>();
     app.insert_resource(runtime);
     app.insert_resource(gui);
+    app.insert_resource(RetainedGraphics(original_graphics));
     crate::display_mode::register(&mut app, crate::display_mode::Capabilities { high: false });
     menu.image =
         app.world_mut()

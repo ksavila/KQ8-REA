@@ -52,20 +52,31 @@ use kq8_data::world_script::Vars;
 /// remaining commands listed below. Each only writes a log
 /// line and leaves 0 in `$Console::Return`. `KQMonster::checkInventory`,
 /// `deleteObject` and `KQObject::setHidden` were stubs until 3e-2; the
-/// world handles them now. Commands that answer a question (`exist`,
-/// `checkSave`, ...) are not stubs: they stay unknown (error line,
-/// result 1) until they are studied; `getloc` and `checkDistance` are
-/// handled by the world.
-pub const STUBS: [&str; 3] = [
+/// world handles them now. Commands that answer a question stay
+/// unknown until studied. The world handles `getloc`, `checkDistance`
+/// and `checkSave`.
+pub const STUBS: [&str; 2] = [
     // `addMapIcon` was here until M6 6d-2; `earnTeleport`,
     // `teleportersEarned`, `onTeleport`, `offTeleport` until 6d-7.
-    "preloadShape",
     // Daventry's trap scripts (3d-3). `KQMusic::push` / `pop` were here
     // until M3 3h-5, the `KQConner::setRope*` commands until M6 6a-1.
     "KQGame::letCatchUp",
     // Item commands of later milestones (3e-2). `KQObject::changeBmp` was
     // here until batch 2 D-6.
     "KQObject::setGroupsAlways",
+];
+
+/// Resource hints from the original engine. The Rust loader retains its
+/// own resources. These calls report success without evicting live data.
+/// See KQ8R 630600e, docs/behaviour/script-commands.md, cache commands.
+pub const CACHE_HINTS: &[&str] = &[
+    "preloadShape",
+    "preloadResource",
+    "KQObject::preloadResources",
+    "purgeResource",
+    "purgeResources",
+    "lockShape",
+    "lockInterior",
 ];
 
 /// Words a command may have (`anim-scripts.md` rule 18).
@@ -79,6 +90,9 @@ pub const RETURN: &str = "Console::Return";
 
 /// What a running script needs from the game.
 pub trait ScriptHost {
+    /// A named script was found and is about to run. Unlike
+    /// `call_entered`, this includes ordinary nested script calls.
+    fn script_entered(&mut self, _script: &str, _args: &[String]) {}
     /// Observe the authoritative variables before synchronous host effects.
     /// This also covers whole-state initialization/replacement between calls.
     fn variables_changed(&mut self, _vars: &Vars) {}
@@ -107,6 +121,9 @@ pub trait ScriptHost {
     /// Run until another synchronous script is needed, or completion. A final
     /// variable result is exposed through take_vars only when the work ends.
     fn resume_continuation(&mut self, _token: u64) -> Option<(String, Vec<String>)> { None }
+    /// A synchronous host-requested script is about to run. Paired with
+    /// `call_returned`, including when that script cannot be read.
+    fn call_entered(&mut self, _script: &str, _args: &[String]) {}
     /// A synchronous host-requested script has returned, before the
     /// command following it runs (e.g. a loaded trap's Init).
     fn call_returned(&mut self, _script: &str, _args: &[String]) {}
@@ -160,6 +177,7 @@ impl Scripts {
             host.log(format!("script {name}: not found"));
             return false;
         };
+        host.script_entered(name, args);
         let text: String = bytes.iter().map(|&b| b as char).collect();
         let mut blocks: Vec<Block> = Vec::new();
         for (n, raw) in text.lines().enumerate() {
@@ -325,6 +343,10 @@ impl Scripts {
                 host.log(format!("{at}: echo {}", words[1..].join(" ")));
                 Some("0".into())
             }
+            c if CACHE_HINTS.contains(&c) => {
+                host.log(format!("{at}: cache hint (managed by loader): {}", words.join(" ")));
+                Some("0".into())
+            }
             c if STUBS.contains(&c) => {
                 host.log(format!("{at}: stub (later milestone, nothing done): {}", words.join(" ")));
                 Some("0".into())
@@ -364,6 +386,7 @@ impl Scripts {
         host.variables_changed(&self.vars);
         for (script, args) in host.take_calls() {
             host.log(format!("{at}: runs {script} {} at once", args.join(" ")));
+            host.call_entered(&script, &args);
             self.run(&script, &args, host, depth + 1);
             host.call_returned(&script, &args);
         }
@@ -374,6 +397,7 @@ impl Scripts {
                 host.variables_changed(&self.vars);
                 let Some((script, args)) = call else { break };
                 host.log(format!("{at}: resumes synchronous {script} {}", args.join(" ")));
+                host.call_entered(&script, &args);
                 self.run(&script, &args, host, depth + 1);
                 host.call_returned(&script, &args);
             }
@@ -710,10 +734,26 @@ endif
     }
 
     #[test]
+    fn cache_requests_succeed_without_swallowing_other_commands() {
+        let (s, h) = run(
+            "preloadShape a.kqs\npreloadResource b.kqs\nKQObject::preloadResources Connor\n\
+             lockShape a.kqs\nlockInterior c.dig\npurgeResources 0\npurgeResource a.kqs\n\
+             set Done $Console::Return\npurgeResourceTypo a.kqs\n",
+            &[],
+            &[],
+        );
+        assert_eq!(s.vars.get("Done"), Some("0"));
+        assert_eq!(h.log.iter().filter(|l| l.contains("cache hint")).count(), 7);
+        let errors: Vec<_> = h.log.iter().filter(|l| l.contains("ERROR unknown command")).collect();
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0].contains("purgeResourceTypo"));
+    }
+
+    #[test]
     fn console_return_and_if_on_any_command() {
         let (s, _) = run("test a == b\nset Saved $Console::Return\nif preloadShape item\nset Inv zero\nendif\n", &[], &[]);
         assert_eq!(s.vars.get("Saved"), Some("-1"), "a false text == with the left word first (Q54)");
-        assert_eq!(s.vars.get("Inv"), Some("zero"), "a stub leaves 0, so the branch is taken");
+        assert_eq!(s.vars.get("Inv"), Some("zero"), "a cache hint leaves 0, so the branch is taken");
         // An unknown command fails; its `if` branch is skipped.
         let (s, h) = run("if noSuchCommand 1\nset A ran\nendif\n", &[], &[]);
         assert_eq!(s.vars.get("A"), None);
@@ -791,7 +831,13 @@ endif
         assert!((40..=47).contains(&a.world.connor_stats.unwrap().stats.0[0]));
         assert!(a.run_script("bbdgtrap.cs", &args(&["bridge", "On"])));
         a.update();
-        assert!(a.world.connor_stats.unwrap().stats.dead() && a.world.connor_dying);
+        // Entering the death state normalizes health to zero after lethal damage.
+        assert_eq!(a.world.connor_stats.unwrap().stats.0[0], 0);
+        assert!(a.world.connor_dying && a.world.connor_death_entered);
+        assert!(a.world.requests.iter().any(|request| matches!(
+            request,
+            crate::active::Request::ConnorDies { .. }
+        )));
     }
 
     #[test]

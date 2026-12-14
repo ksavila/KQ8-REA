@@ -33,6 +33,14 @@ fn trap<'a>(record: &'a Value, name: &str) -> &'a Value {
         .find(|state| state["name"] == name).unwrap_or_else(|| panic!("missing {name}"))
 }
 
+fn pending_cue<'a>(record: &'a Value, target: &str, marker: &str) -> Option<&'a Value> {
+    record["waiting"].as_array()?.iter().find(|event| {
+        event["target"].as_str().is_some_and(|name| name.eq_ignore_ascii_case(target))
+            && event["kind"] == "KQCueEvent"
+            && event["data"].as_array().is_some_and(|data| data.first().is_some_and(|value| value == marker))
+    })
+}
+
 /// Sum all mushroom stacks for each read-only inventory query.
 fn observed_mushrooms(log: &str) -> Vec<i64> {
     let mut counts = Vec::new();
@@ -172,6 +180,10 @@ fn cottage_door_mushrooms_and_castle_round_trip() {
         "--console", "move Connor 0 201770 263155 11249 0 0 1.57,22",
         "--click", "smlchst3,31",
         "--console", "KQObject::collision portaltp +1,44",
+        // This cue is due long after the round trip; travel must retain it.
+        "--console", "sendEvent 10000 Condoor KQCueEvent 98765 0,50",
+        // Leave before this cue is due; returning must service it before Begin.
+        "--console", "sendEvent .25 Condoor KQCueEvent 98766 0,65",
         "--console", "move Connor 0 158400 308505 9720 0 0 3.14,65",
         "--key", "popup:yes,65",
         "--key", "menu:down:down:down:enter:release:enter:release:escape:type=Castle:enter:release:escape,100",
@@ -186,6 +198,12 @@ fn cottage_door_mushrooms_and_castle_round_trip() {
     let departure = trap(&away["kept"]["daventry"]["traps"], "portaltp");
     assert_eq!(departure["mask"], 5);
     assert_eq!(departure["inside"], serde_json::json!([]));
+    let before_return = pending_cue(&away["kept"]["daventry"]["script_events"], "Condoor", "98765")
+        .unwrap_or_else(|| panic!("Daventry cue lost on departure; inspect {}", root.display()));
+    let expected_deadline = before_return["deadline"].clone();
+    assert!(away["kept"]["daventry"]["script_events"]["clock"].is_string());
+    assert!(pending_cue(&away["kept"]["daventry"]["script_events"], "Condoor", "98766").is_some(),
+        "near-due cue must remain pending while Daventry is away");
     // Reload the castle slot in a fresh process while Daventry is absent.
     let returned = run("home", &[
         "--menu-input", "down,enter,release,down,enter,release", "--frames", "2400",
@@ -213,6 +231,14 @@ fn cottage_door_mushrooms_and_castle_round_trip() {
     );
     assert!(returned.contains("Save screen -> Save(3, \"Home\")") && returned.contains("Quit, cue="));
     let home = checkpoint(3);
+    let after_return = pending_cue(&home["script_events"], "Condoor", "98765")
+        .unwrap_or_else(|| panic!("Daventry cue lost on return; inspect {}", root.display()));
+    assert_eq!(after_return["deadline"], expected_deadline, "return keeps the original absolute deadline");
+    assert!(pending_cue(&home["script_events"], "Condoor", "98766").is_none(),
+        "startup service must consume the due cue before the returned save");
+    let service = returned.find("world change: Daventry: serviced ").expect("returned startup service log");
+    let begin = returned.find("world.cs Daventry Begin").expect("returned Begin log");
+    assert!(service < begin, "startup queue service precedes first-frame Begin");
     assert_eq!(trap(&home["traps"], "portaltp")["mask"], 5);
     assert_eq!(trap(&home["kept"]["castled"]["traps"], "portalt2")["inside"], serde_json::json!([]));
     verify_cottage(&home);

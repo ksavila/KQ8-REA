@@ -14,6 +14,8 @@ pub struct ModeFlags {
     pub script_locked: bool,
     pub resume_after_script: bool,
     #[serde(default)]
+    pub scripted_first_person_pair: bool,
+    #[serde(default)]
     pub rope_locked: bool,
     #[serde(default)]
     pub resume_after_rope: bool,

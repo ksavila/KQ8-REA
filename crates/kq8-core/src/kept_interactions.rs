@@ -34,8 +34,49 @@ pub struct KeptInteractions {
     swamp_tiles: BTreeMap<String,crate::tile_objects::SwampTile>,
     #[serde(default)]
     lava_tiles: BTreeMap<String,KeptLava>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    push_tiles: Option<crate::push_tile::PushTiles>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     building_types: BTreeMap<String, u32>,
+    /// Script changes to ordinary object click/collision bits, such as
+    /// Barren's tradepost clock while Connor stands in its trigger.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    object_types: BTreeMap<String, u32>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    clickable_types: BTreeMap<String, u32>,
+}
+
+#[cfg(test)]
+mod object_type_tests {
+    use super::*;
+    use crate::active::{Active, Clickable};
+
+    fn world() -> Active {
+        let clock = Clickable::plain("tradclck", "KQObject", [-4200.0, -100.0, -210.0],
+            [4200.0, 150.0, 1500.0], Placement::at([143409.0, 131081.0, 2169.0]), 0x21);
+        Active::new(Default::default(), vec![], vec![clock], ["tradclck".into()],
+            Vec::<(String, Vec<u8>)>::new())
+    }
+
+    #[test]
+    fn tradepost_clock_click_bit_survives_save_and_legacy_slot_keeps_default() {
+        let mut a = world();
+        a.console_command("KQObject::collisionType tradclck -32", "tw_trap3.cs On");
+        assert_eq!(a.world.collision_type_of("tradclck"), Some(0x01));
+        let saved: KeptInteractions = serde_json::from_slice(
+            &serde_json::to_vec(&KeptInteractions::take(&a.world)).unwrap()).unwrap();
+        assert!(saved.valid_object_types());
+        let mut restored = world();
+        saved.restore_object_types(&mut restored.world);
+        assert_eq!(restored.world.collision_type_of("tradclck"), Some(0x01));
+        let legacy: KeptInteractions = serde_json::from_str("{\"doors\":{},\"chests\":{}}").unwrap();
+        let mut old = world();
+        legacy.restore_object_types(&mut old.world);
+        assert_eq!(old.world.collision_type_of("tradclck"), Some(0x21));
+        let mut invalid = saved;
+        invalid.clickable_types.insert("bad\nname".into(), 1);
+        assert!(!invalid.valid_object_types());
+    }
 }
 
 #[derive(Debug,Clone,Serialize,Deserialize)]
@@ -171,6 +212,8 @@ struct KeptChest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Playback {
     movement: String,
+    #[serde(default)]
+    active_list: Option<String>,
     requested: String,
     phase: f32,
     waiting: Option<String>,
@@ -193,6 +236,7 @@ impl Playback {
     pub(crate) fn take(p: &NamedAnimPlayer) -> Self {
         Self {
             movement: p.movement().map(|m| m.name.clone()).unwrap_or_default(),
+            active_list: p.active_list_name().map(str::to_owned),
             requested: p.current_name.clone(),
             phase: p.phase,
             waiting: p.waiting.clone(),
@@ -207,6 +251,7 @@ impl Playback {
         }
     }
     pub(crate) fn restore(&self, p: &mut NamedAnimPlayer) {
+        if let Some(list) = &self.active_list { p.restore_active_list(list); }
         p.current = p
             .movements
             .iter()
@@ -223,6 +268,117 @@ impl Playback {
         p.random_speed = self.random_speed;
         p.chosen.clone_from(&self.chosen);
         p.in_transition.clone_from(&self.in_transition);
+    }
+}
+
+#[cfg(test)]
+mod playback_list_tests {
+    use super::*;
+    use crate::named_anim::tests::movement;
+
+    fn player() -> NamedAnimPlayer {
+        let mut p = NamedAnimPlayer::new("Weirdling", vec![
+            movement("stop", 0., 1., true, true, vec![]),
+            movement("pike0", 0., 1., false, false, vec![]),
+            movement("pike4", 0., 1., false, false, vec![]),
+        ], 0, Placement::at([0.; 3]));
+        p.set_lists("weird.anm", [("pikeanim.anm".into(), 1..3)].into());
+        p
+    }
+
+    #[test]
+    fn saved_special_motion_restores_its_animation_bank() {
+        let mut played = player();
+        assert!(played.request_list("pikeanim.anm"));
+        played.start("pike0");
+        played.phase = 0.4;
+        let saved: Playback = serde_json::from_slice(&serde_json::to_vec(&Playback::take(&played)).unwrap()).unwrap();
+        let mut loaded = player();
+        saved.restore(&mut loaded);
+        assert_eq!((loaded.active_list_name(), loaded.current, loaded.phase), (Some("pikeanim.anm"), 1, 0.4));
+        assert_eq!(loaded.start("pike4").index, 2);
+    }
+}
+
+#[cfg(test)]
+mod push_tile_tests {
+    use super::*;
+    use crate::active::Active;
+    use crate::push_tile::{Direction, PushTiles, TILE_NAMES};
+
+    #[test]
+    fn hall_of_order_cells_survive_checkpoint_roundtrip() {
+        let initial = [21, 32, 31, 12, 11, 23, 33, 13, 22];
+        let tiles = PushTiles::from_entries(TILE_NAMES.into_iter().zip(initial)
+            .map(|(name, cell)| (name.into(), cell))).unwrap();
+        let mut world = Active::new(Default::default(), vec![], vec![], [],
+            Vec::<(String, Vec<u8>)>::new());
+        world.world.push_tiles = Some(tiles.clone());
+        world.world.push_tiles.as_mut().unwrap().push("order01", Direction::Right);
+        let saved: KeptInteractions = serde_json::from_slice(
+            &serde_json::to_vec(&KeptInteractions::take(&world.world)).unwrap()).unwrap();
+        assert!(saved.valid_animations());
+        let mut restored = Active::new(Default::default(), vec![], vec![], [],
+            Vec::<(String, Vec<u8>)>::new());
+        restored.world.push_tiles = Some(tiles);
+        saved.restore_animations(&mut restored.world);
+        assert_eq!(restored.world.push_tiles.unwrap().cells["order01"], 22);
+    }
+
+    #[test]
+    fn hall_of_order_locks_on_the_winning_push_and_survives_two_saves() {
+        fn fresh() -> Active {
+            let almost = [11, 12, 13, 20, 21, 22, 31, 32, 33];
+            let mut a = Active::new(Default::default(), vec![], vec![], [],
+                Vec::<(String, Vec<u8>)>::new());
+            a.world.push_tiles = Some(PushTiles::from_entries(TILE_NAMES.into_iter()
+                .zip(almost).map(|(name, cell)| (name.into(), cell))).unwrap());
+            a.add_anims(TILE_NAMES.into_iter().zip(almost).map(|(name, cell)| {
+                use crate::named_anim::tests::movement;
+                let stop = movement("stop", 0., 0., true, true, vec![]);
+                let mut right = movement("right", 0., 1., false, true, vec![]);
+                for step in right.frame_steps.iter_mut().skip(1) { step.p[0] = 52.; }
+                let base = Placement::at(PushTiles::cell_center(cell).unwrap());
+                crate::active::AnimObject {
+                    player: NamedAnimPlayer::new(name, vec![stop, right], 0, base),
+                    script: None, gone: false, character: None, translucency: None,
+                }
+            }));
+            a
+        }
+        let mut active = fresh();
+        assert!(active.push_call_at("order04", [-1.0, 0.0]));
+        let cue = active.world.queue.take_due(0.0).unwrap();
+        assert_eq!(cue.target, "door03a");
+        assert_eq!(cue.kind, "KQCueEvent");
+        assert_eq!(cue.data, ["1", "0"]);
+        // An interrupted slide must keep its physical position, even
+        // though the puzzle already knows the destination cells.
+        for _ in 0..7 { active.update(); }
+        let midway = active.world.anims[3].player.placement().position;
+        assert!(midway[0] > 98_440. && midway[0] < 99_220.);
+        active.world.requests.clear();
+        for attempt in 0..=2 {
+            if attempt > 0 {
+                let bytes = serde_json::to_vec(&KeptInteractions::take(&active.world)).unwrap();
+                let saved: KeptInteractions = serde_json::from_slice(&bytes).unwrap();
+                assert!(saved.valid_animations());
+                active = fresh();
+                saved.restore_animations(&mut active.world);
+            }
+            // Reproduce the recorded post-key push on the bottom row.
+            assert!(!active.push_call_at("order09", [1.0, 0.0]));
+            let tiles = active.world.push_tiles.as_ref().unwrap();
+            assert!(tiles.solved && tiles.is_solved());
+            assert_eq!(active.world.anims[3].player.placement().position, midway);
+            assert!(active.world.queue.is_empty(), "the door must not toggle twice");
+            assert!(active.world.requests.is_empty(), "no further Connor push animation");
+        }
+        for _ in 0..20 { active.update(); }
+        for (anim, cell) in active.world.anims.iter().zip(crate::push_tile::SOLVED_CELLS) {
+            assert_eq!(anim.player.movement_name(), "stop");
+            assert_eq!(anim.player.placement().position, PushTiles::cell_center(cell).unwrap());
+        }
     }
 }
 
@@ -264,6 +420,29 @@ impl KeptInteractions {
         })
     }
 
+    pub fn valid_object_types(&self) -> bool {
+        let valid = |types: &BTreeMap<String, u32>| types.len() <= 16384 && types.keys().all(|name| {
+            !name.is_empty() && name.len() <= 1024 && name == &name.to_ascii_lowercase()
+                && !name.chars().any(char::is_control)
+        });
+        valid(&self.object_types) && valid(&self.clickable_types)
+    }
+
+    /// Apply before the first trap update. A saved inside-trap set does not
+    /// fire On again, so its collisionType change must come from the slot.
+    pub fn restore_object_types(&self, w: &mut WorldState) {
+        for o in &mut w.objects {
+            if let Some(&saved) = self.object_types.get(&o.name().to_ascii_lowercase()) {
+                o.collision_type = saved;
+            }
+        }
+        for c in &mut w.clickables {
+            if let Some(&saved) = self.clickable_types.get(&c.name.to_ascii_lowercase()) {
+                c.collision_type = saved;
+            }
+        }
+    }
+
     /// Restore the saved type before registering a building, including one
     /// brought in later by a script's loadKQ command.
     pub fn restore_building_types(&self, w: &mut WorldState) {
@@ -276,6 +455,8 @@ impl KeptInteractions {
     }
 
     pub fn valid_animations(&self) -> bool {
+        self.push_tiles.as_ref().is_none_or(crate::push_tile::PushTiles::valid)
+        &&
         self.swamp_tiles.len()<=16384 && self.swamp_tiles.iter().all(|(name,t)|!name.is_empty() && name.len()<1024 && t.damage_factor.is_finite())
         && self.lava_tiles.len()<=16384 && self.lava_tiles.iter().all(|(name,t)|!name.is_empty() && name.len()<1024 && t.tile.valid() && t.animation.valid())
         && self.animations.len() <= 16384 && self.animations.iter().all(|(name, saved)| {
@@ -286,6 +467,9 @@ impl KeptInteractions {
 
     /// Fresh models have been loaded; retained ordinary playback precedes Init.
     pub fn restore_animations(&self, w: &mut WorldState) {
+        if w.push_tiles.is_some() {
+            if let Some(tiles) = &self.push_tiles { w.push_tiles = Some(tiles.clone()); }
+        }
         for (name,tile) in &self.swamp_tiles {
             if let Some(live)=w.swamp_tiles.get_mut(name) {
                 let scripted=live.has_script;*live=tile.clone();live.has_script=scripted;live.last_contact=0.;
@@ -301,7 +485,8 @@ impl KeptInteractions {
         }
         for object in &mut w.anims {
             let key = object.player.name.to_ascii_lowercase();
-            if object.gone || object.character.is_some() || !w.persistent_stat_objects.contains(&key) { continue; }
+            let tile = w.push_tiles.as_ref().is_some_and(|tiles| tiles.cells.contains_key(&key));
+            if object.gone || object.character.is_some() || !(tile || w.persistent_stat_objects.contains(&key)) { continue; }
             if let Some(saved) = self.animations.get(&key) {
                 saved.animation.restore(&mut object.player);
                 object.player.delete_when_done = saved.delete_when_done;
@@ -425,7 +610,10 @@ impl KeptInteractions {
         }).map(|(name, stats)| (name.clone(), ObjectCombat { stats: *stats, last_hit: w.object_hit_kinds.get(name).copied() })).collect();
         let eligible = |name: &str| {
             let key = name.to_ascii_lowercase();
-            w.persistent_stat_objects.contains(&key) && w.known.contains(&key) && !w.is_gone(name)
+            // The ordered loader registers the Hall of Order board separately
+            // from stat-bearing objects. Save the slide as well as its cell.
+            let tile = w.push_tiles.as_ref().is_some_and(|tiles| tiles.cells.contains_key(&key));
+            (tile || w.persistent_stat_objects.contains(&key)) && w.known.contains(&key) && !w.is_gone(name)
         };
         let animations = w.objects.iter().filter(|o| !o.gone && eligible(o.name()))
             .map(|o| (o.name().to_ascii_lowercase(), OrdinaryAnimation { animation: Playback::take(&o.player), delete_when_done: o.delete_when_done }))
@@ -440,7 +628,11 @@ impl KeptInteractions {
         }).collect();
         let on_fire = Some(w.on_fire.iter().filter(|name| name.as_str() != "connor" && w.known.contains(*name) && !w.is_gone(name)).cloned().collect());
         let building_types = w.buildings.iter().map(|b| (b.name.to_ascii_lowercase(), b.collision_type)).collect();
-        Self { doors, chests, visibility, special_actors: SpecialActor::capture_world(w), object_stats, animations,on_fire,swamp_tiles,lava_tiles,building_types }
+        let object_types = w.objects.iter().filter(|o| !o.gone)
+            .map(|o| (o.name().to_ascii_lowercase(), o.collision_type)).collect();
+        let clickable_types = w.clickables.iter().filter(|c| !c.gone)
+            .map(|c| (c.name.to_ascii_lowercase(), c.collision_type)).collect();
+        Self { doors, chests, visibility, special_actors: SpecialActor::capture_world(w), object_stats, animations,on_fire,swamp_tiles,lava_tiles,push_tiles:w.push_tiles.clone(),building_types,object_types,clickable_types }
     }
 
     pub fn restore_special_actors(&self, w: &mut WorldState) {

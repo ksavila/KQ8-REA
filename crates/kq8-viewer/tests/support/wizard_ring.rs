@@ -203,14 +203,12 @@ pub(super) fn enter_dead_city() -> PathBuf {
     assert!(viewer.contains("davgate4 gets Accept"));
     assert!(viewer.contains("world read: DeadCity"));
     let doors = log(&play, "ReachedDeadCity", "doors.log");
-    assert_eq!(
-        doors
-            .matches(&format!(
-                "shadbat.cs line 10: deleteObject {ring_name}: item gone"
-            ))
-            .count(),
-        1
-    );
+    // A deleted item survives until the trap departure events are delivered.
+    let request = format!("shadbat.cs line 10: {ring_name}: item deletion requested");
+    let removed = format!("{ring_name}: item destruction completed after trap departures");
+    assert_eq!(doors.matches(&request).count(), 1);
+    assert_eq!(doors.matches(&removed).count(), 1);
+    assert!(doors.find(&request).unwrap() < doors.find(&removed).unwrap());
     let (restored, _) = leg(&play, 3, "DeadCityReload", 60, &[]);
     for state in [&arrived, &restored] {
         assert_eq!(state["world"], "DeadCity");

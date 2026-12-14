@@ -13,7 +13,6 @@
     {"name":"Northern trail","xy":[191800,313300],"radius":260},
     {"name":"East end of the northern trail","xy":[205400,311300],"radius":260},
     {"name":"Western approach to the hero hill","xy":[218600,307300],"radius":230},
-    {"name":"Below the hero hill","xy":[220600,306500],"radius":210},
     {"name":"Foot of the tomb steps","xy":[225500,306500],"radius":1600,"inventory_slot":2},
     {"name":"Hero tomb guard","xy":[225854,308000],"radius":2350,"fight":"sprigan","big_swing":true},
     {"name":"Hero tomb door","xy":[225804,309917],"radius":1800,"break_object":"tombdor2","big_swing":false},

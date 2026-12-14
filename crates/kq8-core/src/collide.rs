@@ -311,7 +311,7 @@ impl BuildingCollider {
 
 /// An object's collision box (from `BOUNDS.KQ`) and placement. The box
 /// turns with the object.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BoxCollider {
     pub name: String,
     pub min: [f32; 3],
@@ -437,6 +437,9 @@ impl BoxCollider {
 #[derive(Debug, Clone, PartialEq)]
 pub struct CylinderCollider {
     pub name: String,
+    /// An explicit character shape override (Q222). Shared by the scene's
+    /// per-update copies, absent for ordinary cylinders.
+    pub box_shape: Option<std::sync::Arc<BoxCollider>>,
     /// The cylinder's foot on its axis: the other's position, raised by
     /// its box's lowest z.
     pub position: [f32; 3],
@@ -477,6 +480,7 @@ impl CylinderCollider {
         let top = balls.heights.last().map_or(max[2], |h| h + r);
         CylinderCollider {
             name: name.to_string(),
+            box_shape: None,
             position: [position[0], position[1], position[2] + bottom.trunc()],
             collision_type,
             collision_mask,
@@ -490,6 +494,7 @@ impl CylinderCollider {
     /// [`BoxCollider::line_hit`]). For line tests through characters
     /// (`character-movement.md` rule 7, mask 0xB; M5 5a-2).
     pub fn line_hit(&self, from: [f32; 3], to: [f32; 3]) -> Option<[f32; 3]> {
+        if let Some(b) = &self.box_shape { return b.line_hit(from, to); }
         let c = self.position;
         let (bottom, top) = (c[2], c[2] + self.height);
         let r2 = self.radius * self.radius;
@@ -535,6 +540,7 @@ impl CylinderCollider {
     /// The rough check, only to save time: does the box `lo..hi`
     /// (`BallStack::reach`) overlap the cylinder's box widened by `r`?
     pub fn overlaps(&self, r: f32, lo: [f32; 3], hi: [f32; 3]) -> bool {
+        if let Some(b) = &self.box_shape { return b.overlaps(r, lo, hi); }
         let p = self.position;
         let reach = self.radius + r;
         let (cmin, cmax) = ([p[0] - reach, p[1] - reach, p[2] - r], [p[0] + reach, p[1] + reach, p[2] + self.height + r]);
@@ -551,6 +557,12 @@ impl CylinderCollider {
     /// the movement. The contact is pulled back 25 (`PULL_BACK`).
     pub fn sweep(&self, stack: &BallStack, from: [f32; 3], to: [f32; 3]) -> CylinderSweep {
         let mut out = CylinderSweep::default();
+        if let Some(b) = &self.box_shape {
+            if let Some(ObjectHit::Contact(hit)) = b.sweep(stack, from, to) {
+                out.contact = Some(hit);
+            }
+            return out;
+        }
         let mv = sub(to, from);
         if mv.iter().all(|v| v.abs() < CYLINDER_MIN_MOVE) {
             return out;

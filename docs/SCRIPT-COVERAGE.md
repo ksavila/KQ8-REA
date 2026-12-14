@@ -7,25 +7,25 @@ What the game's scripts (`.cs`) and object files (`.kq`) ask of the program, fro
 - **Commands and Connor's states**: each was run once in an empty world, with a real line from the data. *built* = our build handles the word (it can still be partial or a stand-in); *stub* = accepted, does nothing yet; **missing** = "unknown command" in our log.
 - **Event kinds, script calls, classes**: *named* = the exact word appears quoted in our code (a hint only); **not named** = nowhere in our code.
 - **Start-up scripts** (`newWorld.cs` and the scripts it names, e.g. `permwrld.cs`, `worldvar.cs`) are read by our world loader, which acts on a few commands (`loadKQ`, `set`, `move`, items, …) and only counts the rest; a command used only there is marked *start-up only*. A command also used during play was probed as above.
-- "loading hint?": the name looks like a loading or memory instruction with nothing to see; to be confirmed by session A.
+- Cache hints return success and leave asset lifetime to the Rust loader. The label *loading hint?* marks other commands whose purpose still needs confirmation.
 
 ## Summary per world
 
 | World | Scripts | Commands used | Missing (uses) | Stub (uses) | Connor states not built |
 | --- | ---: | ---: | --- | --- | --- |
-| Daventry | 174 | 92 | 6 (7) | 1 (1) | — |
+| Daventry | 174 | 92 | 5 (6) | 1 (1) | — |
 | CastleD | 17 | 29 | 3 (5) | 0 (0) | — |
 | DeadCity | 281 | 97 | 4 (4) | 1 (1) | — |
-| Swamp | 93 | 82 | 6 (7) | 0 (0) | — |
+| Swamp | 93 | 82 | 5 (5) | 0 (0) | — |
 | Gnome | 111 | 79 | 5 (5) | 1 (1) | — |
 | Barren | 118 | 88 | 4 (4) | 0 (0) | — |
-| IceWorld | 78 | 86 | 5 (5) | 1 (29) | — |
+| IceWorld | 78 | 86 | 4 (4) | 1 (29) | — |
 | Snowexit | 13 | 35 | 4 (4) | 0 (0) | — |
-| temple1 | 59 | 51 | 5 (6) | 0 (0) | — |
-| temple2 | 37 | 55 | 6 (8) | 0 (0) | — |
-| temple3 | 30 | 45 | 6 (8) | 0 (0) | — |
-| temple4 | 17 | 68 | 6 (6) | 0 (0) | — |
-| Common | 30 | 14 | 1 (1) | 0 (0) | — |
+| temple1 | 59 | 51 | 4 (4) | 0 (0) | — |
+| temple2 | 37 | 55 | 4 (4) | 0 (0) | — |
+| temple3 | 30 | 45 | 4 (4) | 0 (0) | — |
+| temple4 | 17 | 68 | 4 (4) | 0 (0) | — |
+| Common | 30 | 14 | 0 (0) | 0 (0) | — |
 
 Not counted as commands: 139 calls of other scripts by name, 0 lines starting with a variable. Loading hints are left out of the summary's counts.
 
@@ -34,26 +34,22 @@ Not counted as commands: 139 calls of other scripts by name, 0 lines starting wi
 | Command | Status | Uses (start-up) | Worlds | First seen in |
 | --- | --- | ---: | --- | --- |
 | `setLoadProgress` | **missing** (loading hint?) | 256 (254) | Daventry 73, CastleD 4, DeadCity 8, Swamp 4, Gnome 8, Barren 64, IceWorld 61, Snowexit 4, temple1 7, temple2 7, temple3 8, temple4 8 | `Daventry/NEWWORLD.CS` |
-| `purgeResource` | **missing** (loading hint?) | 124 (0) | Daventry 31, IceWorld 51, temple2 3, temple4 39 | `Daventry/Shadow.cs` |
-| `KQObject::preloadResources` | **missing** (loading hint?) | 46 (37) | Daventry 18, DeadCity 16, Gnome 6, Barren 6 | `Daventry/AX.CS` |
-| `preloadResource` | **missing** (loading hint?) | 27 (0) | Daventry 23, DeadCity 2, Swamp 2 | `Daventry/WIZARD.CS` |
 | `KQGame::selectScreen` | **missing** | 13 (0) | Daventry 1, CastleD 2, DeadCity 1, Swamp 1, Gnome 1, Barren 1, IceWorld 1, Snowexit 1, temple1 1, temple2 1, temple3 1, temple4 1 | `Daventry/WORLD.CS` |
 | `blackOut` | **missing** | 13 (0) | Daventry 1, CastleD 2, DeadCity 1, Swamp 1, Gnome 1, Barren 1, IceWorld 1, Snowexit 1, temple1 1, temple2 1, temple3 1, temple4 1 | `Daventry/WORLD.CS` |
 | `loadPalette` | **missing** (loading hint?) | 12 (0) | Daventry 1, CastleD 1, DeadCity 1, Swamp 1, Gnome 1, Barren 1, IceWorld 1, Snowexit 1, temple1 1, temple2 1, temple3 1, temple4 1 | `Daventry/WORLD.CS` |
 | `newSky` | **missing** | 12 (0) | Daventry 1, CastleD 1, DeadCity 1, Swamp 1, Gnome 1, Barren 1, IceWorld 1, Snowexit 1, temple1 1, temple2 1, temple3 1, temple4 1 | `Daventry/WORLD.CS` |
 | `resetHazeColor` | **missing** | 11 (0) | Daventry 1, DeadCity 1, Swamp 1, Gnome 1, Barren 1, IceWorld 1, Snowexit 1, temple1 1, temple2 1, temple3 1, temple4 1 | `Daventry/WORLD.CS` |
-| `setFirstPerson` | **missing** | 8 (0) | Swamp 2, temple1 2, temple2 2, temple3 2 | `Swamp/SWDOOR.CS` |
-| `KQCamera::setHeight` | **missing** | 3 (0) | temple3 2, temple4 1 | `temple3/traphz1.cs` |
-| `purgeResources` | **missing** | 3 (0) | IceWorld 1, temple2 2 | `IceWorld/icelord.cs` |
-| `checkSave` | **missing** | 2 (0) | Daventry 1, Common 1 | `Daventry/savegmh.cs` |
 | `mouseAction` | **missing** | 2 (0) | Daventry 2 | `Daventry/AX.CS` |
-| `KQCamera::setHeight2` | **missing** | 1 (0) | temple4 1 | `temple4/archon.cs` |
 | `beep` | **missing** | 1 (0) | Swamp 1 | `Swamp/BOILOIL.CS` |
 | `cls` | **missing** | 1 (0) | Gnome 1 | `Gnome/EMPTYLOC.CS` |
-| `preloadShape` | stub (loading hint?) | 309 (0) | Daventry 76, DeadCity 7, Swamp 1, Gnome 10, Barren 44, IceWorld 97, temple2 22, temple4 52 | `Daventry/miltrap1.cs` |
 | `KQGame::letCatchUp` | stub | 32 (0) | Daventry 1, DeadCity 1, Gnome 1, IceWorld 29 | `Daventry/WATERTP.CS` |
-| `lockShape` | start-up only: counted, not run (loading hint?) | 379 (379) | Daventry 71, DeadCity 49, Gnome 48, Barren 43, IceWorld 86, temple1 50, temple2 32 | `Daventry/PERMWRLD.CS` |
-| `lockInterior` | start-up only: counted, not run (loading hint?) | 112 (112) | Daventry 26, DeadCity 18, Swamp 6, Gnome 16, Barren 16, IceWorld 9, temple1 10, temple2 5, temple3 6 | `Daventry/PERMWRLD.CS` |
+| `preloadShape` | cache hint (acknowledged only) | 309 (0) | Daventry 76, DeadCity 7, Swamp 1, Gnome 10, Barren 44, IceWorld 97, temple2 22, temple4 52 | `Daventry/miltrap1.cs` |
+| `purgeResource` | cache hint (acknowledged only) | 124 (0) | Daventry 31, IceWorld 51, temple2 3, temple4 39 | `Daventry/Shadow.cs` |
+| `KQObject::preloadResources` | cache hint (acknowledged only) | 46 (37) | Daventry 18, DeadCity 16, Gnome 6, Barren 6 | `Daventry/AX.CS` |
+| `preloadResource` | cache hint (acknowledged only) | 27 (0) | Daventry 23, DeadCity 2, Swamp 2 | `Daventry/WIZARD.CS` |
+| `purgeResources` | cache hint (acknowledged only) | 3 (0) | IceWorld 1, temple2 2 | `IceWorld/icelord.cs` |
+| `lockShape` | start-up only: counted, not run | 379 (379) | Daventry 71, DeadCity 49, Gnome 48, Barren 43, IceWorld 86, temple1 50, temple2 32 | `Daventry/PERMWRLD.CS` |
+| `lockInterior` | start-up only: counted, not run | 112 (112) | Daventry 26, DeadCity 18, Swamp 6, Gnome 16, Barren 16, IceWorld 9, temple1 10, temple2 5, temple3 6 | `Daventry/PERMWRLD.CS` |
 | `alias` | start-up only: counted, not run | 45 (45) | Daventry 13, DeadCity 3, Swamp 6, Gnome 7, Barren 8, IceWorld 4, temple2 3, temple4 1 | `Daventry/NEWWORLD.CS` |
 | `;KQMonster::inventory` | start-up only: counted, not run (typo in the original?) | 11 (11) | Snowexit 11 | `Snowexit/WORLDINV.CS` |
 | `KQObject::setGroupsAlways` | start-up only: counted, not run | 1 (1) | Daventry 1 | `Daventry/NEWWORLD.CS` |
@@ -140,6 +136,7 @@ Not counted as commands: 139 calls of other scripts by name, 0 lines starting wi
 | `KQMonster::preSpecial` | built | 8 (0) | Swamp 1, Gnome 4, Barren 2, IceWorld 1 | `Swamp/Swhnchmn.cs` |
 | `KQObject::lightOnFire` | built | 8 (0) | DeadCity 4, temple4 4 | `DeadCity/coalTRAP.CS` |
 | `loadObject` | built | 8 (0) | Daventry 4, Gnome 1, IceWorld 3 | `Daventry/SPRGNBOW.CS` |
+| `setFirstPerson` | built | 8 (0) | Swamp 2, temple1 2, temple2 2, temple3 2 | `Swamp/SWDOOR.CS` |
 | `KQMonster::setCanTurn` | built | 6 (0) | IceWorld 4, temple4 2 | `IceWorld/grate.cs` |
 | `earnTeleport` | built | 6 (0) | Daventry 1, DeadCity 1, Swamp 1, Gnome 2, IceWorld 1 | `Daventry/KeepDoor.cs` |
 | `getConnorFlag` | built | 6 (0) | Daventry 3, Barren 1, IceWorld 1, temple2 1 | `Daventry/drawings.cs` |
@@ -151,6 +148,7 @@ Not counted as commands: 139 calls of other scripts by name, 0 lines starting wi
 | `tileExit` | built | 5 (0) | DeadCity 2, Swamp 3 | `DeadCity/DDOOR4.CS` |
 | `useAlternateLightmap` | built | 5 (0) | Gnome 4, temple4 1 | `Gnome/fusebox.cs` |
 | `KQCamera::setCamRelObj` | built | 3 (0) | Barren 3 | `Barren/gongtp1.cs` |
+| `KQCamera::setHeight` | built | 3 (0) | temple3 2, temple4 1 | `temple3/traphz1.cs` |
 | `KQConner::endJump` | built | 3 (0) | Daventry 1, Barren 2 | `Daventry/miltrap1.cs` |
 | `KQConner::runTo` | built | 3 (0) | Barren 2, IceWorld 1 | `Barren/tiletpn2.cs` |
 | `KQMap::stopLoc` | built | 3 (0) | DeadCity 3 | `DeadCity/DDOOR4.CS` |
@@ -164,10 +162,12 @@ Not counted as commands: 139 calls of other scripts by name, 0 lines starting wi
 | `KQConner::removeFromTrap` | built | 2 (0) | Barren 1, IceWorld 1 | `Barren/Elevator.cs` |
 | `KQConner::setRequiredWeaponMode` | built | 2 (0) | DeadCity 2 | `DeadCity/towSklTp.CS` |
 | `KQObject::setFootStepSound` | built | 2 (0) | temple1 2 | `temple1/sloshtrp.cs` |
+| `checkSave` | built | 2 (0) | Daventry 1, Common 1 | `Daventry/savegmh.cs` |
 | `deadHallTeleport` | built | 2 (0) | DeadCity 2 | `DeadCity/DDOOR4.CS` |
 | `goldCoinPersists` | built | 2 (0) | Gnome 2 | `Gnome/apothgnm.cs` |
 | `pauseAnim` | built | 2 (0) | Daventry 2 | `Daventry/OUTDOOR.CS` |
 | `playAvi` | built | 2 (0) | Snowexit 1, temple4 1 | `Snowexit/PORTAL4.CS` |
+| `KQCamera::setHeight2` | built | 1 (0) | temple4 1 | `temple4/archon.cs` |
 | `KQConner::JumpDir` | built | 1 (0) | Daventry 1 | `Daventry/miltrap1.cs` |
 | `KQConner::addImmunity` | built | 1 (0) | Swamp 1 | `Swamp/WHISP.CS` |
 | `KQConner::checkInvisible` | built | 1 (0) | DeadCity 1 | `DeadCity/SKINGTP.CS` |
@@ -251,17 +251,11 @@ Not counted as commands: 139 calls of other scripts by name, 0 lines starting wi
 | `KQAnimLoopList` | **not named** | 749 | Daventry 96, CastleD 11, DeadCity 192, Swamp 59, Gnome 78, Barren 152, IceWorld 64, Snowexit 2, temple1 28, temple2 26, temple3 26, temple4 9, Common 6 | `Daventry/Alchdoor.KQ` |
 | `KQLips` | **not named** | 61 | Daventry 3, CastleD 1, DeadCity 14, Gnome 16, Barren 8, IceWorld 5, Snowexit 1, temple1 2, temple2 2, temple3 4, temple4 4, Common 1 | `Daventry/Girl.KQ` |
 | `KQCollider` | **not named** | 35 | Daventry 3, DeadCity 27, Swamp 3, Gnome 1, Common 1 | `Daventry/davgate1.KQ` |
-| `KQCamMover` | **not named** | 12 | Daventry 1, CastleD 1, DeadCity 1, Swamp 1, Gnome 1, Barren 1, IceWorld 1, Snowexit 1, temple1 1, temple2 1, temple3 1, temple4 1 | `Daventry/cam3rd.kq` |
 | `KQEnvInfo` | **not named** | 12 | Daventry 1, CastleD 1, DeadCity 1, Swamp 1, Gnome 1, Barren 1, IceWorld 1, Snowexit 1, temple1 1, temple2 1, temple3 1, temple4 1 | `Daventry/envInfo.kq` |
-| `KQWorldInventory` | **not named** | 12 | Daventry 1, CastleD 1, DeadCity 1, Swamp 1, Gnome 1, Barren 1, IceWorld 1, Snowexit 1, temple1 1, temple2 1, temple3 1, temple4 1 | `Daventry/worldinv.kq` |
-| `KQPushTile` | **not named** | 9 | temple3 9 | `temple3/order01.kq` |
-| `KQHazer` | **not named** | 7 | DeadCity 3, Swamp 3, Gnome 1 | `DeadCity/brighaze.KQ` |
 | `KQConAnimList` | **not named** | 6 | Common 6 | `Common/Connor.kq` |
 | `KQInventoryItem` | **not named** | 5 | Common 5 | `Common/Connor.kq` |
-| `RiverControl` | **not named** | 4 | DeadCity 4 | `DeadCity/rivercn2.kq` |
 | `KQPersistManager` | **not named** | 2 | CastleD 1, Barren 1 | `CastleD/ALLFILES.KQ` |
 | `KQBoundingBoxManager` | **not named** | 1 | Common 1 | `Common/BOUNDS.KQ` |
-| `KQConner` | **not named** | 1 | Common 1 | `Common/Connor.kq` |
 | `KQConnerInventory` | **not named** | 1 | Common 1 | `Common/Connor.kq` |
 | `KQCreditsScreen` | **not named** | 1 | Common 1 | `Common/credits.KQ` |
 | `KQGamePlayScreen` | **not named** | 1 | Common 1 | `Common/Gplayscr.kq` |
@@ -290,18 +284,24 @@ Not counted as commands: 139 calls of other scripts by name, 0 lines starting wi
 | `KQAudibleObject` | named | 14 | Daventry 6, DeadCity 1, Swamp 2, Gnome 2, temple4 3 | `Daventry/fountsnd.kq` |
 | `KQWorld` | named | 14 | Common 14 | `Common/Barren.kq` |
 | `KQParticleCatcher` | named | 13 | Daventry 3, IceWorld 10 | `Daventry/Cottage2.kq` |
+| `KQCamMover` | named | 12 | Daventry 1, CastleD 1, DeadCity 1, Swamp 1, Gnome 1, Barren 1, IceWorld 1, Snowexit 1, temple1 1, temple2 1, temple3 1, temple4 1 | `Daventry/cam3rd.kq` |
 | `KQHammer` | named | 12 | Daventry 1, CastleD 1, DeadCity 1, Swamp 1, Gnome 1, Barren 1, IceWorld 1, Snowexit 1, temple1 1, temple2 1, temple3 1, temple4 1 | `Daventry/PRhammer.kq` |
 | `KQMonsterManager` | named | 12 | Daventry 1, CastleD 1, DeadCity 1, Swamp 1, Gnome 1, Barren 1, IceWorld 1, Snowexit 1, temple1 1, temple2 1, temple3 1, temple4 1 | `Daventry/MONSTERS.KQ` |
 | `KQMusic` | named | 12 | Daventry 1, CastleD 1, DeadCity 1, Swamp 1, Gnome 1, Barren 1, IceWorld 1, Snowexit 1, temple1 1, temple2 1, temple3 1, temple4 1 | `Daventry/MUSIC.KQ` |
 | `KQOrbitObj` | named | 12 | Daventry 9, Common 3 | `Daventry/orbit10.kq` |
+| `KQWorldInventory` | named | 12 | Daventry 1, CastleD 1, DeadCity 1, Swamp 1, Gnome 1, Barren 1, IceWorld 1, Snowexit 1, temple1 1, temple2 1, temple3 1, temple4 1 | `Daventry/worldinv.kq` |
 | `KQChest` | named | 10 | Daventry 4, Swamp 4, IceWorld 2 | `Daventry/jar.kq` |
+| `KQPushTile` | named | 9 | temple3 9 | `temple3/order01.kq` |
 | `KQGeometryTalker` | named | 7 | Daventry 2, DeadCity 1, Swamp 1, IceWorld 3 | `Daventry/Ugly.KQ` |
+| `KQHazer` | named | 7 | DeadCity 3, Swamp 3, Gnome 1 | `DeadCity/brighaze.KQ` |
 | `KQSwampTile` | named | 5 | Swamp 5 | `Swamp/gastrap1.KQ` |
 | `KQSpiriTrap` | named | 4 | DeadCity 4 | `DeadCity/spirtp1.kq` |
+| `RiverControl` | named | 4 | DeadCity 4 | `DeadCity/rivercn2.kq` |
 | `KQSkinList` | named | 3 | Common 3 | `Common/Connor.kq` |
 | `KQDragonHead` | named | 2 | IceWorld 2 | `IceWorld/draglhed.kq` |
 | `KQMandragorRoot` | named | 2 | Swamp 2 | `Swamp/mandrtl.KQ` |
 | `KQBoulder` | named | 1 | Gnome 1 | `Gnome/boulder.kq` |
+| `KQConner` | named | 1 | Common 1 | `Common/Connor.kq` |
 | `KQDeath` | named | 1 | DeadCity 1 | `DeadCity/DEATH.KQ` |
 | `KQDragonBody` | named | 1 | IceWorld 1 | `IceWorld/dragbody.kq` |
 | `KQLavaTile` | named | 1 | Barren 1 | `Barren/lavatile.KQ` |

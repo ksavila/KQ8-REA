@@ -4,6 +4,14 @@ use super::*;
 use crate::events::{SavedEvents, STARTUP_SERVICE_SECONDS};
 
 impl WorldState {
+    /// The ordered loader finished this trap's inline Init (or there was no
+    /// script to call). Queue only this trap's ordinary post-Init lookup.
+    pub fn finish_loaded_trap_init(&mut self, index: usize) {
+        if index < self.traps.len() {
+            self.queue_trap_lookup(index, "trap Init");
+        }
+    }
+
     /// Existing numerical fixtures advance elapsed time independently of the
     /// diagnostic counter. This is not restoration's deadline-shifting command.
     #[cfg(test)]
@@ -75,6 +83,15 @@ impl WorldState {
         } else {
             self.note("legacy saved world: historical simulation clock unavailable; keeping current clock");
         }
+        self.prepare_saved_listeners(saved)
+    }
+
+    /// Install saved listener names before restored objects run Init. The
+    /// generated return script moves the clock separately at its own line.
+    pub fn prepare_saved_listeners(&mut self, saved: &SavedEvents) -> Result<(), String> {
+        if !saved.valid() {
+            return Err("invalid saved world events".into());
+        }
         self.pending_end_loop_listeners = saved
             .listeners()
             .iter()
@@ -135,6 +152,28 @@ impl WorldState {
         Ok(())
     }
 
+    /// On return to a region, relative character timers need the old world
+    /// clock. Saved event targets, in turn, need the newly rebuilt monsters.
+    pub fn restore_returning_actors(
+        &mut self,
+        placed: &[SavedPlacedCharacter],
+        spawned: &[SavedMonster],
+        events: Option<SavedEvents>,
+    ) {
+        let events = events.filter(|saved| match self.prepare_saved_world(saved) {
+            Ok(()) => true,
+            Err(error) => {
+                self.note(error);
+                false
+            }
+        });
+        self.restore_placed_characters(placed);
+        self.restore_spawned_monsters(spawned);
+        if let Some(events) = events {
+            self.finish_saved_events(events);
+        }
+    }
+
     /// Compatibility for callers not yet migrated to ordered loader phases.
     /// Cannot retroactively make saved fields precede already-run object Init.
     pub fn restore_events(&mut self, saved: SavedEvents) {
@@ -142,6 +181,10 @@ impl WorldState {
             self.note(e);
             return;
         }
+        self.finish_saved_events(saved);
+    }
+
+    fn finish_saved_events(&mut self, saved: SavedEvents) {
         let pending: Vec<_> = self.pending_end_loop_listeners.keys().cloned().collect();
         for name in pending {
             self.finish_saved_object_init(&name);
@@ -153,14 +196,6 @@ impl WorldState {
 }
 
 impl Active {
-    /// The ordered loader has completed this trap's inline Init. Unlike the
-    /// bulk helper, this posts only that trap's ordinary lookup request.
-    pub fn finish_loaded_trap_init(&mut self, index: usize) {
-        if index < self.world.traps.len() {
-            self.world.queue_trap_lookup(index, "trap Init");
-        }
-    }
-
     /// After all inline startup/Load statements; before unpause/first-frame Begin.
     /// Only queued work runs: no animation, controller, potion or diagnostic tick.
     pub fn service_startup_queue(&mut self) -> Result<usize, String> {

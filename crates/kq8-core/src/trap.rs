@@ -109,6 +109,40 @@ pub enum VisitorShape<'a> {
     Box([[f32; 3]; 3]),
 }
 
+/// A live collider already present when an ordered trap begins collision
+/// participation. It owns its shape so registration can pause for an On
+/// script and resume with the next collider (Q201/Q203).
+#[derive(Debug, Clone)]
+pub struct RegistrationContact {
+    pub name: String,
+    pub collision_type: u32,
+    pub collision_detail: u32,
+    pub active: bool,
+    pub position: [f32; 3],
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+    pub shape: RegistrationShape,
+}
+
+#[derive(Debug, Clone)]
+pub enum RegistrationShape {
+    Balls(BallStack),
+    OrientedBalls(BallStack, [[f32; 3]; 3]),
+    Box([[f32; 3]; 3]),
+}
+
+impl RegistrationContact {
+    pub fn visitor(&self) -> Visitor<'_> {
+        let shape = match &self.shape {
+            RegistrationShape::Balls(balls) => VisitorShape::Balls(balls),
+            RegistrationShape::OrientedBalls(balls, rotation) => VisitorShape::OrientedBalls(balls, *rotation),
+            RegistrationShape::Box(rotation) => VisitorShape::Box(*rotation),
+        };
+        Visitor { name: &self.name, collision_type: self.collision_type,
+            from: self.position, position: self.position, min: self.min, max: self.max, shape }
+    }
+}
+
 /// What one check found, for the log, and the script call it leads to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Check {

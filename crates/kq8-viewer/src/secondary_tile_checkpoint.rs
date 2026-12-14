@@ -8,16 +8,21 @@ pub struct SavedSecondaryTile {
     pose:SavedControllerPose,mode:Mode,rock:Option<Rock>,
 }
 impl SavedSecondaryTile {
-    pub fn valid(&self)->bool {
+    pub fn validation_error(&self)->Option<&'static str> {
         let safe=|s:&str|!s.is_empty() && s.len()<1024 && !s.chars().any(char::is_control);
         let choice=|c:&Choice|c.point.into_iter().all(f32::is_finite) && c.cell.is_none_or(|c|(-2..=7).contains(&c.col) && (-1..=6).contains(&c.row));
         let stage=match &self.stage {Stage::Keys=>true,Stage::Turning(c)=>choice(c),Stage::Pending{choice:c,motion}|Stage::Jumping{choice:c,motion}=>choice(c) && safe(motion),Stage::Throwing=>self.kind==Kind::Swamp && self.rock.is_some()};
-        stage && self.pose.valid() && matches!(self.mode,Mode::Free|Mode::Special|Mode::Throw)
-            && self.remembered.as_deref().is_none_or(safe) && self.highlighted.is_none_or(|c|self.kind.actual(c))
-            && self.sequence.revealed<128 && self.sequence.previous.is_none_or(|p|kq8_core::secondary_tiles::PRIMES.iter().any(|(_,q)|*q==p))
-            && self.saved_projectile.as_deref().is_none_or(safe)
-            && self.rock.as_ref().is_none_or(|r|safe(&r.file) && safe(&r.throw) && r.aim.into_iter().all(f32::is_finite))
+        if !stage {return Some("stage or jump destination");}
+        if !self.pose.valid() {return Some("controller pose");}
+        if !matches!(self.mode,Mode::Free|Mode::Special|Mode::Throw) {return Some("Connor mode");}
+        if !self.remembered.as_deref().is_none_or(safe) {return Some("remembered movement");}
+        if !self.highlighted.is_none_or(|c|self.kind.actual(c)) {return Some("highlighted tile");}
+        if self.sequence.revealed>=128 || !self.sequence.previous.is_none_or(|p|kq8_core::secondary_tiles::PRIMES.iter().any(|(_,q)|*q==p)) {return Some("prime sequence");}
+        if !self.saved_projectile.as_deref().is_none_or(safe) {return Some("saved projectile");}
+        if !self.rock.as_ref().is_none_or(|r|safe(&r.file) && safe(&r.throw) && r.aim.into_iter().all(f32::is_finite)) {return Some("Rock throw");}
+        None
     }
+    pub fn valid(&self)->bool {self.validation_error().is_none()}
 }
 impl ConnorSim {
     pub fn saved_secondary_tile(&self)->Option<SavedSecondaryTile> {

@@ -104,6 +104,10 @@ pub struct Journey {
     pub kill_tip: bool,
     pub god_mode: bool,
     pub ai_off: bool,
+    /// Carried between worlds, but a saved game cannot mark a fresh
+    /// session as already saved.
+    #[serde(skip)]
+    pub saved_this_session: bool,
     /// The game-wide script variables (rule 13): name, value.
     pub vars: Vec<(String, String)>,
 }
@@ -159,6 +163,7 @@ impl Journey {
             help_history: Some(help),
             god_mode: w.god_mode,
             ai_off: w.ai_off,
+            saved_this_session: w.saved_this_session,
             vars: vars.iter().filter(|(n, _)| !belongs_to_world(n, from)).map(|(n, v)| (n.to_string(), v.to_string())).collect(),
         }
     }
@@ -252,6 +257,7 @@ impl Journey {
 
         w.god_mode = self.god_mode;
         w.ai_off = self.ai_off;
+        w.saved_this_session = self.saved_this_session;
         let mut set = 0;
         for (n, v) in &self.vars {
             if vars.get(n).is_none() {
@@ -337,6 +343,24 @@ numItems=2
         assert!(!belongs_to_world("KQWorld::SaveGameName", "Daventry"));
         assert!(!belongs_to_world("Swamp::Thing", "Daventry"));
         assert!(!belongs_to_world("KQGame::runOptimal", "Daventry"));
+    }
+
+    #[test]
+    fn check_save_tracks_the_session_across_regions_but_never_the_slot() {
+        let mut first = world();
+        assert_eq!(first.test_command("checkSave", "before").as_deref(), Some("0"));
+        first.world.saved_this_session = true;
+        let journey = Journey::take(&first.world, &first.scripts.vars, "Daventry");
+        let mut next = world();
+        journey.give(&mut next.world, &mut next.scripts.vars);
+        assert_eq!(next.test_command("checkSave", "after travel").as_deref(), Some("1"));
+
+        let slot = serde_json::to_value(journey).unwrap();
+        assert!(slot.get("saved_this_session").is_none());
+        let restored: Journey = serde_json::from_value(slot).unwrap();
+        let mut fresh = world();
+        restored.give(&mut fresh.world, &mut fresh.scripts.vars);
+        assert_eq!(fresh.test_command("checkSave", "new session").as_deref(), Some("0"));
     }
 
     #[test]

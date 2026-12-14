@@ -478,9 +478,27 @@ impl Screen {
     pub fn palette_sample(&self, rgba: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
         if self.modal_open() { return None; }
         if (width,height) != (self.background.width,self.background.height) || rgba.len() != width as usize*height as usize*4 { return None; }
-        let mut dynamic: Vec<[i32;4]> = ROWS.iter().filter_map(|r|r.value()).map(|key|if self.modern.is_some() {
-            modern_lower_rect(&self.layout,key)
-        } else { self.layout.controls[key].rect }).collect();
+        let value_rect = |key| {
+            if self.modern.is_some() {
+                modern_lower_rect(&self.layout, key)
+            } else {
+                self.layout.controls[key].rect
+            }
+        };
+        let mut dynamic: Vec<[i32; 4]> = ROWS.iter().filter_map(|row| row.value()).map(value_rect).collect();
+        let track = value_rect("BRIGHTNESS_SLIDER");
+        // Proportional glyphs need a mask that fits every possible value.
+        let mut readout_bounds = self.layout.slider_percent_pixel_bounds(Row::Brightness.key(), track, "0%");
+        for value in 1..=100 {
+            let [left, top, right, bottom] = self.layout.slider_percent_pixel_bounds(
+                Row::Brightness.key(), track, &format!("{value}%"),
+            );
+            readout_bounds[0] = readout_bounds[0].min(left);
+            readout_bounds[1] = readout_bounds[1].min(top);
+            readout_bounds[2] = readout_bounds[2].max(right);
+            readout_bounds[3] = readout_bounds[3].max(bottom);
+        }
+        dynamic.push(readout_bounds);
         dynamic.extend([Row::DirectDraw, Row::Direct3D, Row::Glide, Row::Low, Row::High].map(|row| self.layout.controls[row.key()].rect));
         if self.modern.is_some() {
             dynamic.extend([ModernRow::View,ModernRow::Ratio,ModernRow::Resolution,ModernRow::DrawFps,ModernRow::AntiAliasing,ModernRow::Anisotropic]
@@ -893,6 +911,11 @@ mod tests {
             assert!((top..bottom).any(|y| (right+8..right+8+width).any(|x|
                 picture.at(x as u32,y as u32) != changed_picture.at(x as u32,y as u32))),
                 "Brightness percentage must update outside the selector");
+            assert!(
+                screen.palette_sample(&picture.rgba, picture.width, picture.height)
+                    == screen.palette_sample(&changed_picture.rgba, changed_picture.width, changed_picture.height),
+                "palette sample must stay stable while the brightness readout changes"
+            );
             for (row,key,text) in [(ModernRow::View,"MODE","View Mode"),
                 (ModernRow::Ratio,"MODE","Aspect Ratio"),
                 (ModernRow::Resolution,"RESOLUTION","Resolution"),
@@ -1381,8 +1404,10 @@ mod tests {
         assert_eq!(graphics.brightness, 100);
         assert_eq!(graphics.mode, "D3D-display");
         let changed = screen.render(&graphics,&art,7);
-        assert_eq!(screen.palette_sample(&changed.rgba,changed.width,changed.height).unwrap(),sample,
-            "palette evidence must exclude authored changing controls and animated selection cursors");
+        assert!(
+            screen.palette_sample(&changed.rgba, changed.width, changed.height).unwrap() == sample,
+            "palette evidence must exclude authored changing controls and animated selection cursors"
+        );
         assert_eq!(
             screen.input(Key::Click(310, 450), &mut graphics),
             Action::Back

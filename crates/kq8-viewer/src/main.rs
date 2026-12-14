@@ -47,6 +47,7 @@
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 mod actor_recipes;
+mod startup_world;
 mod anim_gpu;
 mod anti_alias;
 mod anisotropic;
@@ -54,6 +55,7 @@ mod anim_view;
 mod building_light;
 mod alternate_lighting;
 mod connor_view;
+mod push_pose_view;
 mod console;
 mod console_words;
 mod map_view;
@@ -63,6 +65,7 @@ mod door_view;
 mod display_mode;
 mod draw_distance;
 mod effects_view;
+mod fps_hud;
 mod game_camera;
 mod ground_haze;
 mod ground_anim_view;
@@ -181,6 +184,8 @@ struct Args {
     begin: bool,
     /// `--check-pack`: compare the packed animations with their models.
     check_pack: bool,
+    /// Build an ordered CPU startup alongside the current playable loader.
+    audit_ordered_startup: bool,
     /// `--right N`: the camera-move (right) button counts as held from
     /// update N on, for a conversation's stay test (M4 4e-5 test).
     right: Option<u64>,
@@ -243,6 +248,7 @@ fn parse_args() -> Result<Args, String> {
         console: Vec::new(),
         begin: false,
         check_pack: false,
+        audit_ordered_startup: false,
         right: None,
         item: None,
         kept_maps: None,
@@ -328,6 +334,10 @@ fn parse_args() -> Result<Args, String> {
                 let n = n.trim().parse::<u64>().map_err(|_| "--aim-when-ready needs NAME,UPDATE".to_string())?;
                 a.aim_when_ready.push((name.trim().to_string(), n));
             }
+            "--aim-center" => {
+                let tick = value()?.trim().parse::<u64>().map_err(|_| "--aim-center needs UPDATE")?;
+                a.aim.push(("@center".to_owned(), tick));
+            }
             "--aim-point" => {
                 // M5 5f-5 test: a click along the line from the camera to (x, y, z).
                 let v = value()?;
@@ -354,6 +364,7 @@ fn parse_args() -> Result<Args, String> {
             }
             "--begin" => a.begin = true,
             "--check-pack" => a.check_pack = true,
+            "--audit-ordered-startup" => a.audit_ordered_startup = true,
             "--console" => {
                 let v = value()?;
                 let usage = "--console needs \"WORDS\",UPDATE e.g. reload,60".to_string();
@@ -423,6 +434,9 @@ fn parse_args() -> Result<Args, String> {
     }
     if !positional.is_empty() {
         return Err(format!("a model is given with --model, e.g. --model {}", positional[0]));
+    }
+    if a.route.finished() && a.key.iter().any(|(name, _)| name.to_ascii_lowercase().starts_with("menu-ready:")) {
+        return Err("a menu-ready test key requires --walk-route".into());
     }
     Ok(a)
 }
@@ -510,6 +524,7 @@ N is an update number (15 updates per second):
                              skips the line-of-sight test)
   --aim NAME,N               like --click, but only if the camera can see it
   --aim-when-ready NAME,N    aim once after Connor's ranged draw ends
+  --aim-center N             click the visible center of the game viewport on update N
   --aim-point X,Y,Z,N        a click along the line from the camera to X,Y,Z
                              at update N (the ground, a shot's aim)
   --swing NAME,N[,big]       at update N ready the hand weapon and swing at NAME
@@ -532,6 +547,7 @@ N is an update number (15 updates per second):
   --menu-input KEYS          open the startup menu and send comma-separated keys, one per frame
                              (up,down,left,right,enter,release,escape); New/Normal: enter,release,enter,release
   --check-pack               test: compare the animations packed for the graphics card with their models (logged)
+  --audit-ordered-startup    test: retain script-ordered CPU startup beside the current playable loader
   --right N                the right (camera-move) button counts as held from update N on (conversations)
 
   -h, --help                 show this list
@@ -604,6 +620,7 @@ fn main() -> ExitCode {
         sound: args.sound,
         kept_maps: args.kept_maps.clone(),
         check_pack: args.check_pack,
+        audit_ordered_startup: args.audit_ordered_startup,
     };
     let startup = startup_menu::ordinary_launch(&raw) || args.menu || !args.menu_input.is_empty();
     if startup && (!args.world.eq_ignore_ascii_case("Daventry") || args.model.is_some()) {
@@ -614,6 +631,8 @@ fn main() -> ExitCode {
     log.summary(format!("anti-aliasing: saved {}", preferences.anti_aliasing.label()));
     log.summary(format!("anisotropic: saved {}", preferences.anisotropic.label()));
     let interactive_draw_cap = args.frames.is_none() && args.updates.is_none();
+    let replay_clock = !args.sound && args.frames.is_some() && !args.menu_input.is_empty()
+        && std::env::var_os("KQ8_TEST_REPLAY_CLOCK").as_deref() == Some(std::ffi::OsStr::new("1"));
     log.summary(format!("draw FPS: saved cap {}; {} (game update rate remains 15 Hz)",
         preferences.draw_fps.label(),if interactive_draw_cap { "active" } else { "diagnostic frame/update limit bypasses pacing" }));
     let runtime = if args.model.is_none() {
@@ -728,9 +747,20 @@ fn main() -> ExitCode {
     // Timed menu replays request a save on a particular fixed update.
     // The menu opens after rendering. Multiple catch-up ticks in one
     // frame can otherwise advance an animation past the requested save.
-    if args.key.iter().any(|(name, _)| name.eq_ignore_ascii_case("menu") || name.to_ascii_lowercase().starts_with("menu:")) {
+    if args.key.iter().any(|(name, _)| {
+        let name = name.to_ascii_lowercase();
+        name == "menu" || name.starts_with("menu:") || name.starts_with("menu-ready:")
+    }) {
         let step = Time::<Fixed>::from_hz(kq8_core::UPDATES_PER_SECOND).timestep();
         app.world_mut().resource_mut::<Time<Virtual>>().set_max_delta(step);
+        // Opt-in for timed save/reload tests only. A scripted physical
+        // key arrives in PreUpdate, but Connor samples it in Update,
+        // after FixedUpdate. Give it a frame before the next game tick.
+        if replay_clock {
+            let frame = step - step / 2;
+            app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(frame));
+            shared.log.lock().unwrap().summary("test replay clock: two frames per 15 Hz step");
+        }
     }
     match &mut scene {
         Scene::Model(_, light) => { app.insert_resource(light.take().expect("the model's light is put in once")); }
@@ -785,7 +815,7 @@ fn main() -> ExitCode {
                 .insert_resource(console::ConsoleAt(args.console))
                 .insert_resource(door_view::RightAt(args.right))
                 .init_resource::<object_light::SetHaze>()
-                .insert_resource(door_view::AimAt { probes: args.aim, ready_probes: args.aim_when_ready, landmark: None, orbit: false })
+                .insert_resource(door_view::AimAt { probes: args.aim, ready_probes: args.aim_when_ready, landmark: None, orbit: false, orbit_direction: 1.0 })
                 .insert_resource(door_view::SwingAt(args.swing))
                 .insert_resource(door_view::HeldItem(args.item, args.combat_level))
                 .insert_resource(door_view::AiOff(args.no_ai))
@@ -801,10 +831,11 @@ fn main() -> ExitCode {
                     // Load and refresh those banks before Connor advances this tick.
                     (door_view::door_step, connor_view::late_set_step, connor_view::temple_armor_view::inventory_list_step).chain(),
                     door_view::character_gravity, connor_view::connor_step, connor_view::push_apply, rope_view::rope_step, door_view::trap_step, talk_view::talk_step, door_view::apply_loads, copies_view::spawn_copies, game_camera::camera_step, effects_view::effects_step, anim_view::anim_step).chain().run_if(world_build::running))
-                .add_systems(world_build::BuildWorld, (terrain_view::setup_ground, terrain_view::setup_objects, terrain_view::setup_h_label, ground_anim_view::setup_ground_anim, terrain_view::update_surface, light_view::setup_light_label, object_light::report_lights, ground_haze::report_ground_haze).chain())
+                .add_systems(world_build::BuildWorld, (terrain_view::setup_ground, terrain_view::setup_objects, terrain_view::setup_h_label, fps_hud::setup, ground_anim_view::setup_ground_anim, terrain_view::update_surface, light_view::setup_light_label, object_light::report_lights, ground_haze::report_ground_haze).chain())
                 .add_systems(FixedUpdate, terrain_view::update_surface.after(door_view::door_step).before(connor_view::connor_step).run_if(world_build::running))
                 .add_systems(Update, (game_camera::camera_input, terrain_view::fly_input, connor_view::connor_keys, door_view::door_click_input, connor_view::connor_draw, door_view::door_draw, door_view::hide_deleted, (item_view::item_draw, item_view::corpse_draw, item_view::bolt_draw), effects_view::effects_draw, ground_anim_view::ground_anim_step, ground_anim_view::ground_anim_draw, anim_view::anim_draw, potion_view::dither_step, connor_view::unlit_step, game_camera::camera_draw, (terrain_view::toggle_markers, terrain_view::toggle_floor, door_view::toggle_ai, door_view::toggle_god), light_view::toggle_light, light_view::report_light, terrain_view::update_camera_label, terrain_view::report_camera).chain().run_if(world_build::running))
                 .add_systems(Update, frame_stats.after(terrain_view::report_camera))
+                .add_systems(Update, fps_hud::update.run_if(world_build::playing))
                 // F7 also switches the models' light (M1 5b).
                 .add_systems(
                     Update,

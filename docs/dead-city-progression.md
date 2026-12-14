@@ -221,14 +221,13 @@ The separate fresh-process reload check passed in 10.14 seconds:
 it preserves those stats, both weapons and the removed guard, without
 repeating the award or changing the GOG Options.cs.
 
-This is not a reliable encounter replay yet. The canonical plain-swing
+In the November run, the canonical plain-swing
 repeat died with the enemy at 15 health. The original Shift-click big
 swing was then checked through the existing input dispatcher; two hits
 left 10 enemy health, but Connor died. Further melee variations are
-stopped. The encounter regression remains ignored with an explicit
-known-failing reason. The successful exploratory save and the two
+stopped. The successful exploratory save and the two
 failed replays are all retained locally; no health, enemy rules or
-quest flags were changed. Weeper15 and the boatman route remain open.
+quest flags were changed.
 
 To check only the successful victory's restoration, set
 `KQ8_WESTERN_PATROL_SLOT` to a genuine `WesternPatrol` save, then run:
@@ -237,10 +236,36 @@ To check only the successful victory's restoration, set
 cargo test --locked --release -p kq8-viewer --test daventry_cottage_shield dead_city::saved_western_patrol_victory_reloads_without_another_award -- --ignored --exact --test-threads=1
 ```
 
-The retained failing encounter check is
-`dead_city::supplied_western_patrol_victory_and_award_reload`, with
-optional earned input `KQ8_CORRIDOR_SUPPLIES_SLOT`. It currently
-reproduces death before saving; do not count it as a passing route.
+### December 13 replay from the fresh New Game
+
+From the northern junction, select the mace through the inventory
+bar after picking it up. Walk on the approach to the outer guard so
+that the end of the run animation does not delay the first retreat.
+That route reached the corridor with 46 health after a trip back
+to the first hall for supplies.
+
+The western patrol test now uses the crossbow while the guard is
+far away. It saves the encounter at update 408, loads the new
+`WesternContact` slot, selects the mace and finishes the fight.
+The first hit on reload must start at the guard's saved health.
+The test also requires the 500 experience award, both carried
+items and a fresh reload with the dead guard still absent.
+
+In the faster replay, the first shot reduced the guard from 250 to
+236 health before saving. The next shot was in flight at the save.
+It arrived six updates after loading, bringing the guard to 222.
+Connor won and reloaded with 15 health and 2,317 experience.
+The ordinary-clock check also passed, with 12 health and the same
+experience. Its last hit on the guard landed at update 138 after the
+mid-fight reload. Neither route used invulnerability or disabled AI.
+
+With `KQ8_GAME_DIR` and `KQ8_CORRIDOR_SUPPLIES_SLOT` set, run
+
+```powershell
+cargo test --locked --release -p kq8-viewer --test daventry_cottage_shield dead_city::supplied_western_patrol_victory_and_award_reload -- --ignored --exact --test-threads=1
+```
+
+For the surrounding stages, see the [Normal campaign runner](../scripts/m6-dead-city/README.md#normal-campaign).
 
 ## The river Weeper
 

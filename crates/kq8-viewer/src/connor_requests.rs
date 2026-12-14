@@ -228,7 +228,18 @@ impl ConnorSim {
         // it must not tear down an owner merely because Choice is remembered.
         let has_request = !matches!(incoming, Request::ConnorConversationStart)
             || active.world.conversation.as_ref().is_some_and(|c| !c.entered());
-        if has_request && self.choice_replaces_owner(&incoming) { self.discard_owner_for_choice(active); }
+        if has_request && self.choice_replaces_owner(&incoming) {
+            self.discard_owner_for_choice(active);
+        } else if self.secondary_tile.is_some()
+            && matches!(incoming, Request::ConnorDies { .. } | Request::ConnorDieNow { .. })
+        {
+            // Tile2 and Tile3 admit death even with tileExit off. Release
+            // their movement and projectile ownership before request_parts
+            // samples the hold, or the lethal hit is deferred indefinitely.
+            // Death Hall's primary Tile retains its separate refusal rule.
+            self.leave_secondary_tile();
+            self.walker.stand_now();
+        }
         let (mover, walker, mut dispatcher) = self.request_parts();
         let line = dispatcher.request(mover, walker, active, incoming);
         self.redraw_from_walker();
@@ -243,7 +254,8 @@ impl ConnorSim {
     }
 
     pub(super) fn tick_with_state_requests(&mut self, active: Option<&mut Active>, intent: Intent, jump: bool, world: &dyn MoverWorld) -> kq8_core::connor_update::Tick {
-        let scales_active = self.scales.is_some();
+        let handles_landing = self.scales.is_some() || self.secondary_tile.is_some();
+        let handles_special = self.tile.is_some() || handles_landing;
         if let Some(active) = active.as_deref() { self.prepare_pending_weapon_list(&active.world); }
         self.walker.restore_swap_owner(self.readying);
         let (mover, walker, dispatcher) = self.request_parts();
@@ -258,16 +270,17 @@ impl ConnorSim {
         match active {
             Some(active) => kq8_core::connor_update::tick_with_requests(mover, walker, intent, jump, &loops, world, &mut |mover, walker, next| {
                 let mut dispatch = dispatcher.borrow_mut();
-                // The Scales controller owns input state changes, but its
-                // completed Special or landing animation must return to
-                // standing so the controller can advance on the next tick.
-                let internal_scales_end = scales_active && next == StateRequest::Wait
-                    && (walker.mode == Mode::Special && walker.special.is_empty()
-                        || walker.mode == Mode::Land && walker.phase >= 1.0);
+                // The controllers hold outside requests, including Wait.
+                // Allow the walker's own completion so tile_follow_on can
+                // handle a jump or teleport in this very update. Only Scales
+                // and Tile2/3 also own an ordinary landing animation.
+                let internal_end = next == StateRequest::Wait
+                    && (handles_special && walker.mode == Mode::Special && walker.special.is_empty()
+                        || handles_landing && walker.mode == Mode::Land && walker.phase >= 1.0);
                 let held = dispatch.held;
-                if internal_scales_end {
-                    // Scales refused these older requests. In particular, an
-                    // airborne Fall must not run after the dish landing.
+                if internal_end {
+                    // The controller refused older requests. In particular,
+                    // a pending Fall must not run after a safe landing.
                     *dispatch.pending = None;
                     dispatch.held = false;
                 }

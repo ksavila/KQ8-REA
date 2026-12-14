@@ -62,6 +62,13 @@ fn wizard_to_windmill_archer_bale_and_axe() {
 
     let fight = log("fight.log");
     for case in [131, 137, 142, 149] {
+        if case == 131 && start["journey"]["helps_asked"].as_array().unwrap()
+            .iter().any(|v| v == "0x83")
+        {
+            // The cottage route has already shown the first mushroom help.
+            assert!(!viewer.contains("starting help: 500.MSG case 131 opened"));
+            continue;
+        }
         assert!(viewer.contains(&format!("starting help: acknowledged case {case}")),
             "case {case} was not acknowledged; inspect {}", replay.display());
     }
@@ -72,7 +79,7 @@ fn wizard_to_windmill_archer_bale_and_axe() {
     let connor = log("connor.log");
     assert!(connor
         .lines()
-        .any(|l| l.contains("push touch haybail.01 (physical)")
+        .any(|l| l.contains("push touch haybail.01 (physical,")
             && l.contains(" -> Push;")
             && l.contains("moved (")));
     let doors = log("doors.log");

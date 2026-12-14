@@ -90,12 +90,38 @@ fn original_barren_platform_jump_and_exit_after_reload() {
     let lava=&first["kept"]["barren"]["interactions"]["lava_tiles"]["tile03"];
     assert_eq!(lava["tile"]["hold"],true);assert_eq!(lava["tile"]["activation_count"],1);
     assert_eq!(lava["animation"]["movement"],"stopup1");
-    let after=f.run("restore",&["--menu-input","down,enter,release,enter,release","--updates","165",
-        "--hold","-1,0,0,60,61"]);
+    let after = f.run("restore", &[
+        "--menu-input", "down,enter,release,enter,release",
+        "--updates", "165",
+        "--key", "menu:down:down:down:enter:release:enter:release:escape:type=BarrenSettled:enter:release:escape,45",
+        "--hold", "-1,0,0,60,61",
+    ]);
     let connor=read(&after,"connor");let doors=read(&after,"doors");
     assert!(connor.contains("secondary tile Barren: restored Jumping") && connor.contains("secondary tile restored grid before busy"));
     assert_eq!(connor.matches("secondary tile Barren: landed tilejump1").count(),1);
     assert!(connor.contains("secondary tile Barren: landed tilebackjump"),"backward original motion must reach the south approach; inspect {}",f.root.display());
+    assert!(connor.contains("secondary tile Barren: exit landing released controller"),"the queued exit walk must regain ordinary movement control; inspect {}",f.root.display());
     assert!(doors.contains("script tiletps2.cs StartExit"),"the original exit callback must run; inspect {}",f.root.display());
+    assert!(connor.contains("handsOff false"),"the original exit callback must return input; inspect {}",f.root.display());
     assert!(!doors.contains("enters Barren tile controller"),"restore must not replay entry");
+
+    let settled = f.slot(2);
+    assert_eq!(settled["label"], "BarrenSettled");
+    assert_eq!(settled["secondary_tile"]["stage"], "Keys");
+    let repeated = f.run("restore-settled", &[
+        "--menu-input", "down,enter,release,down,enter,release",
+        "--updates", "85",
+        "--key", "menu:down:down:down:enter:release:enter:release:escape:type=BarrenSettledAgain:enter:release:escape,45",
+    ]);
+    let second_reload = f.slot(3);
+    assert_eq!(second_reload["label"], "BarrenSettledAgain");
+    assert_eq!(second_reload["position"], settled["position"]);
+    assert_eq!(second_reload["secondary_tile"]["stage"], "Keys");
+    assert!(!read(&repeated, "doors").contains("enters Barren tile controller"));
+    for save in [&settled, &second_reload] {
+        let retained = &save["kept"]["barren"]["interactions"]["lava_tiles"]["tile03"];
+        assert_eq!(retained["tile"], lava["tile"]);
+        assert_eq!(retained["animation"]["movement"], "stopup1");
+        assert_eq!(retained["animation"]["placement"], lava["animation"]["placement"]);
+    }
 }

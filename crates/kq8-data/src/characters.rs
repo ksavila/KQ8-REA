@@ -630,7 +630,8 @@ pub struct CharacterKeys {
     /// `flags=` (replaces the default 0x10, rule 13); a value that is not
     /// a whole number counts as 0, as for objects.
     pub flags: u32,
-    /// `monUseGravity=` (default on, rule 8).
+    /// `monUseGravity=` (default on except the DragonHead and Mandragor
+    /// constructors, character-movement.md rule 8 and dragon.md Q226).
     pub gravity: bool,
     /// `noTurn=1` blocks every turn (rule 23).
     pub no_turn: bool,
@@ -655,6 +656,8 @@ pub struct CharacterKeys {
     /// defaults 0x42 / 0x281F (rule 8, Q122).
     pub collider_type: u32,
     pub collider_mask: u32,
+    /// Explicit collisionShape=2. Missing keys retain the normal character stack.
+    pub box_collision: bool,
     /// `GBMsg`, `GBNoun`, `GBVerb`, `GBCase`, `GBSeq`: the goodbye line
     /// (`conversation.md` rule 20); `None` when file and noun are both 0
     /// (a missing key counts as 0).
@@ -755,7 +758,7 @@ impl CharacterKeys {
             lips: text("lips"),
             base_lip: text("baseLip"),
             flags: s.get("flags").map_or(DEFAULT_FLAGS, |f| f.trim().parse::<i64>().unwrap_or(0) as u32),
-            gravity: !mandragor && switch("monUseGravity", true),
+            gravity: !mandragor && switch("monUseGravity", class != Class::DragonHead),
             no_turn: switch("noTurn", false),
             wanders: switch("wanders", true),
             monster_type: text("monsterType"),
@@ -768,6 +771,7 @@ impl CharacterKeys {
             step_down: number("stepDownAmount").map(|v| v as f32),
             collider_type: number("colliderType").map_or(if mandragor || class == Class::DragonHead { 0x4042 } else { CHARACTER_TYPE }, |v| v as i64 as u32),
             collider_mask: number("colliderMask").map_or(CHARACTER_MASK, |v| v as i64 as u32),
+            box_collision: number("collisionShape") == Some(2.0),
             goodbye: line_keys(s, "GB"),
             welcome_back: line_keys(s, "WB"),
             alarm_line: alarm_line_keys(s),
@@ -1785,6 +1789,15 @@ useDynamicLighting 1
     }
 
     #[test]
+    fn only_explicit_shape_two_uses_a_character_box() {
+        for (key, expected) in [("", false), ("collisionShape=1", false), ("collisionShape=2", true)] {
+            let input = format!("[Talker]\nclassType=KQGeometryTalker\n{key}\n");
+            let sections = kq_text::parse(input.as_bytes());
+            assert_eq!(CharacterKeys::from_section(&sections[0]).unwrap().box_collision, expected, "{key}");
+        }
+    }
+
+    #[test]
     fn keys_have_the_note_defaults() {
         let file = kq_text::parse(b"[Chicken]\nclassType=KQMonster\nanimFile=chicken.anm\nshadowMask=0\n");
         let k = CharacterKeys::from_section(&file[0]).unwrap();
@@ -1895,6 +1908,7 @@ useDynamicLighting 1
             assert_eq!(keys.dragon_bite_rad, Some(3000.0), "{file}");
             assert_eq!(keys.dragon_fire_file.as_deref(), Some(if file.starts_with("dragl") { "draglfir.kq" } else { "dragrfir.kq" }), "{file}");
             assert_eq!((keys.collider_type, keys.collider_mask), (0x4042, 0), "{file}");
+            assert!(!keys.gravity, "{file} lost the DragonHead constructor's no-gravity default");
         }
     }
 

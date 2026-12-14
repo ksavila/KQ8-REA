@@ -306,6 +306,51 @@ mod tests {
     }
 
     #[test]
+    fn barren_held_platform_does_not_rise_again_after_repeat_saves() {
+        use crate::{active::{Active, AnimObject}, kept_interactions::KeptInteractions};
+
+        fn fresh() -> Active {
+            let mut a = Active::new(Default::default(), vec![], vec![], ["tile00".into()], []);
+            let mut player = platform();
+            player.loops_move_base = true;
+            // Like the raised platform, a single unintended loop would
+            // translate the whole object a second time.
+            for motion in &mut player.movements {
+                if motion.name == "stopup1" {
+                    for step in &mut motion.frame_steps[1..] { step.p[2] = 50.; }
+                }
+            }
+            a.add_anims([AnimObject { player, script: None, gone: false, character: None, translucency: None }]);
+            a.world.lava_tiles.insert("tile00".into(), LavaTile::default());
+            a
+        }
+
+        let mut a = fresh();
+        assert!(a.world.lava_cue("tile00", &["2403".into()]));
+        assert!(a.world.lava_cue("tile00", &["2400".into(), "0".into(), "lvtile03.bmp".into()]));
+        a.world.lava_ended(0, "up1");
+        let position = [92640., 149800., 600.];
+        a.world.anims[0].player.base.position = position;
+        for _ in 0..2 {
+            let bytes = serde_json::to_vec(&KeptInteractions::take(&a.world)).unwrap();
+            let saved: KeptInteractions = serde_json::from_slice(&bytes).unwrap();
+            assert!(saved.valid_animations());
+            a = fresh();
+            saved.restore_animations(&mut a.world);
+            for _ in 0..120 { a.update(); }
+            let p = &a.world.anims[0].player;
+            assert_eq!(p.movement_name(), "stopup1");
+            assert_eq!(p.speed(), 0.);
+            assert!(!p.playing);
+            assert_eq!(p.base.position, position);
+            let tile = &a.world.lava_tiles["tile00"];
+            assert_eq!((tile.hold, tile.activation_count), (Some(true), 1));
+            assert_eq!(tile.bitmap.as_deref(), Some("lvtile03.bmp"));
+            assert!(!a.world.hidden_now("tile00", true));
+        }
+    }
+
+    #[test]
     fn secondary_tiles_grouped_lava_cues_reversal_and_stale_events() {
         let mut p=platform(); let mut tile=LavaTile::default();
         tile.cue("tile00",2402,None,&mut p);

@@ -968,8 +968,9 @@ pub fn palette_changed(world: &mut World, values: crate::live_palette::Values, w
     if !world.contains_resource::<Menu>() { return; }
     let (handle,cursor) = {
         let mut menu = world.resource_mut::<Menu>();
-        let Menu { art,graphics,mouse,options,.. } = &mut *menu;
+        let Menu { art,graphics,mouse,options,slot_page,.. } = &mut *menu;
         art.set_palette(values.brightness,values.output);
+        if let Some((_, page_art)) = slot_page { page_art.set_palette(values.brightness, values.output); }
         if let Some(page) = graphics { page.palette_changed(art); }
         if let Some(page) = mouse { page.palette_changed(art); }
         if let Some(page) = options { page.palette_changed(art); }
@@ -1263,6 +1264,8 @@ fn open_slots(world: &mut World, mode: Mode) -> Result<(), String> {
     let slots = crate::world_build::list_slots()?;
     let path = &world.resource::<Source>().game;
     let mut art = save_menu::Art::open(path, mode)?;
+    let graphics = &world.resource::<Preferences>().settings.graphics;
+    art.set_palette(graphics.brightness,kq8_data::palette::Output::from_mode(&graphics.mode).unwrap_or(kq8_data::palette::Output::Direct3D));
     art.resize(world.resource::<Menu>().art.size());
     let mut state = save_menu::Screen::new(mode, slots);
     let preview = match (mode, state.selected_slot()) {

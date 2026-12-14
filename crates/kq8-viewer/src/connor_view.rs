@@ -147,6 +147,10 @@ pub struct ConnorSim {
     pub intent: Intent,
     pub controls: Controls,
     pub movements: Vec<DrawnMovement>,
+    /// Loaded pose points for Temple 3's push movements (drawing only).
+    push_poses: crate::push_pose_view::Frames,
+    push_tile_contact: Option<(String, [f32; 2])>,
+    push_pose_log_update: u64,
     /// Placement (name, angles) used to build his transform; angle Z is
     /// the walker's heading.
     pub placement: Placement,
@@ -203,7 +207,7 @@ pub struct ConnorSim {
     pub pushed: Vec<kq8_core::connor_mover::PropMove>,
     /// Scripted pushables he pushed this update, whose scripts get `Push`
     /// (`door_view::trap_step`, M3 3j-3).
-    pub push_calls: Vec<String>,
+    pub push_calls: Vec<(String, [f32; 2])>,
     /// Scripted pushables whose script didn't take control: walls for him
     /// from then on (`pushing.md` "Do not reproduce").
     pub not_pushable: Vec<String>,
@@ -1143,10 +1147,16 @@ pub fn test_hold_step(sim: Option<ResMut<ConnorSim>>, hold: Res<HoldIntent>, sha
 }
 
 fn apply_test_hold(sim: &mut ConnorSim, hold: &HoldIntent, shared: &Shared) {
-    let Some(&([_, _, run], _, _)) = hold.0.first() else { return; };
-    let now = hold.0.iter().find(|(_, from, until)| sim.updates >= *from && until.is_none_or(|end| sim.updates < end))
-        .map(|(keys, _, _)| *keys).unwrap_or([0; 3]);
-    let [forward, turn, _] = now;
+    let Some(&([forward, turn, run], _, _)) = hold.0.iter()
+        .find(|(_, from, until)| sim.updates >= *from && until.is_none_or(|end| sim.updates < end))
+    else {
+        if sim.hold_turn_down != 0 {
+            let was = std::mem::replace(&mut sim.hold_turn_down, 0);
+            turn_key_event(sim, was, false, "test --hold", shared);
+            sim.intent.turn = sim.turn_keys.turn;
+        }
+        return;
+    };
     sim.intent.forward = forward;
     if turn != sim.hold_turn_down {
         let was = std::mem::replace(&mut sim.hold_turn_down, turn);
@@ -1508,6 +1518,7 @@ pub fn spawn_connor(
     let loops: Vec<MovementLoop> = assets.animations.iter().map(animation_loop).collect();
     // Each animation: one material per look, one entity per frame.
     let frame_counts: Vec<usize> = assets.animations.iter().map(|a| a.frame_count).collect();
+    let push_poses = crate::push_pose_view::Frames::from_assets(&assets.movements, &assets.animations);
     let body = commands.spawn((bevy_transform(&placement), Visibility::default(), ConnorBody)).id();
     // His first animation's first frame, for the light log (M1 5b).
     let mut first_frame_normals: Option<Vec<Vec3>> = None;
@@ -1617,6 +1628,9 @@ pub fn spawn_connor(
         intent: Intent { forward: 0, turn: 0, run: true },
         controls,
         movements,
+        push_poses,
+        push_tile_contact: None,
+        push_pose_log_update: 0,
         placement,
         previous: start,
         current: start,
@@ -2338,6 +2352,13 @@ impl ConnorSim {
     }
 
     pub(crate) fn weapon_swap_in_progress(&self) -> bool { self.readying }
+
+    /// The scripted player can request another aimed click. The ordinary
+    /// world-click handler still decides whether the click is accepted.
+    pub(crate) fn ready_for_aim(&self) -> bool {
+        self.walker.mode == kq8_core::connor::Mode::Free && self.walker.special.is_empty()
+            && self.shot.is_none() && !self.hands_off
+    }
 
     /// His full turn now: the lean about his forward axis, then his
     /// heading (as he is drawn; `ranged-weapons.md` rule 23).
@@ -3243,6 +3264,15 @@ pub fn connor_step(
         objects.as_ref().map_or(&[][..], |o| &o.0),
     );
     scene.not_pushable = sim.not_pushable.clone();
+    if let Some(doors) = doors.as_ref() {
+        if let Some(tiles) = &doors.active.world.push_tiles {
+            if tiles.solved {
+                scene.not_pushable.extend(tiles.cells.keys().cloned());
+            } else {
+                scene.hold_scripted_pushes.extend(tiles.cells.keys().cloned());
+            }
+        }
+    }
     scene.order = order.as_ref().map(|o| &o.0[..]);
     // M4 4d-12-3: the characters solid for him now.
     let solid = characters.list.clone();
@@ -3321,8 +3351,11 @@ pub fn connor_step(
     sim.pushed.extend(scene.moved.take());
     // M3 3j-3: scripted pushables pushed: their scripts get Push.
     for t in report.pushes.iter().filter(|t| t.scripted && t.result == kq8_core::connor_mover::PushResult::Push) {
-        if !sim.push_calls.contains(&t.object) {
-            sim.push_calls.push(t.object.clone());
+        if scene.hold_scripted_pushes.iter().any(|name| name.eq_ignore_ascii_case(&t.object)) {
+            sim.push_tile_contact = Some((t.object.clone(), t.contact_axis));
+        }
+        if !sim.push_calls.iter().any(|(name, _)| name == &t.object) {
+            sim.push_calls.push((t.object.clone(), t.contact_axis));
         }
     }
     // M3 3i-7: a play-once movement ended: for getEndLoop listeners.
@@ -3537,6 +3570,10 @@ pub fn connor_step(
                     }
                     None => "playsound without a file name; nothing".to_string(),
                 },
+                // anim-scripts.md rule 35: Connor's movement cues enter the
+                // same event queue as every other animated actor's cues.
+                "sendevent" => doors.as_mut().and_then(|d| d.active.world.cue_event("Connor", &cue))
+                    .unwrap_or_else(|| "sendEvent cue could not be queued".to_string()),
                 // fighting.md rule 41 (M5 5c-5): his swing's hit test.
                 "do" if sim.swing.as_ref().is_some_and(|w| w.movement == s.played) => {
                     sim.do_cues.push(s.played.to_string());
@@ -3622,6 +3659,7 @@ pub fn connor_draw(
     mut visibility: Query<&mut Visibility>,
     mut frames: Query<&mut Transform, (Without<ConnorBody>, Without<Camera3d>)>,
     gpu: Option<Res<crate::anim_gpu::AnimGpu>>,
+    objects: Option<Res<ObjectColliders>>,
     // Smooth joins (J-3): the movement drawn last, for the log.
     mut drawn_name: Local<&'static str>,
 ) {
@@ -3632,10 +3670,7 @@ pub fn connor_draw(
     let p: [f32; 3] = std::array::from_fn(|i| p0[i] + (p1[i] - p0[i]) * a);
     let heading = h0 + (h1 - h0) * a;
     let bank = b0 + (b1 - b0) * a;
-    let t = bevy_transform_from(sim.turn_matrix_at(heading, bank), p);
-    for mut b in &mut body {
-        *b = t;
-    }
+    let rotation = sim.turn_matrix_at(heading, bank);
     // The frame: loop position blended forward from the last update.
     let movement = sim.walker.movement;
     // Smooth animation (S-4): and how far toward the next frame. Hanging on
@@ -3650,6 +3685,31 @@ pub fn connor_draw(
             (m.anim, k.min(m.frames - 1), mix)
         })
     });
+    let mut draw_p = p;
+    if movement.starts_with("tempush.anm/") {
+        if let (Some((name, axis)), Some((anim, frame, mix)), Some(objects)) =
+            (sim.push_tile_contact.clone(), shown_at, objects.as_ref()) {
+            if let Some(tile) = objects.0.iter().find(|tile| tile.name.eq_ignore_ascii_case(&name)) {
+                let correction = [frame, frame + usize::from(mix > 0)]
+                    .into_iter()
+                    .filter_map(|i| sim.push_poses.get(anim, i))
+                    .map(|pose| crate::push_pose_view::correction(pose, p, rotation, tile, axis))
+                    .fold(0.0_f32, f32::max);
+                draw_p[0] += axis[0] * correction;
+                draw_p[1] += axis[1] * correction;
+                if correction > 1.0 && sim.push_pose_log_update != sim.updates {
+                    let update = sim.updates;
+                    let message = format!("connor update {update}: Temple 3 push pose shifted {correction:.1} from {name} face; collision remains ({:.1}, {:.1})", p[0], p[1]);
+                    sim.push_pose_log_update = update;
+                    sim.log.detail(message);
+                }
+            }
+        }
+    }
+    let t = bevy_transform_from(rotation, draw_p);
+    for mut b in &mut body {
+        *b = t;
+    }
     // Animation memory step 4: his parts show it.
     let sim = &mut *sim;
     if let (Some(slots), Some(gpu)) = (sim.slots.as_mut(), gpu.as_deref()) {

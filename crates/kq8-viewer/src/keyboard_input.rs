@@ -277,6 +277,8 @@ mod tests {
         for (source, target) in active.0.into_iter().zip(installed.0) {
             assert_eq!(keyboard.logical(physical(source).unwrap()), physical(target));
         }
+        assert_eq!(keyboard.logical(KeyCode::KeyC), Some(KeyCode::Home),
+            "the modern Center Camera binding must reach Camera.sae ResetX");
         assert_eq!(keyboard.logical(KeyCode::ArrowUp), None);
         assert_eq!(keyboard.logical(KeyCode::KeyF), Some(KeyCode::KeyF));
     }

@@ -2,6 +2,7 @@
 //! Connor's journey, the active world's inventory and the worlds visited.
 //! Version 2 also retains queued script events and end-of-loop listeners.
 //! Updated version-2 saves include scripted characters in a Special movement.
+//! Version 3 records that the signed fractional inventory fix has run.
 //! Live combat and cutscene playback are still partial.
 use super::*;
 use kq8_core::active::Active;
@@ -13,7 +14,7 @@ use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::atomic::AtomicU64;
 
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 const MAX_BYTES: usize = 32 * 1024 * 1024;
 const THUMB_BYTES: usize = 160 * 120 * 4;
 
@@ -122,6 +123,71 @@ pub(super) struct Snapshot {
 }
 
 impl Snapshot {
+    /// Older inventory readers skipped the authored Horn placement because
+    /// one angle starts with a minus sign and a decimal point.
+    fn recover_legacy_swamp_horn(
+        &mut self,
+        load_inventory: impl FnOnce() -> Result<Option<Vec<u8>>, String>,
+    ) -> Result<Option<String>, String> {
+        const HORN: &str = "INVITEM_HearingHorn";
+        let in_swamp = self.world.eq_ignore_ascii_case("Swamp");
+        let kept_swamp = self.kept.get("swamp");
+        // The reeds consume the Horn when Connor learns the secret.
+        let heard_secret = kept_swamp.is_some_and(|world| world.vars.iter().any(|(name, value)| {
+            name.eq_ignore_ascii_case("Swamp::Whisps::GotSecret")
+                && (value.eq_ignore_ascii_case("true") || value == "1")
+        }));
+        if self.version >= 3 || heard_secret || (!in_swamp && kept_swamp.and_then(|world| world.items.as_ref()).is_none()) {
+            return Ok(None);
+        }
+        let mut items = self.items.iter().chain(&self.journey.items).chain(
+            self.kept.values().filter_map(|world| world.items.as_ref())
+                .flat_map(|items| items.objects()),
+        );
+        if items.any(|item| item.kind.eq_ignore_ascii_case(HORN)) {
+            return Ok(None);
+        }
+
+        let Some(source) = load_inventory()? else { return Ok(None) };
+        let source = String::from_utf8_lossy(&source);
+        let Some(declaration) = source.lines().find_map(|line| {
+            let words: Vec<_> = line.split('#').next()?.split_whitespace().map(str::to_owned).collect();
+            let [command, owner, kind, ..] = words.as_slice() else { return None };
+            if !command.eq_ignore_ascii_case("KQMonster::inventory")
+                || !owner.eq_ignore_ascii_case("world")
+                || !kq8_data::items::full_name(kind).eq_ignore_ascii_case(HORN)
+                || !words.iter().skip(7).any(|angle| angle.starts_with("-."))
+            {
+                return None;
+            }
+            kq8_core::item::read_make(&words).ok()
+        }) else { return Ok(None) };
+        let Some(position) = declaration.position else { return Ok(None) };
+        let name = format!("NoName{}", self.journey.next_no_name);
+        let item = ItemObject {
+            name: name.clone(),
+            kind: HORN.into(),
+            quantity: declaration.quantity,
+            third: -1,
+            place: kq8_core::item::Place::World { position, angles: declaration.angles },
+            carried_pose: Default::default(),
+            pending_delete: false,
+            hidden: false,
+            script: None,
+            do_not_point_at: true,
+            added: 0,
+            permanent_startup: false,
+        };
+        if in_swamp {
+            self.items.push(item);
+        } else if let Some(region_items) = self.kept.get_mut("swamp").and_then(|world| world.items.as_mut()) {
+            region_items.add_recovered_world_item(item);
+        }
+        self.journey.next_no_name += 1;
+        self.validate()?;
+        Ok(Some(name))
+    }
+
     /// Older builds omitted Tile. At dhalltrp.cs's original starting
     /// point the next letter is known; later positions can be ambiguous.
     fn old_tile_entrance(&self) -> bool {
@@ -162,8 +228,15 @@ impl Snapshot {
         if !connor_view::SecondaryTileCall::valid_queue(&self.pending_secondary_calls) {
             return Err("invalid pending secondary tile effects".into());
         }
-        if self.secondary_tile.as_ref().is_some_and(|t|!t.valid()) || self.secondary_tile.is_some() && (self.tile.is_some() || self.rope_climb.is_some() || self.choice.is_some() || self.swing.is_some() || self.shot.is_some() || self.talk_pose.is_some() || self.combat_death.is_some()) {
-            return Err("invalid secondary tile continuation or competing controller".into());
+        if let Some(tile) = &self.secondary_tile {
+            if let Some(reason) = tile.validation_error() {
+                return Err(format!("invalid secondary tile continuation: {reason}"));
+            }
+            if self.tile.is_some() || self.rope_climb.is_some() || self.choice.is_some()
+                || self.swing.is_some() || self.shot.is_some() || self.talk_pose.is_some()
+                || self.combat_death.is_some() {
+                return Err("secondary tile has a competing controller".into());
+            }
         }
         if self.scales.as_ref().is_some_and(|s| !s.valid(self.special.is_some()))
             || self.scales.is_some() && (!self.world.eq_ignore_ascii_case("DeadCity") || self.camera.is_none()
@@ -315,6 +388,14 @@ impl Snapshot {
                 && !s.split(['/', '\\']).any(|p| matches!(p, "." | ".."))
         };
         for (world, kept) in &self.kept {
+            if kept.music_names.as_ref().is_some_and(|names| names.len() > 256 || names.iter().any(|name| {
+                name.is_empty() || name.len() > 256 || name.chars().any(char::is_control) || !safe_path(name)
+            })) {
+                return Err(format!("save has invalid music list for {world}"));
+            }
+            if kept.script_events.as_ref().is_some_and(|events| !events.valid()) {
+                return Err(format!("save has invalid regional script events for {world}"));
+            }
             if kept.items.as_ref().is_some_and(|items| !items.valid(self.journey.next_no_name)) {
                 return Err(format!("save has invalid regional items for {world}"));
             }
@@ -338,6 +419,7 @@ impl Snapshot {
                 return Err("save has invalid on-fire object state".into());
             }
             if !kept.interactions.valid_animations() || !kept.interactions.valid_building_types()
+                || !kept.interactions.valid_object_types()
                 || !kept.interactions.valid_visibility()
                 || !kq8_core::object_checkpoint::valid_copies(&kept.object_copies) {
                 return Err("save has invalid ordinary-object identity or animation state".into());
@@ -456,6 +538,13 @@ impl Snapshot {
 
     pub(super) fn restore_current(mut self, world: &mut bevy::prelude::World,
         prepared_trap_item_contacts: bool) -> Result<(), String> {
+        let music_names = self.kept.get(&self.world.to_ascii_lowercase())
+            .and_then(|kept| kept.music_names.as_deref());
+        if let Some(mut sound) = world.get_resource_mut::<crate::sound_view::SoundSim>() {
+            sound.restore_music_names(music_names)?;
+        } else if music_names.is_some() {
+            return Err("saved music list cannot be restored without sound simulation".into());
+        }
         let actor_view = self.weapon_state.as_ref().map_or(self.view_flags.active,
             |state| state.actor_first_person(self.view_flags.active));
         if let Some(sources) = &self.speech_sources {
@@ -737,7 +826,9 @@ pub fn save_slot_with_thumbnail(
         .ok_or("Connor is unavailable")?;
     let mut kept = change.kept.clone();
     let key = change.current.to_ascii_lowercase();
-    let current = KeptWorld::take_for_disk_save(&sim.active, &change.current, kept.get(&key));
+    let mut current = KeptWorld::take_for_disk_save(&sim.active, &change.current, kept.get(&key));
+    current.music_names = world.get_resource::<crate::sound_view::SoundSim>()
+        .and_then(|sound| sound.saved_music_names());
     kept.insert(key, current);
     let swing = connor.saved_swing();
     if connor.swing.is_some() && swing.is_none() {
@@ -812,11 +903,13 @@ pub fn save_slot_with_thumbnail(
         view_flags: sim.active.world.view_flags(),
         panels: world.get_resource::<crate::gui_view::Gui>().map(|g| g.panels.saved()),
     };
-    write_slot(&directory(), slot, &snapshot)
+    write_slot(&directory(), slot, &snapshot)?;
+    world.resource_mut::<crate::door_view::DoorSim>().active.world.saved_this_session = true;
+    Ok(())
 }
 
 pub fn load_slot(world: &mut bevy::prelude::World, slot: u16) -> Result<(), String> {
-    let save = read_slot(&directory(), slot)?;
+    let mut save = read_slot(&directory(), slot)?;
     let change = world.resource::<WorldChange>();
     if !matches!(change.step, Step::Playing) || change.asked.is_some() {
         return Err("a world change is in progress".into());
@@ -831,6 +924,12 @@ pub fn load_slot(world: &mut bevy::prelude::World, slot: u16) -> Result<(), Stri
     game.find(&terrain)
         .ok_or_else(|| format!("missing {terrain}"))?;
     let log = world.resource::<Shared>().log.clone();
+    if let Some(name) = save.recover_legacy_swamp_horn(|| {
+        let swamp = load::World::open(&game, "Swamp")?;
+        swamp.load("WorldInv.cs").transpose().map(|entry| entry.map(|(_, bytes)| bytes))
+    })? {
+        log.lock().unwrap().summary(format!("save: recovered the missing Swamp Hearing Horn in slot {slot} as {name}"));
+    }
     let frames = if change.current.is_empty() {
         0
     } else {
@@ -839,8 +938,8 @@ pub fn load_slot(world: &mut bevy::prelude::World, slot: u16) -> Result<(), Stri
     // Q214: combat speech uses a process-wide deadline, omitted from the
     // disk slot. Keep the live value through a same-process load; a fresh
     // process starts with the ordinary zero deadline.
-    let process_speech_deadline = world.get_resource::<crate::door_view::DoorSim>()
-        .map_or(0.0, |sim| sim.active.world.combat_speech_deadline);
+    let (process_speech_deadline, saved_this_session) = world.get_resource::<crate::door_view::DoorSim>()
+        .map_or((0.0, false), |sim| (sim.active.world.combat_speech_deadline, sim.active.world.saved_this_session));
     if frames > 0 {
         take_down(world);
     }
@@ -858,6 +957,7 @@ pub fn load_slot(world: &mut bevy::prelude::World, slot: u16) -> Result<(), Stri
     change.kept = save.kept.clone();
     let mut journey = save.journey.clone();
     journey.combat_speech_deadline = process_speech_deadline;
+    journey.saved_this_session = saved_this_session;
     change.step = Step::Down {
         request,
         frames,
@@ -897,6 +997,41 @@ mod tests {
 
     fn active() -> Active {
         Active::new(Default::default(), vec![], vec![], [], [])
+    }
+
+    #[test]
+    fn regional_script_events_survive_departure_disk_and_return() {
+        let mut source = active();
+        source.world.register_event_receiver("gate");
+        source.world.set_current_time(41.0).unwrap();
+        source.world.queue.send(source.world.now(), 3.0, "gate", "KQCueEvent", &["7".into()], "region");
+
+        let mut slot = fixture();
+        slot.kept.insert("swamp".into(), KeptWorld::take(&source, "Swamp", None));
+        let json = serde_json::to_value(&slot).unwrap();
+        assert_eq!(json["kept"]["swamp"]["script_events"]["clock"], "41.000000");
+        let loaded: Snapshot = serde_json::from_value(json.clone()).unwrap();
+        loaded.validate().unwrap();
+
+        let mut returned = active();
+        returned.world.register_event_receiver("gate");
+        returned.world.restore_events(loaded.kept["swamp"].script_events.clone().unwrap());
+        assert_eq!(returned.world.now(), 41.0);
+        assert!(returned.world.queue.take_due(43.0).is_none());
+        let cue = returned.world.queue.take_due(44.0).unwrap();
+        assert_eq!((cue.target.as_str(), cue.kind.as_str(), cue.data.as_slice()),
+            ("gate", "KQCueEvent", &["7".to_string()][..]));
+
+        let mut older = json.clone();
+        older["kept"]["swamp"].as_object_mut().unwrap().remove("script_events");
+        let older: Snapshot = serde_json::from_value(older).unwrap();
+        assert!(older.kept["swamp"].script_events.is_none());
+        older.validate().unwrap();
+
+        let mut invalid = json;
+        invalid["kept"]["swamp"]["script_events"]["clock"] = "invalid".into();
+        let invalid: Snapshot = serde_json::from_value(invalid).unwrap();
+        assert!(invalid.validate().unwrap_err().contains("invalid regional script events"));
     }
 
     #[test]
@@ -1203,6 +1338,147 @@ mod tests {
         assert!(later.object_copies.is_empty(), "a removed copy must not be carried forward from an older snapshot");
     }
 
+    // Keep the region in a slot while Connor is elsewhere. Each call takes
+    // a fresh snapshot from a rebuilt simulation, not the previous JSON.
+    fn round_trip_region(name: &str, sim: &Active, previous: Option<&KeptWorld>) -> (KeptWorld, Journey) {
+        let mut elsewhere = active();
+        take_journey(sim, name).give(&mut elsewhere.world, &mut elsewhere.scripts.vars);
+        let mut slot = fixture();
+        slot.world = "Swamp".into();
+        slot.world_name_start = 0;
+        slot.journey = take_journey(&elsewhere, &slot.world);
+        slot.items = elsewhere.world.items.objects.clone();
+        slot.inventory_order = elsewhere.world.items.inventory_order_counter();
+        slot.script_events = Some(elsewhere.world.saved_events());
+        let key = name.to_ascii_lowercase();
+        slot.kept.clear();
+        slot.kept.insert("swamp".into(), KeptWorld::take_for_disk_save(&elsewhere, "Swamp", None));
+        slot.kept.insert(key.clone(), KeptWorld::take(sim, name, previous));
+        let dir = std::env::current_exe().unwrap().parent().unwrap()
+            .join(format!("regional-{key}-{}", std::process::id()));
+        write_slot(&dir, 1, &slot).unwrap();
+        let mut decoded = read_slot(&dir, 1).unwrap();
+        fs::remove_file(slot_path(&dir, 1).unwrap()).unwrap();
+        fs::remove_dir(dir).unwrap();
+        (decoded.kept.remove(&key).unwrap(), decoded.journey)
+    }
+
+    fn return_to_region(kept: &KeptWorld, journey: &Journey) -> load::Arrival {
+        load::Arrival {
+            no_name_from: journey.next_no_name, items: kept.items.clone().map(load::ItemLoad::Region),
+            third_person_lists: journey.third_person_lists.clone(), exit_movement: None,
+            kept_vars: kept.vars.clone(), gone: kept.gone.clone(), corpse_shapes: vec![], corpse_skins: vec![],
+            came_in: kept.came_in.clone(), object_copies: kept.object_copies.clone(),
+            states: kept.states.iter().map(|s| (s.name.to_ascii_lowercase(), s.clone())).collect(),
+            prop_placements: kept.prop_placements.clone(), kept_maps: journey.other_maps.clone(),
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR"]
+    fn repeated_region_save_keeps_daventry_door_open_and_collectible_absent() {
+        use crate::actor_recipes::{door, movements, AnimationMotion};
+        use kq8_core::door::DoorState;
+        let game = GameDir::open(std::env::var_os("KQ8_GAME_DIR").unwrap()).unwrap();
+        let world = load::World::open(&game, "Daventry").unwrap();
+        let mut log = Log::create("repeat-save-daventry").unwrap();
+        let ground = load::load_ground(&game, &world, &mut log).unwrap();
+        let mut build = |arrival| {
+            let o = load::load_objects(&game, &world, &ground.terrain, &mut log, arrival, None);
+            let d = o.doors.iter().find(|d| d.placement.name.eq_ignore_ascii_case("Condoor")).unwrap();
+            let list = movements(&d.movements, |i| AnimationMotion {
+                duration: o.door_animations[i].duration, steps: &o.door_animations[i].frame_transforms,
+                first_in_file: true, parts: &[],
+            });
+            let mut sim = Active::new(o.vars, vec![door(d, list)], vec![], o.known, o.scripts);
+            sim.world.items = o.items;
+            sim
+        };
+        let mut sim = build(None);
+        let coins = sim.world.items.index("NoName4").unwrap();
+        assert!(sim.world.items.objects[coins].in_world());
+        sim.world.items.objects[coins].place = Place::Carried("Connor".into());
+        sim.console_command("deleteObject milltree", "repeat save");
+        assert!(sim.world.is_deleted("milltree"));
+        let door = &mut sim.world.doors[0].door;
+        door.door_event(Some(1));
+        for _ in 0..60 { door.advance(1. / 15.); }
+        assert_eq!(door.state, DoorState::Opened);
+        let opened = door.placement();
+        let mut previous = None;
+        for _ in 0..2 {
+            let (kept, journey) = round_trip_region("Daventry", &sim, previous.as_ref());
+            assert!(kept.gone.contains("noname4") && kept.gone.contains("milltree"));
+            sim = build(Some(return_to_region(&kept, &journey)));
+            assert!(!sim.world.known.contains("milltree"));
+            assert!(sim.world.items.get("NoName4").is_none());
+            kept.interactions.restore_door(&mut sim.world.doors[0]);
+            journey.give(&mut sim.world, &mut sim.scripts.vars);
+            let restored = &sim.world.doors[0].door;
+            assert_eq!(restored.state, DoorState::Opened);
+            assert_eq!(restored.placement(), opened);
+            let coins = sim.world.items.get("NoName4").unwrap();
+            assert!(coins.carried_by("Connor"));
+            assert_eq!(coins.quantity, 6);
+            previous = Some(kept);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR"]
+    fn repeated_region_save_rebuilds_snowexit_pyramid_once_after_replacement() {
+        use kq8_core::{active::{Template, TemplateKind}, collide::Placement};
+        let game = GameDir::open(std::env::var_os("KQ8_GAME_DIR").unwrap()).unwrap();
+        let world = load::World::open(&game, "Snowexit").unwrap();
+        let mut log = Log::create("repeat-save-snowexit").unwrap();
+        let ground = load::load_ground(&game, &world, &mut log).unwrap();
+        let mut build = |arrival, expected| {
+            let o = load::load_objects(&game, &world, &ground.terrain, &mut log, arrival, None);
+            let placed = o.placed.iter().filter(|(p, _, unused)| !unused && p.name.eq_ignore_ascii_case("pyramid")).count();
+            assert_eq!(placed, expected);
+            let t = o.templates.iter().find(|t| t.file == "pyramid.kq").unwrap();
+            assert!(!t.animated);
+            let p = &o.placed[t.placed].0;
+            let template = Template {
+                name: t.name.clone(), script: t.script.clone(), class: p.class.clone().unwrap(), dithered: p.dithered,
+                placement: Placement { position: p.position, rotation: kq8_data::objects::rotation(p.angles) },
+                kind: TemplateKind::Still { bounds: t.bounds, collision_type: t.collider_type },
+            };
+            let mut sim = Active::new(o.vars, vec![], o.clickables, o.known, o.scripts);
+            sim.set_dormant(o.dormant);
+            sim.world.set_templates([(t.file.clone(), template)]);
+            sim.world.object_copies = o.object_copies;
+            sim.world.persistent_stat_objects = o.persistent_stat_objects;
+            sim.world.items = o.items;
+            sim
+        };
+        // Exercise the original end-of-placement callback, independently
+        // of the earlier approach, animation and Archon conversation.
+        let place = |sim: &mut Active| {
+            assert!(sim.run_script("shpyrmid.cs", &["shpyrmid", "Cue", "300", "0", "pyron"].map(str::to_owned)));
+            sim.loaded("pyramid");
+            assert!(sim.world.known.contains("pyramid") && !sim.world.is_deleted("pyramid"));
+        };
+        let mut sim = build(None, 0);
+        place(&mut sim);
+        let (first, j) = round_trip_region("Snowexit", &sim, None);
+        assert_eq!(first.came_in, ["pyramid.kq"]);
+        sim = build(Some(return_to_region(&first, &j)), 1);
+        sim.console_command("deleteObject pyramid", "pick up pyramid");
+        let (removed, j) = round_trip_region("Snowexit", &sim, Some(&first));
+        assert!(removed.gone.contains("pyramid"));
+        sim = build(Some(return_to_region(&removed, &j)), 0);
+        place(&mut sim);
+        let mut previous = removed;
+        for _ in 0..2 {
+            let (kept, j) = round_trip_region("Snowexit", &sim, Some(&previous));
+            assert!(!kept.gone.contains("pyramid"));
+            sim = build(Some(return_to_region(&kept, &j)), 1);
+            assert!(sim.world.known.contains("pyramid"));
+            previous = kept;
+        }
+    }
+
     #[test]
     fn only_the_completed_conversation_away_accepts_a_pending_weapon_list_change() {
         let mut sim = active();
@@ -1348,6 +1624,40 @@ mod tests {
         assert!(Call::valid_queue(&vec![Call::RestoreProjectile(None);256]));
     }
 
+    #[test]
+    fn legacy_swamp_inventory_recovers_one_horn_in_the_correct_world() {
+        let installed = || Ok(Some(b"KQMonster::inventory world HearingHorn 1 12 34 56 -.20 .25 0".to_vec()));
+        let mut current = fixture();
+        current.world = "Swamp".into();
+        current.journey.from = current.world.clone();
+        current.version = 2;
+        let name = current.recover_legacy_swamp_horn(installed).unwrap().unwrap();
+        assert_eq!(name, "NoName27");
+        assert_eq!(current.journey.next_no_name, 28);
+        assert_eq!(current.items.last().unwrap().place, Place::World {
+            position: [12., 34., 56.],
+            angles: [-0.20, 0.25, 0.],
+        });
+        assert!(current.recover_legacy_swamp_horn(|| panic!("already has the Horn")).unwrap().is_none());
+
+        let mut departed = fixture();
+        departed.version = 2;
+        departed.kept.get_mut("swamp").unwrap().items =
+            Some(kq8_core::item::RegionItems::capture(&Default::default(), &Default::default()));
+        assert!(departed.recover_legacy_swamp_horn(installed).unwrap().is_some());
+        assert_eq!(departed.items.len(), 2);
+        assert_eq!(departed.kept["swamp"].items.as_ref().unwrap().objects()[0].name, "NoName27");
+        assert!(departed.recover_legacy_swamp_horn(|| panic!("already in the kept world")).unwrap().is_none());
+
+        current.items.pop();
+        current.kept.get_mut("swamp").unwrap().vars.push(("Swamp::Whisps::GotSecret".into(), "true".into()));
+        assert!(current.recover_legacy_swamp_horn(|| panic!("the reeds already consumed the Horn")).unwrap().is_none());
+
+        current.kept.get_mut("swamp").unwrap().vars.pop();
+        current.version = VERSION;
+        assert!(current.recover_legacy_swamp_horn(|| panic!("newer save")).unwrap().is_none());
+    }
+
     fn fixture() -> Snapshot {
         let mut sim = active();
         sim.scripts.vars.set("Daventry::Waterfall", "1".into());
@@ -1392,6 +1702,7 @@ mod tests {
             KeptWorld {
                 traps: None,
                 items: None,
+                script_events: None,
                 terrain_changes: Default::default(),
                 prop_placements: Default::default(),
                 interactions: Default::default(),
@@ -1412,6 +1723,7 @@ mod tests {
                 corpses: Vec::new(),
                 group_masks: Default::default(),
                 active_list: None,
+                music_names: None,
             },
         );
         Snapshot {
@@ -1462,6 +1774,30 @@ mod tests {
             journey: take_journey(&sim, "Daventry"),
             kept,
         }
+    }
+
+    #[test]
+    fn regional_music_lists_round_trip_and_legacy_slots_use_world_default() {
+        let mut save = fixture();
+        save.kept.get_mut("daventry").unwrap().music_names = Some(vec![
+            "default.aud".into(), "battle.aud".into(),
+        ]);
+        save.kept.get_mut("swamp").unwrap().music_names = Some(Vec::new());
+        save.validate().unwrap();
+        let encoded = serde_json::to_value(&save).unwrap();
+        let decoded: Snapshot = serde_json::from_value(encoded.clone()).unwrap();
+        assert_eq!(decoded.kept["daventry"].music_names.as_deref(),
+            Some(["default.aud".to_string(), "battle.aud".to_string()].as_slice()));
+        assert_eq!(decoded.kept["swamp"].music_names, Some(Vec::new()));
+
+        let mut legacy = encoded;
+        legacy["kept"]["daventry"].as_object_mut().unwrap().remove("music_names");
+        let legacy: Snapshot = serde_json::from_value(legacy).unwrap();
+        legacy.validate().unwrap();
+        assert!(legacy.kept["daventry"].music_names.is_none());
+
+        save.kept.get_mut("swamp").unwrap().music_names = Some(vec!["../outside.aud".into()]);
+        assert!(save.validate().unwrap_err().contains("music list"));
     }
 
     #[test]
@@ -1532,6 +1868,7 @@ mod tests {
         fs::write(slot_path(&dir, 3).unwrap(), b"{").unwrap();
         let mut newer: serde_json::Value = serde_json::from_slice(&before).unwrap();
         let mut previous_v2 = newer.clone();
+        previous_v2["version"] = 2.into();
         for world in previous_v2["kept"].as_object_mut().unwrap().values_mut() {
             world.as_object_mut().unwrap().remove("spawned_monsters");
             world.as_object_mut().unwrap().remove("characters");
@@ -1562,7 +1899,7 @@ mod tests {
         assert_eq!(initial.world.queue.take_due(2.0).unwrap().target, "gate", "version 1 retains its old initialization behavior");
         newer["version"] = 2.into();
         assert!(serde_json::from_value::<Snapshot>(newer.clone()).unwrap().validate().is_err(), "version 2 requires the queue");
-        newer["version"] = 3.into();
+        newer["version"] = (VERSION + 1).into();
         fs::write(
             slot_path(&dir, 4).unwrap(),
             serde_json::to_vec(&newer).unwrap(),
@@ -1610,7 +1947,7 @@ mod tests {
         assert!(read_slot(&directory(), 4)
             .err()
             .unwrap()
-            .contains("unsupported save version 3"));
+            .contains(&format!("unsupported save version {}", VERSION + 1)));
         assert!(read_slot(&directory(), 3).is_err());
         assert_eq!(thumbnail(2).unwrap(), Some(vec![127; THUMB_BYTES]));
         let mut save = read_slot(&directory(), 2).unwrap();

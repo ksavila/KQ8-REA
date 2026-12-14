@@ -254,6 +254,8 @@ impl Screen {
 
 pub struct Art {
     layout: crate::menu_layout::Layout,
+    source_palette: [kq8_data::palette::Rgb; 256],
+    palette: [kq8_data::palette::Rgb; 256],
 }
 
 impl Art {
@@ -262,12 +264,19 @@ impl Art {
     }
 
     pub fn open(path: &Path, mode: Mode) -> Result<Self, String> {
+        let game = kq8_data::GameDir::open(path).map_err(|e| e.to_string())?;
+        let palette_name = "GAME/Resource/Saveload.ppl";
+        let palette_path = game.find(palette_name).ok_or_else(|| format!("missing {palette_name}"))?;
+        let palette_bytes = std::fs::read(palette_path).map_err(|e| format!("{palette_name}: {e}"))?;
+        let source_palette = kq8_data::palette::as_shown(kq8_data::Palette::parse(&palette_bytes)?.colors);
         let (file, prefix) = match mode {
             Mode::Save => ("Savegame.gui", "IDCTL_SAVE_"),
             Mode::Load => ("Loadgame.gui", "IDCTL_LOAD_"),
         };
         let art = Self {
             layout: crate::menu_layout::Layout::read(path, file, prefix)?,
+            source_palette,
+            palette: source_palette,
         };
         // All dynamic control references must exist before accepting the screen.
         for key in [
@@ -306,6 +315,10 @@ impl Art {
         Ok(art)
     }
 
+    pub fn set_palette(&mut self, brightness: u8, output: kq8_data::palette::Output) {
+        self.palette = kq8_data::palette::for_output(self.source_palette, brightness, output);
+    }
+
     fn track(&self) -> [i32; 4] {
         let [l, t, r, _] = self.layout.controls["TAB"].rect;
         [l, t, r, self.layout.controls["DOWN"].rect[1]]
@@ -321,14 +334,14 @@ impl Art {
                     frame: usize,
                     caption: Option<&str>| {
             let [l, t, r, b] = self.layout.controls[key].rect;
-            self.layout.draw(
+            self.layout.draw_palette(
                 canvas,
-                menu,
+                &self.palette,
                 key,
                 picture,
                 [l, t + dy, r, b + dy],
                 frame,
-                caption,
+                caption.or_else(|| self.layout.caption(key, menu)),
             );
         };
         let normal = |canvas: &mut Canvas, key: &str| draw(canvas, key, key, 0, 0, None);
@@ -490,6 +503,41 @@ pub fn thumbnail(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires original assets in KQ8_GAME_DIR"]
+    fn installed_save_load_uses_its_own_palette_at_both_sizes() {
+        use kq8_data::{Bitmap, GameDir};
+        let game = GameDir::open(std::env::var_os("KQ8_GAME_DIR").unwrap()).unwrap();
+        let menu = MenuArt::open(game.root()).unwrap();
+        for (size, file) in [([640, 480], "saveload.pbm"), ([800, 600], "save6x8.pbm")] {
+            let path = game.find(&format!("GAME/8Gui/{file}")).unwrap();
+            let background = Bitmap::parse(&std::fs::read(path).unwrap()).unwrap();
+            assert_eq!([background.width, background.height], size);
+            assert_eq!(background.pixels[0], 25);
+            for mode in [Mode::Save, Mode::Load] {
+                let mut art = Art::open(game.root(), mode).unwrap();
+                art.resize(size);
+                let page = Screen::new(mode, vec![(1, "Slot 1".into())]);
+                let canvas = art.render(&page, &menu);
+                assert_eq!(art.source_palette[25], [0, 0, 0]);
+                assert_ne!(menu.palette[25], art.source_palette[25]);
+                assert_eq!(canvas.at(0, 0), [0, 0, 0, 255], "{mode:?} {size:?}");
+
+                // A nonblack artwork colour must follow the Save/Load
+                // palette and then change with the active brightness.
+                let rgb = art.palette[11];
+                let pixel = canvas.rgba.chunks_exact(4).position(|p| p == [rgb[0], rgb[1], rgb[2], 255])
+                    .expect("background shade 11 is visible");
+                art.set_palette(75, kq8_data::palette::Output::Direct3D);
+                let brighter = art.render(&page, &menu);
+                let x = pixel as u32 % size[0];
+                let y = pixel as u32 / size[0];
+                assert_eq!(brighter.at(x, y)[..3], art.palette[11], "{mode:?} {size:?}");
+                assert_ne!(brighter.at(x, y), canvas.at(x, y));
+            }
+        }
+    }
 
     #[test]
     fn thumbnail_samples_nearest_pixel_and_minimum_palette_distance() {

@@ -44,7 +44,11 @@ impl Play {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root = manifest.join(format!("../../kq8-artifacts/{case}/{nonce}"));
+        let root = std::env::var_os("KQ8_EARLY_OUTPUT_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| manifest.join("../../kq8-artifacts"))
+            .join(case)
+            .join(nonce.to_string());
         let slots = root.join("slots");
         Self {
             game,
@@ -57,13 +61,27 @@ impl Play {
     fn run(&self, name: &str, inputs: &[&str]) -> (String, String) {
         let dir = self.root.join(name);
         fs::create_dir_all(&dir).unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_kq8-viewer"))
+        // The menu inputs use 15 Hz simulation ticks. Keep a frame timeout
+        // for stalled popups, but allow up to 240 draws per second plus startup.
+        let mut inputs = inputs.to_vec();
+        let budget;
+        if let Some(index) = inputs.iter().position(|arg| *arg == "--frames") {
+            let last_menu = inputs.iter()
+                .filter(|arg| arg.starts_with("menu:"))
+                .filter_map(|arg| arg.rsplit_once(',')?.1.parse::<u32>().ok())
+                .max().unwrap_or(0);
+            let frames = inputs[index + 1].parse::<u32>().unwrap();
+            budget = frames.max(last_menu * 16 + 1000).to_string();
+            inputs[index + 1] = &budget;
+        }
+        fs::write(dir.join("inputs.txt"), inputs.join("\n")).unwrap();
+        let output = Command::new(windmill::viewer_path())
             .current_dir(&dir)
             .env("KQ8_SAVE_DIR", &self.slots)
             .arg("--game")
             .arg(&self.game)
-            .args(["--sound", "off"])
-            .args(inputs)
+            .args(["--windowed", "--sound", "off"])
+            .args(&inputs)
             .output()
             .unwrap();
         fs::write(dir.join("stderr.log"), &output.stderr).unwrap();
@@ -74,6 +92,12 @@ impl Play {
             "inspect {}",
             dir.display()
         );
+        for pair in inputs.windows(2).filter(|pair| pair[0] == "--aim-center") {
+            let prefix = format!("update {}: test --aim-center (camera through gameplay pixel", pair[1]);
+            assert!(viewer.lines().any(|line| line.starts_with(&prefix)
+                && line.contains("the rope is in hand: the click starts the climb")),
+                "expected visible rope click at update {} in {}", pair[1], dir.display());
+        }
         (viewer, fs::read_to_string(logs.join("items.log")).unwrap())
     }
 
@@ -92,6 +116,8 @@ impl Play {
         "--menu-input", "enter,release,enter,release",
         "--walk-route", route.to_str().unwrap(),
         "--key", "popup:help=144,0", "--key", "popup:help=141,0",
+        // No prior save in this session. The cottage doorway asks for help 143.
+        "--key", "popup:help=143,0",
         "--key", "popup:help=127,0", "--key", "popup:help=131,0",
         "--key", "menu:down:down:enter:release:enter:release:escape:type=VillageShield:enter:release:escape,920",
         "--key", "menu:up:enter:release:left:enter:release,934", "--frames", "4500",
@@ -106,6 +132,7 @@ impl Play {
             );
         }
         assert!(walk.contains("walk-route at Shield beside the east wall"));
+        assert!(walk.contains("starting help: acknowledged case 143"));
         assert!(items.contains("IN REACH: picked up; Connor's INVITEM_Invulnerable 0 -> 1"));
         pickup_help::check(
             &items,
@@ -336,6 +363,8 @@ fn earn_garden_wizard(play: &Play) {
     ]);
     assert!(walk.contains("save restored in Daventry without replaying Begin"));
     assert!(walk.contains("walk-route at Wizard on update"));
+    assert!(walk.lines().any(|line| line.contains("test --aim Wizard (camera through gameplay pixel")
+        && line.contains("hits Wizard first")));
     assert!(items.contains("INVITEM_MagicMap 0 -> 1"));
     let wizard = play.slot(3);
     assert_eq!(wizard["label"], "GardenWizard");
@@ -617,8 +646,8 @@ fn earn_hero_ring() -> PathBuf {
         .any(|l| l.contains("click NoName3 (") && l.contains("INVITEM_RingOfDeadHero 0 -> 1")));
     let logs = hero.root.join("tomb/kq8-artifacts/logs");
     let motion = fs::read_to_string(logs.join("connor.log")).unwrap();
-    assert!(motion.lines().any(|line| line.contains("push touch coffnlid (scripted)")
-        && line.contains("-> Push")));
+    assert!(motion.lines().any(|line| line.contains("push touch coffnlid (scripted, contact axis")
+        && line.ends_with("-> Push")));
     let events = fs::read_to_string(logs.join("doors.log")).unwrap();
     assert!(events.contains("script coffnlid.cs coffnlid Push"));
     let check_ring = |s: &Value| {
@@ -787,7 +816,8 @@ fn earned_mill_rope_on_live_and_reloaded_scenery() {
 fn church_yard(play: &Play) {
     let source = earned_slot("KQ8_MILL_ROPE_SLOT").unwrap_or_else(|| {
         let mill = Play::new("church-mill-prefix");
-        take_mill_rope(&mill, &earn_hero_ring(), true);
+        let ring = earned_slot("KQ8_HERO_RING_SLOT").unwrap_or_else(earn_hero_ring);
+        take_mill_rope(&mill, &ring, true);
         mill.slots.join("slot-3.json")
     });
     fs::create_dir_all(&play.slots).unwrap();
@@ -858,7 +888,7 @@ fn check_saved_church_climb(first_person: bool) -> PathBuf {
     check_mill_rope_save(&start);
     let mut inputs = vec![
         "--menu-input", "down,enter,release,enter,release", "--key", "left:IDCTL_INVBAR_ROPE,8",
-        "--aim-point", "206337,186373,11000,12", "--hold", "1,0,0,180,202",
+        "--aim-center", "12", "--hold", "1,0,0,180,202",
         "--key", "menu:down:down:down:enter:release:enter:release:escape:type=HookInFlight:enter:release:escape,73",
         "--key", "menu:down:down:down:enter:release:enter:release:escape:type=MidClimb:enter:release:escape,210",
         "--key", "menu:up:enter:release:left:enter:release,230", "--frames", "1900",

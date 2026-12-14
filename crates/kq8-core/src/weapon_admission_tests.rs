@@ -97,7 +97,7 @@ fn weapon_request_lower_gate_matrix() {
     // separately proves neutral pointer, retained list and selection clearing.
     for raw in [-19, 2, i64::MAX] {
         assert_eq!(a.test_command(&format!("KQConner::setDoMode {raw} CuStOm"), "matrix").as_deref(), Some("0"));
-        let queued = a.world.weapon_requests.pop().unwrap();
+        let crate::active::Request::ConnorWeaponMode(queued) = a.world.requests.pop().unwrap() else { panic!("expected a script weapon request") };
         assert_eq!(queued.ask, Ask::ScriptMovement { mode: Raw(raw), movement: "CuStOm".into() });
         assert_eq!(queued.ask.movement(), Some("CuStOm"));
         let before = unchanged(&a);

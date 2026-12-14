@@ -131,12 +131,18 @@ pub enum Request {
     ConnorTalk,
     /// Internal ordinary state proposals at completion boundaries.
     ConnorTransition(crate::conversation::StateRequest),
+    /// A script's `setDoMode`, ordered with its other Connor requests.
+    ConnorWeaponMode(crate::weapons::Request),
+    /// A Connor state subscription following a queued weapon command.
+    ConnorStateWatch { recipient: String, listen: bool, at: String },
     ConnorWeaponSwap(crate::weapons::SwapRequest),
     /// `KQConner::setRun 0|1` (connor-movement.md rule 4).
     SetRun { run: bool, at: String },
     /// `KQCamera::setRange <min> <max>` (camera.md "Distance" rule 2),
     /// already checked: min < max.
     SetRange { min: f32, max: f32, at: String },
+    CameraHeightAlternate { height: f32, at: String },
+    CameraHeightSelect { alternate: bool, at: String },
     /// `deleteObject` on a placed object (3f): hide it, drop its
     /// collision and view box.
     Delete { name: String, at: String },
@@ -758,6 +764,9 @@ pub struct WorldState {
     pub terrain_changes: crate::ground_anim::GroundChanges,
     /// Cases in the installed 500.MSG requested by the world's help scripts.
     pub help_prompts: crate::starting_help::Requests,
+    /// The Daventry doorway script asks whether a save has succeeded
+    /// since this session began. Existing slots alone do not count.
+    pub saved_this_session: bool,
     pub presentations: std::collections::VecDeque<crate::credits::Presentation>,
     /// Lines for `doors.log`, taken by the caller.
     pub log: Vec<String>,
@@ -789,6 +798,9 @@ pub struct WorldState {
     end_loop_listeners: BTreeMap<String, String>,
     end_loop_listener_ids: BTreeMap<String,u64>,
     pending_end_loop_listeners: BTreeMap<String,String>,
+    /// A script can select a temporary list across several callbacks.
+    /// Connor is driven by the viewer, separate from the NPC players.
+    connor_script_list: Option<String>,
     /// Every deleted object, lower case (`deleteObject`, 3g-5): events to
     /// it are dropped.
     deleted: BTreeSet<String>,
@@ -815,6 +827,9 @@ pub struct WorldState {
     /// Names deleted during the event running now: free only once it has
     /// finished (`clicking.md` rule 22, 3l-7).
     deleted_this_event: BTreeSet<String>,
+    /// A deleted prop's last place is available to `tossItems` until its
+    /// current script event ends. It is never restored as a live object.
+    deleted_placements_this_event: BTreeMap<String, Placement>,
     /// Names a script's `loadKQ` brought in that the viewer has not yet
     /// handed over (it does so after the update, in `apply_loads`), lower
     /// case; and the events for them held meanwhile. `objects.md` "Where a
@@ -842,6 +857,7 @@ pub struct WorldState {
     pub camera_world: String,
     first_person_locked: bool,
     was_first_person: bool,
+    scripted_first_person_pair: bool,
     /// Connor's jump, set by the caller before scripts run (M3 3m-1,
     /// `anim-scripts.md` rules 28–29): the jump movement (`jump`,
     /// `runJump`, `backJump`) while he is in the Jump state, else `None`.
@@ -932,6 +948,10 @@ pub struct WorldState {
     /// The world's portals by lower-case object name (M6 6e-6): their
     /// files' keys, set by the loader and by a `loadKQ` of a portal file.
     pub portals: BTreeMap<String, kq8_data::magic_map::PortalKeys>,
+    /// Local controllers of the world haze edge (`hazer.md`, Q229).
+    pub hazers: Vec<crate::hazer::Hazer>,
+    /// Temple 3 Hall of Order logical cells (`push-tile.md`, Q228).
+    pub push_tiles: Option<crate::push_tile::PushTiles>,
     /// Connor's Portal state (`world-change.md` rules 2-5), if he is in it.
     pub connor_portal: Option<crate::portal::PortalState>,
     /// Portal files a script may `loadKQ` while playing (M6 6e-6c).
@@ -1162,12 +1182,12 @@ impl WorldState {
         }
         // A name legally reused after deletion belongs to the new live
         // actor; the retired animation is only a renderer tombstone.
-        let live_names: BTreeSet<_> = self.anims.iter().filter(|a| !a.gone && !(include_dying
-            && a.character.as_deref().and_then(|c| c.fight.as_ref()).is_some_and(|f| f.dying.is_some())))
+        let removed = |a: &AnimObject| a.gone || (include_dying
+            && a.character.as_deref().is_some_and(|c| c.removed_on_departure()));
+        let live_names: BTreeSet<_> = self.anims.iter().filter(|a| !removed(a))
             .map(|a| a.player.name.to_ascii_lowercase()).collect();
         for (i, a) in self.anims.iter().enumerate() {
-            let dead = a.character.as_deref().and_then(|c| c.fight.as_ref()).is_some_and(|f| f.dying.is_some());
-            if (a.gone || (include_dying && dead)) && !self.weeper_links.contains(&i) && !live_names.contains(&a.player.name.to_ascii_lowercase()) {
+            if removed(a) && !self.weeper_links.contains(&i) && !live_names.contains(&a.player.name.to_ascii_lowercase()) {
                 out.insert(a.player.name.to_ascii_lowercase());
             }
         }
@@ -1375,8 +1395,8 @@ impl WorldState {
             .filter(|(j, a)| *j != i && !a.gone && self.characters_solid.contains(&a.player.name.to_ascii_lowercase()))
             .filter_map(|(_, a)| {
                 let o = a.character.as_deref()?;
-                let (min, max) = o.bounds?;
-                (!o.unborn && obstacle(o.collision_type)).then(|| CylinderCollider::from_box(&a.player.name, a.player.base.position, min, max, o.collision_type, o.collision_mask))
+                if o.unborn || !obstacle(o.collision_type) { return None; }
+                o.movement_collider(&a.player.name, a.player.base)
             })
             .collect();
         // Q132 (c) stand-in: Connor as the same cylinder, from his box.
@@ -1495,14 +1515,23 @@ impl WorldState {
             } else {
                 None
             };
-            match (why, c.bounds) {
-                (None, Some((min, max))) => now.push(crate::collide::CylinderCollider::from_box(name, a.player.base.position, min, max, c.collision_type, c.collision_mask)),
-                (None, None) => why_not.push((name.clone(), "no box (rule 9)")),
-                (Some(w), _) => why_not.push((name.clone(), w)),
+            if let Some(w) = why {
+                why_not.push((name.clone(), w));
+            } else if let Some(body) = c.movement_collider(name, a.player.base) {
+                now.push(body);
+            } else {
+                why_not.push((name.clone(), "no box (rule 9)"));
             }
         }
         let was: Vec<String> = self.character_colliders.iter().map(|c| c.name.clone()).collect();
         for c in now.iter().filter(|c| !was.contains(&c.name)) {
+            if let Some(b) = &c.box_shape {
+                self.character_note(&c.name, format!(
+                    "solid for Connor: collisionShape=2 box {:?} .. {:?} at {:?} (Q222)",
+                    b.min, b.max, b.placement.position,
+                ));
+                continue;
+            }
             let p = c.position;
             let line = format!(
                 "solid for Connor: cylinder radius {:.0} (+ his ball radius), height {:.0} from ({:.0}, {:.0}, {:.0}); type {:#x} mask {:#x}{} (connor-collision.md rule 18)",
@@ -1718,6 +1747,198 @@ impl WorldState {
         self.in_trap = was;
         let call = format!("{name} {}", args.join(" "));
         Some((call, args))
+    }
+
+    /// One already-active collider touching a newly registered trap. The
+    /// caller runs a returned script before it submits the next contact or
+    /// the trap's Init. Saved matching names attach without a script call.
+    pub fn register_trap_contact(&mut self, index: usize, contact: &crate::trap::RegistrationContact)
+        -> Option<(String, Vec<String>)>
+    {
+        if !contact.active || contact.collision_detail == 1 || index >= self.traps.len()
+            || self.is_deleted(&contact.name) || self.is_switched_off(&contact.name)
+            || self.pending_item_deletions.iter().any(|name| name.eq_ignore_ascii_case(&contact.name))
+            || self.items.get(&contact.name).is_some_and(|item| !item.in_world())
+        {
+            return None;
+        }
+        // A prior contact's synchronous script can move or disable the next
+        // collider. Keep the registration order and original shape, but ask
+        // the live world for its present placement and collision type.
+        let mut current = contact.clone();
+        if contact.name.eq_ignore_ascii_case(CONNOR) {
+            current.collision_type = self.connor_collision().0;
+        } else if let Some(collision_type) = self.collision_type_of(&contact.name) {
+            current.collision_type = collision_type;
+        }
+        if let Some(placement) = self.place_of(&contact.name) {
+            current.position = placement.position;
+            match &mut current.shape {
+                crate::trap::RegistrationShape::OrientedBalls(_, rotation)
+                | crate::trap::RegistrationShape::Box(rotation) => *rotation = placement.rotation,
+                crate::trap::RegistrationShape::Balls(_) => {}
+            }
+        }
+        let (_, args) = self.trap_contact_at(index, &current.visitor(), false,
+            contact.name.eq_ignore_ascii_case(CONNOR), None)?;
+        let trap = &self.traps[index];
+        if trap.settings.spirit.is_some() { return None; }
+        let script = trap.settings.script.clone()?;
+        let mut call = vec![trap.settings.name.clone()];
+        call.extend(args);
+        Some((script, call))
+    }
+
+    /// Register one resolved animated actor. The caller owns when its
+    /// returned Init call runs: bulk startup groups those calls, while an
+    /// ordered `loadKQ` executes each before the following script line.
+    pub fn register_loaded_door(&mut self, door: ActiveDoor) -> Option<(String, Vec<String>)> {
+        let name = door.door.name.clone();
+        let init = (!door.gone).then(|| door.script.clone()).flatten()
+            .map(|script| (script, vec![name.clone(), "Init".into()]));
+        if !door.gone { self.register_event_receiver(&name); }
+        self.known.insert(name.to_ascii_lowercase());
+        self.doors.push(door);
+        init
+    }
+
+    pub fn register_loaded_chest(&mut self, chest: ActiveChest) -> Option<(String, Vec<String>)> {
+        let name = chest.chest.name.clone();
+        let init = (!chest.gone).then(|| chest.script.clone()).flatten()
+            .map(|script| (script, vec![name.clone(), "Init".into()]));
+        if !chest.gone { self.register_event_receiver(&name); }
+        self.known.insert(name.to_ascii_lowercase());
+        self.chests.push(chest);
+        init
+    }
+
+    pub fn register_loaded_object(&mut self, object: ActiveObject) -> Option<(String, Vec<String>)> {
+        let name = object.name().to_string();
+        let init = (!object.gone).then(|| object.script.clone()).flatten()
+            .map(|script| (script, vec![name.clone(), "Init".into()]));
+        if !object.gone { self.register_event_receiver(&name); }
+        self.known.insert(name.to_ascii_lowercase());
+        let player = &object.player;
+        self.start_states.insert(name.to_ascii_lowercase(),
+            (player.movement_name().to_string(), player.base, Some(object.collision_type)));
+        self.objects.push(object);
+        init
+    }
+
+    /// Register a general animated actor at its `loadKQ` line. Its model
+    /// frames are supplied by the viewer; this owns the live movement and
+    /// optional click/collision state before the synchronous Init call.
+    pub fn register_loaded_anim(&mut self, anim: AnimObject,
+        collider: BoxCollider, clickable: Option<Clickable>) -> Option<(String, Vec<String>)>
+    {
+        let name = anim.player.name.clone();
+        let key = name.to_ascii_lowercase();
+        let init = (!anim.gone).then(|| anim.script.clone()).flatten()
+            .map(|script| (script, vec![name.clone(), "Init".into()]));
+        if !anim.gone { self.register_event_receiver(&name); }
+        self.known.insert(key.clone());
+        self.start_states.insert(key.clone(),
+            (anim.player.movement_name().to_string(), anim.player.base, None));
+        self.prop_colliders.insert(key, collider);
+        if let Some(clickable) = clickable { self.clickables.push(clickable); }
+        self.anims.push(anim);
+        init
+    }
+
+    /// A direct character is visible to speech, movement and Init as soon
+    /// as its ordered load finishes. The caller supplies its live placement
+    /// and character controller; animation frames stay in the viewer.
+    pub fn register_loaded_character(&mut self, mut anim: AnimObject,
+        goodbye: Option<Tuple>, welcome_back: Option<Tuple>)
+        -> Option<(String, Vec<String>)>
+    {
+        let name = anim.player.name.clone();
+        let init = (!anim.gone).then(|| anim.script.clone()).flatten()
+            .map(|script| (script, vec![name.clone(), "Init".into()]));
+        if !anim.gone { self.register_event_receiver(&name); }
+        self.known.insert(name.to_ascii_lowercase());
+        if let Some(character) = anim.character.as_deref_mut() {
+            if character.tower.is_some() {
+                if let Some(ai) = character.ai.as_mut() { ai.settings.alarm_radius = 0.0; }
+            }
+            if character.fight.as_ref().is_some_and(|fight| fight.ranged()) {
+                if let Some(ai) = character.ai.as_mut() { ai.settings.do_mode = 1; }
+            }
+            if let Some(fight) = character.fight.as_mut().filter(|fight| fight.combat_scaled) {
+                fight.apply_combat_level(self.combat_level);
+            }
+            if let (Some(root), Some(fight)) = (character.mandragor_root.as_mut(), character.fight.as_ref()) {
+                root.baseline_health = fight.stats.0[0];
+            }
+        }
+        self.monsters.push(Monster {
+            name, position: anim.player.base.position, script: anim.script.clone(),
+            goodbye, welcome_back,
+        });
+        self.anims.push(anim);
+        init
+    }
+
+    /// Register an ordinary scripted or clickable prop without running its
+    /// Init. Bulk startup keeps grouping those calls; ordered loading runs
+    /// the returned call before the enclosing script's next line.
+    pub fn register_loaded_clickable(&mut self, clickable: Clickable) -> Option<(String, Vec<String>)> {
+        let name = clickable.name.clone();
+        let init = (!clickable.gone).then(|| clickable.script.clone()).flatten()
+            .map(|script| (script, vec![name.clone(), "Init".into()]));
+        if !clickable.gone { self.register_event_receiver(&name); }
+        self.known.insert(name.to_ascii_lowercase());
+        self.clickables.push(clickable);
+        init
+    }
+
+    /// Keep even a non-clickable prop's location available to `getLoc` and
+    /// later `move`. A zero-type box records a prop with no collision box.
+    pub fn register_loaded_prop(&mut self, collider: BoxCollider, clickable: Option<Clickable>)
+        -> Option<(String, Vec<String>)>
+    {
+        let key = collider.name.to_ascii_lowercase();
+        self.known.insert(key.clone());
+        self.prop_colliders.insert(key, collider);
+        clickable.and_then(|actor| self.register_loaded_clickable(actor))
+    }
+
+    /// Make an installed portal available to the script and event queue at
+    /// its authored load point. Its visual and collision placement is
+    /// registered separately as an ordinary object.
+    pub fn register_loaded_portal(&mut self, keys: kq8_data::magic_map::PortalKeys) {
+        let name = keys.name.clone();
+        self.register_event_receiver(&name);
+        let key = name.to_ascii_lowercase();
+        self.known.insert(key.clone());
+        self.portals.insert(key, keys);
+    }
+
+    /// Make Connor visible to following startup script lines and trap
+    /// registration. The viewer owns his model and animation controller.
+    pub fn register_loaded_connor(&mut self, position: [f32; 3], heading: f32) {
+        self.connor_at = Some(position);
+        self.connor_heading = heading;
+        self.known.insert("connor".into());
+        self.register_event_receiver("Connor");
+    }
+
+    /// Register an interior when its ordered `loadKQ` line runs. The caller
+    /// keeps the matching BSP collider in the same order for physical hits.
+    pub fn register_loaded_building(&mut self, mut building: ActiveBuilding)
+        -> Option<(String, Vec<String>)>
+    {
+        let name = building.name.clone();
+        let key = name.to_ascii_lowercase();
+        if let Some(&saved) = self.retained_building_types.get(&key) {
+            building.collision_type = saved;
+        }
+        let init = building.script.as_ref()
+            .map(|script| (script.clone(), vec![name.clone(), "Init".into()]));
+        self.register_event_receiver(&name);
+        self.known.insert(key);
+        self.buildings.push(building);
+        init
     }
 
     fn queue_item_registration(&mut self, name: &str, new_inv_item: bool) {
@@ -2001,6 +2222,27 @@ impl WorldState {
         }
         self.note(format!("{at}: setRange {min} {max}: camera range"));
         self.requests.push(Request::SetRange { min, max, at: at.to_string() });
+        "0".into()
+    }
+
+    fn set_camera_height2(&mut self, words: &[String], at: &str) -> String {
+        let [_, value] = words else {
+            self.note(format!("{at}: usage: KQCamera::setHeight2 <height>"));
+            return "1".into();
+        };
+        let height = number_value(value) as f32;
+        let height = if height.is_finite() { height } else { 0.0 };
+        self.requests.push(Request::CameraHeightAlternate { height, at: at.to_string() });
+        "0".into()
+    }
+
+    fn set_camera_height(&mut self, words: &[String], at: &str) -> String {
+        let [_, value] = words else {
+            self.note(format!("{at}: usage: KQCamera::setHeight <choice>"));
+            return "1".into();
+        };
+        let choice = number_value(value) as i64;
+        self.requests.push(Request::CameraHeightSelect { alternate: choice != 0, at: at.to_string() });
         "0".into()
     }
 
@@ -2541,6 +2783,7 @@ impl WorldState {
         crate::camera_first_person::ModeFlags {
             active: self.first_person, script_locked: self.first_person_locked,
             resume_after_script: self.was_first_person,
+            scripted_first_person_pair: self.scripted_first_person_pair,
             rope_locked: self.rope_first_person_lock, resume_after_rope: self.resume_after_rope,
         }
     }
@@ -2549,6 +2792,7 @@ impl WorldState {
         self.first_person = flags.active;
         self.first_person_locked = flags.script_locked;
         self.was_first_person = flags.resume_after_script;
+        self.scripted_first_person_pair = flags.scripted_first_person_pair;
         self.rope_first_person_lock = flags.rope_locked;
         self.resume_after_rope = flags.resume_after_rope;
     }
@@ -2584,6 +2828,31 @@ impl WorldState {
             "{at}: setThirdPerson: third person, WasFirstPerson 0: the first-person key is now {}",
             if self.first_person_locked { "locked" } else { "allowed" }
         ));
+        "0".into()
+    }
+
+    fn set_first_person(&mut self, words: &[String], at: &str) -> String {
+        if words.len() != 1 {
+            self.note(format!("{at}: usage: setFirstPerson"));
+            return "1".into();
+        }
+        if self.connor_at.is_none() {
+            self.note(format!("{at}: setFirstPerson: Connor unavailable"));
+            return "1".into();
+        }
+        if !self.first_person {
+            self.first_person = true;
+            self.first_person_locked = true;
+            self.scripted_first_person_pair = true;
+        } else if self.scripted_first_person_pair {
+            self.first_person = false;
+            self.first_person_locked = false;
+            self.scripted_first_person_pair = false;
+        } else {
+            self.first_person_locked = !self.first_person_locked;
+        }
+        self.note(format!("{at}: setFirstPerson: first person {}, F2 locked {}, pair {}",
+            self.first_person, self.first_person_locked, self.scripted_first_person_pair));
         "0".into()
     }
 
@@ -2839,7 +3108,7 @@ impl WorldState {
             let index = self.character_index(name)?;
             let actor = &self.anims[index];
             let character = actor.character.as_deref()?;
-            if self.deleted.contains(name) || (!include_dying && character.fight.as_ref().is_some_and(|f| f.dying.is_some())) { return None; }
+            if self.deleted.contains(name) || (!include_dying && character.removed_on_departure()) { return None; }
             Some(SavedMonster {
                 command: command.clone(), animation: crate::kept_interactions::Playback::take(&actor.player),
                 character: crate::character::checkpoint::SpawnedCharacter::take(character, self.now()),
@@ -2862,7 +3131,7 @@ impl WorldState {
             let name = actor.player.name.to_ascii_lowercase();
             let character = actor.character.as_deref()?;
             if actor.gone || self.deleted.contains(&name) || self.spawned_monsters.contains_key(&name)
-                || (!include_dying && character.fight.as_ref().is_some_and(|f| f.dying.is_some())) { return None; }
+                || (!include_dying && character.removed_on_departure()) { return None; }
             Some(SavedPlacedCharacter {
                 name: actor.player.name.clone(), animation: crate::kept_interactions::Playback::take(&actor.player),
                 character: crate::character::checkpoint::SpawnedCharacter::take(character, self.now()),
@@ -2880,15 +3149,42 @@ impl WorldState {
             let name = entry.name.to_ascii_lowercase();
             let Some(index) = self.character_index(&name) else { continue; };
             let actor = &mut self.anims[index];
+            let dragon_default_no_gravity = actor.character.as_ref()
+                .is_some_and(|c| c.dragon_head.is_some() && !c.gravity);
             entry.animation.restore(&mut actor.player);
             actor.script.clone_from(&entry.script);
             actor.translucency = entry.translucency;
+            let mut repaired_head = None;
             if let Some(character) = actor.character.as_deref_mut() {
                 entry.character.restore(character, now, updates);
+                // Saves made before Q226 let the stationary heads fall through
+                // Ice Cave. Repair only that recognizable old Rust state.
+                if dragon_default_no_gravity && character.gravity
+                    && character.dragon_head.as_ref().is_some_and(|h| h.phase == crate::character::DragonHeadPhase::Alive)
+                {
+                    if let Some(home) = character.ai.as_ref().map(|ai| ai.home) {
+                        let saved = actor.player.base.position;
+                        if (saved[0] - home[0]).abs() < 1.0 && (saved[1] - home[1]).abs() < 1.0 {
+                            let position = if home[2] - saved[2] > 1000.0 { home } else { saved };
+                            actor.player.base.position = position;
+                            character.gravity = false;
+                            if let Some(mover) = character.mover.as_deref_mut() {
+                                mover.position = position;
+                                mover.use_gravity = false;
+                                mover.on_ground = false;
+                                mover.fall_timer = 0.0;
+                            }
+                            repaired_head = Some((saved[2], position[2]));
+                        }
+                    }
+                }
             }
             if let Some(hidden) = entry.hidden { self.plain_hidden.insert(name.clone(), hidden); }
             if let Some(state) = entry.state_seen { self.state_seen.insert(name, state); }
             self.sync_character_collision(index);
+            if let Some((old_z, new_z)) = repaired_head {
+                self.note(format!("save restore: repaired pre-Q226 DragonHead {} z {old_z:.0} -> {new_z:.0}; gravity off", entry.name));
+            }
         }
         self.update_character_colliders();
     }
@@ -3477,7 +3773,9 @@ impl WorldState {
             self.note(format!("{at}: usage: KQObject::tossItems <object> <offsetZ> <type1,type2,...>: '{}'", words.join(" ")));
             return "1".into();
         };
-        let Some(b) = self.place_of(who) else {
+        let Some(b) = self.place_of(who).or_else(|| {
+            self.deleted_placements_this_event.get(&who.to_ascii_lowercase()).copied()
+        }) else {
             self.note(format!("{at}: ERROR tossItems: no object '{who}'; nothing made (items.md rule 12)"));
             return "1".into();
         };
@@ -3516,6 +3814,7 @@ impl WorldState {
         } else {
             // A box object (a barrel; M5 5c fix 5).
             self.clickables.iter().find(|c| !c.gone && c.name.eq_ignore_ascii_case(who)).map(|c| c.placement)
+                .or_else(|| self.buildings.iter().find(|b| b.name.eq_ignore_ascii_case(who)).map(|b| b.placement))
                 .or_else(|| self.prop_placements.get(&who.to_ascii_lowercase()).copied().flatten())
                 .or_else(|| self.prop_colliders.get(&who.to_ascii_lowercase()).map(|b| b.placement))
         }
@@ -3561,6 +3860,9 @@ impl WorldState {
             let old = base.position;
             let (new, note) = moved_placement(*base, flags, position, turn);
             *base = new;
+            for monster in self.monsters.iter_mut().filter(|m| m.name.eq_ignore_ascii_case(&who)) {
+                monster.position = new.position;
+            }
             for click in self.clickables.iter_mut().filter(|c| !c.gone && c.name.eq_ignore_ascii_case(&who)) {
                 click.placement = new;
             }
@@ -3600,12 +3902,14 @@ impl WorldState {
             }
             None => String::new(),
         };
-        if let Some(placement) = placement.filter(|_| !who.eq_ignore_ascii_case("Connor") && !who.eq_ignore_ascii_case("KQCamera")) {
-            self.record_prop_placement(&who, placement);
+        if let Some(placement) = placement.filter(|_| !who.eq_ignore_ascii_case("Connor")) {
             let key = who.to_ascii_lowercase();
             if let Some(b) = self.prop_colliders.get_mut(&key) { b.placement = placement; }
-            if self.traps.iter().any(|t| !t.gone && t.inside.iter().any(|n| n.eq_ignore_ascii_case(&who))) {
-                self.placed_props_in_trap.push(key);
+            if !who.eq_ignore_ascii_case("KQCamera") {
+                self.record_prop_placement(&who, placement);
+                if self.traps.iter().any(|t| !t.gone && t.inside.iter().any(|n| n.eq_ignore_ascii_case(&who))) {
+                    self.placed_props_in_trap.push(key);
+                }
             }
         }
         self.note(format!("{at}: move {who} {flags} {position:?} {turn:?}: handed to the viewer{click_box}"));
@@ -3807,6 +4111,12 @@ impl WorldState {
             [_, who, state, items @ ..] if who.eq_ignore_ascii_case("Connor") && state.eq_ignore_ascii_case("special") => {
                 // One word in the data; several are joined as more items.
                 let items = items.join(",");
+                // Capture the list at request time. The state may wait for
+                // admission while the script continues or restores Conner.anm.
+                let items = match &self.connor_script_list {
+                    Some(file) => format!("AnimList={file},AnimListOn,{items}"),
+                    None => items,
+                };
                 self.note(format!("{at}: KQMonster::setState Connor special {items}: handed to Connor (rule 16)"));
                 self.requests.push(Request::ConnorSpecial { items, at: at.to_string() });
             }
@@ -3918,6 +4228,11 @@ impl WorldState {
             self.note(format!("{at}: usage: {} <name> <value>; nothing", words[0]));
             return "1".into();
         };
+        if who.eq_ignore_ascii_case("Connor") && words[0] == "KQMonster::changeAnmFile" {
+            self.connor_script_list = (!value.eq_ignore_ascii_case("conner.anm")).then(|| value.clone());
+            self.note(format!("{at}: changeAnmFile Connor {value}: selected for scripted movements"));
+            return "0".into();
+        }
         if who.eq_ignore_ascii_case("Connor") && words[0] == "KQObject::setUseGravity" {
             self.requests.push(Request::ConnorGravity { on: number_value(value) != 0., at: at.into() });
             return "0".into();
@@ -4130,6 +4445,7 @@ impl WorldState {
         if self.deleted.contains(&key) {
             return false;
         }
+        let last_place = self.place_of(name);
         let same = |n: &str| n.eq_ignore_ascii_case(name);
         // An animated object stops playing; the rest as for its kind.
         if let Some(i) = self.anim_index(name) {
@@ -4168,6 +4484,9 @@ impl WorldState {
             *place = None;
         }
         self.deleted_this_event.insert(key.clone());
+        if let Some(place) = last_place {
+            self.deleted_placements_this_event.insert(key.clone(), place);
+        }
         // Do not transfer a deferred moved notice to a future copy with the
         // same name. Deletion's own occupancy behavior remains Q203.
         self.prop_colliders.remove(&key);
@@ -4641,12 +4960,26 @@ impl WorldState {
             self.note(format!("{at}: usage: {} <recipient> <issuer>; nothing", words[0]));
             return "1".into();
         };
+        let listen = words[0] == "KQMonster::stateChangeNotify";
+        if issuer.eq_ignore_ascii_case(CONNOR) && self.requests.iter().any(|request| {
+            matches!(request, Request::ConnorWeaponMode(_) | Request::ConnorStateWatch { .. })
+        }) {
+            self.requests.push(Request::ConnorStateWatch {
+                recipient: recipient.clone(), listen, at: at.to_string(),
+            });
+        } else {
+            self.change_state_watch(recipient, issuer, listen, at);
+        }
+        "0".into()
+    }
+
+    pub fn change_state_watch(&mut self, recipient: &str, issuer: &str, listen: bool, at: &str) {
         let list = self.notify.entry(issuer.to_ascii_lowercase()).or_default();
-        let line = if words[0] == "KQMonster::stateChangeNotify" {
+        let line = if listen {
             if list.iter().any(|r| r.eq_ignore_ascii_case(recipient)) {
                 format!("{recipient} already hears {issuer}")
             } else {
-                list.push(recipient.clone());
+                list.push(recipient.to_string());
                 format!("{recipient} now hears {issuer}'s TalkComplete and StateChange")
             }
         } else {
@@ -4658,48 +4991,56 @@ impl WorldState {
                 format!("{recipient} did not hear {issuer}; nothing")
             }
         };
-        self.talk_note(format!("{at}: {}: {line}", words[0]));
-        "0".into()
+        let command = if listen { "stateChangeNotify" } else { "clearStateChangeNotify" };
+        self.talk_note(format!("{at}: KQMonster::{command}: {line}"));
     }
 
     /// `characters.md` rules 15-16 (Q156): every character whose state
     /// number changed since the last look sends `StateChange <who> <old>
     /// <new>` to each recipient registered for it, through the queue with
-    /// no delay. Connor's number comes from the caller. **Stand-in:** we
-    /// look once per update, so two changes in one update are one message
-    /// (old = before both). Rule 16a (Q163): "no state" is 0, every
+    /// no delay. Connor's number comes from the caller. Rule 16a (Q163):
+    /// "no state" is 0, every
     /// character starts in it, and leaving it is sent with `$4` = 0, also
     /// when the first look already finds a real state (killed or started
     /// before it); a change to it is not sent (we never make one).
     pub fn state_changes(&mut self) {
-        let mut now: Vec<(String, Option<u32>, bool)> = Vec::new();
-        if let Some(n) = self.connor_state {
-            now.push((CONNOR.to_string(), Some(n), false));
-        }
+        self.observe_connor_state();
+        let mut now = Vec::new();
         for a in &self.anims {
             if let Some(c) = a.character.as_deref().filter(|_| !a.gone) {
-                now.push((a.player.name.clone(), c.state.number(), true));
+                now.push((a.player.name.clone(), c.state.number()));
             }
         }
-        let t = self.now();
-        for (who, number, character) in now {
-            let key = who.to_ascii_lowercase();
-            let Some(new) = number else {
-                self.state_seen.insert(key, 0);
-                continue;
-            };
-            let seen = self.state_seen.insert(key.clone(), new);
-            let Some(old) = seen.or(character.then_some(0)).filter(|&o| o != new) else { continue };
-            let recipients = self.notify.get(&key).cloned().unwrap_or_default();
-            if recipients.is_empty() {
-                continue;
-            }
-            let data = [who.clone(), old.to_string(), new.to_string()];
-            for r in &recipients {
-                self.queue.send(t, 0.0, r, "StateChange", &data, &format!("{who}'s state change"));
-            }
-            self.note(format!("{who}: state {old} -> {new}: StateChange to {} (characters.md rule 15)", recipients.join(", ")));
+        for (who, number) in now {
+            self.observe_state(&who, number, Some(0));
         }
+    }
+
+    /// Observe the owner after a movement step, before an end cue can
+    /// register a listener for the next owner.
+    pub fn observe_connor_state(&mut self) {
+        if let Some(number) = self.connor_state {
+            self.observe_state(CONNOR, Some(number), None);
+        }
+    }
+
+    fn observe_state(&mut self, who: &str, number: Option<u32>, initial: Option<u32>) {
+        let key = who.to_ascii_lowercase();
+        let Some(new) = number else {
+            self.state_seen.insert(key, 0);
+            return;
+        };
+        let seen = self.state_seen.insert(key.clone(), new);
+        let Some(old) = seen.or(initial).filter(|&o| o != new) else { return; };
+        let recipients = self.notify.get(&key).cloned().unwrap_or_default();
+        if recipients.is_empty() { return; }
+        let at = format!("{who}'s state change");
+        let data = [who.to_string(), old.to_string(), new.to_string()];
+        let now = self.now();
+        for r in &recipients {
+            self.queue.send(now, 0.0, r, "StateChange", &data, &at);
+        }
+        self.note(format!("{who}: state {old} -> {new}: StateChange to {} (characters.md rule 15)", recipients.join(", ")));
     }
 
     /// Connor's built-in remarks (`talking.md` rule 19): one line through
@@ -4809,6 +5150,11 @@ impl ScriptHost for WorldState {
                 self.note(format!("{at}: stopHelp set Connor startHelp to 127"));
                 Some("0".into())
             }
+            "checkSave" => {
+                let result = u8::from(self.saved_this_session).to_string();
+                self.note(format!("{at}: checkSave -> {result}"));
+                Some(result)
+            }
             "doPopup" => {
                 let Some(case) = words.get(1).and_then(|n| n.parse().ok()) else {
                     self.note(format!("{at}: doPopup requires a message case"));
@@ -4863,7 +5209,9 @@ impl ScriptHost for WorldState {
                 };
                 let ask = words.get(2).map_or(crate::weapons::Ask::Script(mode), |movement|
                     crate::weapons::Ask::ScriptMovement { mode, movement: movement.clone() });
-                self.ask_weapon(ask, &format!("{at}: setDoMode {}", mode.number()));
+                self.requests.push(Request::ConnorWeaponMode(crate::weapons::Request {
+                    ask, how: format!("{at}: setDoMode {}", mode.number()),
+                }));
                 Some("0".into())
             }
             "KQConner::helmetize" => {
@@ -4877,6 +5225,8 @@ impl ScriptHost for WorldState {
             "KQConner::JumpDir" => Some(self.jump_dir(at)),
             "KQConner::endJump" => Some(self.end_jump(at)),
             "KQCamera::setRange" => Some(self.set_range(words, at)),
+            "KQCamera::setHeight2" => Some(self.set_camera_height2(words, at)),
+            "KQCamera::setHeight" => Some(self.set_camera_height(words, at)),
             "KQCamera::shake" => Some(self.camera_shake(words, at)),
             "KQCamera::addCamLoc" | "KQCamera::flyToCamLoc" | "KQCamera::cutToCamLoc" => Some(self.cam_loc(words, at)),
             "KQMonster::inventory" | "give" => Some(self.make_item(words, at)),
@@ -5037,6 +5387,7 @@ impl ScriptHost for WorldState {
                 Some(v.to_string())
             }
             "setThirdPerson" => Some(self.set_third_person(words, at)),
+            "setFirstPerson" => Some(self.set_first_person(words, at)),
             "KQConner::walkTo" | "KQConner::runTo" | "pointAndCue" => Some(self.connor_auto(words, at)),
             "walkExit" => {
                 self.note(format!("{at}: walkExit: a scripted walk ends now, with its cue (anim-scripts.md rule 24)"));
@@ -5098,6 +5449,7 @@ impl ScriptHost for WorldState {
     fn event_done(&mut self) {
         if self.item_event_depth == 0 && self.pending_item_deletions.is_empty() {
             self.deleted_this_event.clear();
+            self.deleted_placements_this_event.clear();
         }
     }
 }
@@ -5143,7 +5495,7 @@ impl Active {
             scripts: Scripts::new(vars),
             river_dip: None,
             world: WorldState {
-                doors,
+                doors: Vec::new(),
                 chests: Vec::new(),
                 objects: Vec::new(),
                 anims: Vec::new(),
@@ -5160,7 +5512,7 @@ impl Active {
                 item_visible_distance: 30_000.,
                 item_always_near: BTreeSet::new(),
                 item_collider_states: BTreeMap::new(),
-                clickables,
+                clickables: Vec::new(),
                 buildings: Vec::new(),
                 retained_building_types: BTreeMap::new(),
                 interior_lighting: BTreeMap::new(),
@@ -5176,6 +5528,7 @@ impl Active {
                 in_trap: false,
                 requests: Vec::new(),
                 help_prompts: Default::default(),
+                saved_this_session: false,
                 presentations: Default::default(),
                 items: Items::default(),
                 item_log: Vec::new(),
@@ -5187,6 +5540,7 @@ impl Active {
                 end_loop_listeners: BTreeMap::new(),
                 end_loop_listener_ids: BTreeMap::new(),
                 pending_end_loop_listeners: BTreeMap::new(),
+                connor_script_list: None,
                 deleted: BTreeSet::new(),
                 switched_off: BTreeSet::new(),
                 connor_stats: None,
@@ -5208,6 +5562,8 @@ impl Active {
                 map_item: None,
                 map_log: Vec::new(),
                 portals: BTreeMap::new(),
+                hazers: Vec::new(),
+                push_tiles: None,
                 connor_portal: None,
                 portal_files: BTreeMap::new(),
                 connor_in_temple4: false,
@@ -5243,6 +5599,7 @@ impl Active {
                 start_states: BTreeMap::new(),
                 prop_placements: BTreeMap::new(),
                 deleted_this_event: BTreeSet::new(),
+                deleted_placements_this_event: BTreeMap::new(),
                 loading: BTreeSet::new(),
                 held_for_load: Vec::new(),
                 deferred_character_states: Vec::new(),
@@ -5255,6 +5612,7 @@ impl Active {
                 camera_world: String::new(),
                 first_person_locked: false,
                 was_first_person: false,
+                scripted_first_person_pair: false,
                 connor_jump: None,
                 talk: Talk::default(),
                 notify: BTreeMap::new(),
@@ -5321,10 +5679,8 @@ impl Active {
                 connor_gestures: Vec::new(),
             },
         };
-        // Actual initial objects only; `known` can also contain catalog names.
-        let names:Vec<_>=active.world.doors.iter().filter(|d|!d.gone).map(|d|d.door.name.clone())
-            .chain(active.world.clickables.iter().filter(|c|!c.gone).map(|c|c.name.clone())).collect();
-        for name in names {active.world.register_event_receiver(&name);}
+        for door in doors { active.world.register_loaded_door(door); }
+        for clickable in clickables { active.world.register_loaded_clickable(clickable); }
         active.world.register_event_receiver(MUSIC_TARGET);
         active
     }
@@ -5332,9 +5688,7 @@ impl Active {
     /// Adds the world's chests (before [`Active::start`]).
     pub fn add_chests(&mut self, chests: impl IntoIterator<Item = ActiveChest>) {
         for c in chests {
-            if !c.gone {self.world.register_event_receiver(&c.chest.name);}
-            self.world.known.insert(c.chest.name.to_ascii_lowercase());
-            self.world.chests.push(c);
+            self.world.register_loaded_chest(c);
         }
     }
 
@@ -5434,6 +5788,18 @@ impl Active {
     /// control, or it has none): the caller makes its later touches wall
     /// hits ("Do not reproduce").
     pub fn push_call(&mut self, name: &str) -> bool {
+        self.push_call_at(name, [0.0, 0.0])
+    }
+
+    /// A push with Connor's contact axis. The Hall of Order tiles own a
+    /// numbered grid and do not run an ordinary object Push script.
+    pub fn push_call_at(&mut self, name: &str, contact_axis: [f32; 2]) -> bool {
+        if let Some(tiles) = self.world.push_tiles.as_ref().filter(|tiles|
+            tiles.cells.contains_key(&name.to_ascii_lowercase())) {
+            if tiles.solved { return false; }
+            self.push_tile(name, contact_axis);
+            return true;
+        }
         // pushing.md rule 11a: a `KQPaddleObject` runs its own push.
         if self.world.clickables.iter().any(|c| !c.gone && c.class.eq_ignore_ascii_case(PADDLE_CLASS) && c.name.eq_ignore_ascii_case(name)) {
             self.paddle_push(name);
@@ -5448,6 +5814,48 @@ impl Active {
             self.world.note(format!("{name}: still a pushable after its Push call: from now on a wall for Connor (pushing.md \"Do not reproduce\")"));
         }
         !still
+    }
+
+    fn push_tile(&mut self, name: &str, contact_axis: [f32; 2]) {
+        use crate::push_tile::Direction;
+        let Some(direction) = Direction::from_contact(contact_axis) else {
+            self.world.note(format!("{name}: KQPushTile push ignored: contact axis {contact_axis:?} is not cardinal"));
+            return;
+        };
+        let Some(result) = self.world.push_tiles.as_mut().and_then(|tiles| tiles.push(name, direction)) else {
+            self.world.note(format!("{name}: KQPushTile push ignored: tile grid is unavailable"));
+            return;
+        };
+        for moved in &result.moved {
+            let Some(i) = self.world.anim_index(&moved.name) else {
+                self.world.note(format!("{}: KQPushTile has no live animation", moved.name));
+                continue;
+            };
+            let player = &mut self.world.anims[i].player;
+            match player.play(direction.movement()) {
+                Ok(()) => {
+                    // A tile's one-pass movement returns to its stopped
+                    // pose only after its last frame has displaced it.
+                    player.waiting = Some("stop".into());
+                    self.world.note(format!("{}: KQPushTile {} -> {}, plays {} then stop",
+                        moved.name, moved.from, moved.to, direction.movement()));
+                }
+                Err(e) => self.world.note(format!("{}: KQPushTile movement failed: {e}", moved.name)),
+            }
+        }
+        let animation = if result.blocked { "trypush" } else { "tempush" };
+        self.world.requests.push(Request::ConnorSpecial {
+            items: format!("AnimList=tempush.anm,AnimListOn,{animation}"),
+            at: format!("{name} (KQPushTile push)"),
+        });
+        self.world.note(format!("{name}: KQPushTile push {direction:?}: {} tile(s) moved, blocked={}",
+            result.moved.len(), result.blocked));
+        if result.newly_solved {
+            let now = self.world.now();
+            self.world.queue.send(now, 0.0, "door03a", "KQCueEvent",
+                &["1".into(), "0".into()], "Hall of Order solved");
+            self.world.note("Hall of Order solved: Cue 1 sent to door03a");
+        }
     }
 
     /// A `KQPaddleObject`'s push (`pushing.md` rules 11a–11g, Q173): no
@@ -5757,11 +6165,7 @@ impl Active {
     /// Adds the scripted objects (before [`Active::start`]).
     pub fn add_objects(&mut self, objects: impl IntoIterator<Item = ActiveObject>) {
         for o in objects {
-            if !o.gone {self.world.register_event_receiver(o.name());}
-            self.world.known.insert(o.name().to_ascii_lowercase());
-            let p = &o.player;
-            self.world.start_states.insert(p.name.to_ascii_lowercase(), (p.movement_name().to_string(), p.base, Some(o.collision_type)));
-            self.world.objects.push(o);
+            self.world.register_loaded_object(o);
         }
     }
 
@@ -7087,6 +7491,13 @@ impl Active {
             if self.world.anims[i].gone {
                 continue;
             }
+            let tile = self.world.push_tiles.as_ref().is_some_and(|tiles|
+                tiles.cells.contains_key(&self.world.anims[i].player.name.to_ascii_lowercase()));
+            let tile_last_step = if tile {
+                self.world.anims[i].player.movement()
+                    .filter(|m| ["up", "down", "left", "right"].iter().any(|n| m.name.eq_ignore_ascii_case(n)))
+                    .map(|m| m.turn_at_frame(m.frames().saturating_sub(1)).p)
+            } else { None };
             // A character (M4 4d-3): its states drive the player, and only
             // while near or far (characters.md rule 11).
             let in_range = self.world.characters_in_range.contains(&self.world.anims[i].player.name.to_ascii_lowercase());
@@ -7105,6 +7516,14 @@ impl Active {
                 }
                 None => (obj.player.advance(dt), Vec::new()),
             };
+            if a.finished.is_some() {
+                if let Some(step) = tile_last_step {
+                    let rotation = obj.player.base.rotation;
+                    for j in 0..3 {
+                        obj.player.base.position[j] += (0..3).map(|k| step[k] * rotation[k][j]).sum::<f32>();
+                    }
+                }
+            }
             if obj.character.is_some() && obj.player.base.rotation != heading_before {
                 let p = obj.player.base.position;
                 self.character_traps(i, p, p, false);
@@ -7120,7 +7539,7 @@ impl Active {
             }
             // A character's click box is where the character is (after a
             // script's `move` or a turn, M4 4d-4).
-            if self.world.anims[i].character.is_some() {
+            if self.world.anims[i].character.is_some() || tile {
                 let now_at = self.world.anims[i].player.placement();
                 if let Some(c) = self.world.clickables.iter_mut().find(|c| c.name.eq_ignore_ascii_case(&who)) {
                     c.placement = now_at;
@@ -7162,7 +7581,9 @@ impl Active {
                 let after = if a.started.is_some() { "the waiting movement plays" } else { "stays on its last frame" };
                 self.world.note(format!("object {name}: movement '{m}' finished; {after}"));
                 let w = &self.world;
-                let has_script = w.anims[i].script.is_some() || w.clickables.iter().any(|c| c.script.is_some() && c.name.eq_ignore_ascii_case(&name));
+                let has_script = w.anims[i].script.is_some()
+                    || w.clickables.iter().any(|c| c.script.is_some() && c.name.eq_ignore_ascii_case(&name))
+                    || w.monsters.iter().any(|monster| monster.script.is_some() && monster.name.eq_ignore_ascii_case(&name));
                 self.world.movement_ended(&name, &m, has_script);
                 // fighting.md rule 32 (M5 5c-7): its die movement ended.
                 self.world.lava_ended(i, &m);
@@ -8174,6 +8595,46 @@ endif
     }
 
     #[test]
+    fn ordered_trap_registration_reads_later_collider_after_first_on_script() {
+        use crate::collide::BallStack;
+        use crate::trap::{RegistrationContact, RegistrationShape, TrapSettings};
+
+        let mut a = Active::new(Vars::default(), vec![], vec![],
+            ["Connor".to_string(), "BoxB".to_string()],
+            [("trap.cs".to_string(), b"if test $2 == On\n move BoxB 0 5000 0 0\nendif\n".to_vec())]);
+        a.world.connor_at = Some([0.; 3]);
+        a.world.register_event_receiver("Connor");
+        a.world.clickables.push(Clickable::plain("BoxB", "KQObject", [-20.; 3], [20.; 3],
+            Placement::at([0.; 3]), 1));
+        a.world.traps.push(Trap::new(TrapSettings {
+            name: "ContactTrap".into(), position: [0.; 3], min: [-100.; 3], max: [100.; 3],
+            script: Some("trap.cs".into()), lookup_call: false, mask: 5,
+            trap_type: 0, inner_percent: None, spirit: None,
+        }));
+        let min = [-200., -200., 0.];
+        let max = [200., 200., 1300.];
+        let first = RegistrationContact { name: "Connor".into(), collision_type: CONNOR_TYPE,
+            collision_detail: 2, active: true, position: [0.; 3], min, max,
+            shape: RegistrationShape::Balls(BallStack::from_box(min, max)) };
+        let second = RegistrationContact { name: "BoxB".into(), collision_type: 1,
+            collision_detail: 2, active: true, position: [0.; 3], min: [-20.; 3], max: [20.; 3],
+            shape: RegistrationShape::Box(Placement::at([0.; 3]).rotation) };
+        let (script, args) = a.world.register_trap_contact(0, &first).expect("first contact calls On");
+        assert_eq!(args, ["ContactTrap", "On", "Connor"]);
+        assert!(a.scripts.call(&script, &args, &mut a.world));
+        assert_eq!(a.world.place_of("BoxB").unwrap().position, [5000., 0., 0.]);
+        assert!(a.world.register_trap_contact(0, &second).is_none(), "later contact uses the script-moved position");
+        assert_eq!(a.world.traps[0].inside, ["Connor"]);
+
+        assert_eq!(a.test_command("move BoxB 0 0 0 0", "test"), Some("0".into()));
+        a.world.switched_off.insert("boxb".into());
+        assert!(a.world.register_trap_contact(0, &second).is_none(), "inactive collider does not attach");
+        a.world.switched_off.remove("boxb");
+        let (_, args) = a.world.register_trap_contact(0, &second).expect("active collider can attach");
+        assert_eq!(args, ["ContactTrap", "Cue", "301", "BoxB"]);
+    }
+
+    #[test]
     fn a_trap_loaded_while_playing_works_only_from_its_load_kq() {
         // objects.md rule 6, traps.md rules 1, 2: `ax.cs` loads
         // `henchtp.kq` when Connor takes the axe; its box counts from then.
@@ -9126,6 +9587,21 @@ endif
     }
 
     #[test]
+    fn toss_items_uses_the_deleted_pots_place_until_its_script_finishes() {
+        let script = "if test $2 == ConnorAction\n KQObject::getLoc $1\n deleteObject $1\n KQObject::tossItems $1 0 Crystal,Crystal,Crystal\nendif\n";
+        let mut a = with_object(script, "x");
+        let mut pot = Clickable::plain("pot.02", "KQObject", [-250.0; 3], [250.0; 3],
+            Placement::at([500.0, 0.0, 100.0]), 0x21);
+        pot.script = Some("o.cs".into());
+        a.world.clickables.push(pot);
+        a.click("pot.02", [500.0, -1000.0, 100.0], 2350.0, None);
+        let log = a.world.item_log.join("\n");
+        assert_eq!(a.world.flights.len(), 3, "{log}");
+        assert!(a.world.flights.iter().all(|f| f.from == [500.0, 0.0, 100.0]), "{log}");
+        assert!(a.world.deleted_placements_this_event.is_empty());
+    }
+
+    #[test]
     fn pause_anim_toggles_and_set_anim_pos_sets_the_phase() {
         let script = "if test $2 == ConnorAction\n sendEvent 0 $1 KQAnimPlayEvent open\n pauseAnim $1\n pauseAnim nosuch\nendif\nif test $2 == Cue\n pauseAnim $1\n setAnimPos $1 0.5\nendif\n";
         let mut a = with_object(script, "x");
@@ -9185,6 +9661,28 @@ endif
         a.update();
         let c = a.world.clickables.iter().find(|c| c.name == "wiz").unwrap();
         assert_eq!(c.placement.position, [5000.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_monsters_animation_end_reaches_its_monster_script() {
+        // The Barren Archon keeps its script on the Monster record, not
+        // on the animated actor. Its fade EndLoop must release handsOff.
+        let script = "if test $2 == EndLoop\n if test $3 == open\n set Test::Ended $3\n handsOff 0\n endif\nendif\n";
+        let mut a = Active::new(Vars::default(), vec![], vec![], ["Connor".into()],
+            [("spirit.cs".into(), script.as_bytes().to_vec())]);
+        let player = crate::named_anim::tests::still_then_open("spirit");
+        let character = crate::character::Character::new(false, 0x20, 0.0, false, false, true, 1);
+        a.add_anims([AnimObject { player, script: None, gone: false,
+            character: Some(Box::new(character)), translucency: None }]);
+        a.world.monsters.push(Monster { name: "spirit".into(), position: [0.0; 3],
+            script: Some("spirit.cs".into()), goodbye: None, welcome_back: None });
+        a.world.characters_in_range.insert("spirit".into());
+        a.update(); // its birth-delay Wait must not overwrite the test movement
+        a.console_command("sendEvent 0 spirit KQAnimPlayEvent open", "test");
+        for _ in 0..25 { a.update(); }
+        let log = a.take_log().join("\n");
+        assert_eq!(a.scripts.vars.get("Test::Ended"), Some("open"), "{log}");
+        assert!(!a.world.connor_hands_off);
     }
 
     #[test]
@@ -9750,6 +10248,62 @@ endif
     }
 
     #[test]
+    fn dragon_heads_survive_departure_and_repeat_disk_saves_until_the_encounter_ends() {
+        use crate::character::DragonHeadPhase;
+
+        let mut a = dragon_encounter_fixture();
+        a.world.simulation_time = 40.0;
+        a.world.character_dies(0, crate::fight::HitKind::Normal, false);
+        a.world.items.add_named("Sword", "FlameSword", 1, -1, crate::item::Place::Carried("Connor".into())).unwrap();
+        a.world.weapon_mode = crate::weapons::WeaponMode::Hand;
+        a.world.character_dies(1, crate::fight::HitKind::Fire, false);
+        a.world.simulation_time = 41.0;
+
+        // Rebuild on each cycle. A removed head never gets a chance to
+        // restore its timer or count toward the two-head victory condition.
+        for disk in [false, true, true, false] {
+            let (gone, actors) = if disk {
+                (a.world.gone_names_for_disk_save(), a.world.saved_placed_characters_for_disk_save())
+            } else {
+                (a.world.gone_names(), a.world.saved_placed_characters())
+            };
+            assert!(!gone.iter().any(|n| n == "draglhed" || n == "dragrhed"), "{gone:?}");
+            assert_eq!(actors.len(), 3);
+            let json = serde_json::to_vec(&(actors, a.world.saved_events())).unwrap();
+            let (actors, events): (Vec<SavedPlacedCharacter>, crate::events::SavedEvents) =
+                serde_json::from_slice(&json).unwrap();
+            a = dragon_encounter_fixture();
+            if disk {
+                a.world.restore_events(events);
+                a.world.restore_placed_characters(&actors);
+            } else {
+                a.world.restore_returning_actors(&actors, &[], Some(events));
+            }
+            for (i, phase) in [DragonHeadPhase::Waiting(43.0), DragonHeadPhase::Permanent].into_iter().enumerate() {
+                let c = a.world.anims[i].character.as_deref().unwrap();
+                assert_eq!(c.dragon_head.as_ref().unwrap().phase, phase);
+                assert_eq!(c.collision_type, 0);
+                assert_eq!(c.fight.as_ref().unwrap().dying, Some(None));
+            }
+        }
+        a.world.dragon_heads_due(42.99);
+        assert_eq!(a.world.anims[0].player.movement_name(), "lopt");
+        a.world.dragon_heads_due(43.0);
+        assert_eq!(a.world.anims[0].player.movement_name(), "rebirth");
+        assert_eq!(a.world.anims[1].player.movement_name(), "synge");
+        a.world.death_ended(0, 44.0);
+        a.world.items.add_named("Sword", "FlameSword", 1, -1, crate::item::Place::Carried("Connor".into())).unwrap();
+        a.world.weapon_mode = crate::weapons::WeaponMode::Hand;
+        a.world.character_dies(0, crate::fight::HitKind::Fire, false);
+        assert!(["draglhed", "dragrhed", "dragwall"].iter().all(|n| a.world.is_deleted(n)));
+        assert_eq!(a.world.came_in_files(), ["dragdbox.kq"]);
+        let survivors = a.world.saved_placed_characters();
+        assert_eq!(survivors.len(), 1);
+        assert_eq!(survivors[0].name, "dragbody");
+        assert!(!a.world.gone_names().iter().any(|n| n == "dragbody"));
+    }
+
+    #[test]
     fn dragon_second_permanent_head_starts_body_death_and_replaces_wall() {
         use crate::character::DragonHeadPhase as Phase;
         let mut a = dragon_encounter_fixture();
@@ -10040,6 +10594,7 @@ endif
         a.world.character_dies(0, crate::fight::HitKind::Normal, false);
         a.world.death_ended(0, a.world.now());
         a.world.simulation_time = 3.0;
+        assert_eq!(a.world.saved_placed_characters().len(), 2, "the tree needs its recovering root on return");
         let saved: Vec<SavedPlacedCharacter> = serde_json::from_slice(&serde_json::to_vec(&a.world.saved_placed_characters_for_disk_save()).unwrap()).unwrap();
         let mut loaded = mandragor_root_fixture(4.0);
         loaded.world.restore_placed_characters(&saved);
@@ -10048,6 +10603,7 @@ endif
         let root = loaded.world.anims[0].character.as_deref().unwrap();
         assert_eq!((root.state, root.collision_type, root.collision_mask), (crate::character::State::Die, 0, 0));
         assert_eq!(root.fight.as_ref().unwrap().stats.0[0], 0);
+        assert_eq!(root.fight.as_ref().unwrap().dying, Some(None));
         assert!(!root.ai.as_ref().unwrap().active);
         assert_eq!(loaded.world.anims[0].character.as_deref().unwrap().mandragor_root.as_ref().unwrap().phase, Phase::Waiting(3.0));
         loaded.world.mandragor_roots_due(2.99);
@@ -10984,6 +11540,34 @@ endif
     }
 
     #[test]
+    fn a_listener_registered_by_an_end_cue_observes_the_next_weapon_swap() {
+        use crate::character::state_number::{SPECIAL, SWAP_WEAPONS, WAIT};
+        let mut a = with_object("x\n", "x");
+        a.world.connor_state = Some(SPECIAL);
+        a.world.state_changes();
+        a.test_command("KQConner::setDoMode 1", "end cue");
+        a.test_command("KQMonster::stateChangeNotify x Connor", "end cue");
+        assert!(!a.world.notify.contains_key("connor"));
+        let orders = std::mem::take(&mut a.world.requests);
+        let [Request::ConnorWeaponMode(_), Request::ConnorStateWatch { recipient, listen, at }] = orders.as_slice() else {
+            panic!("expected the weapon request before the subscription: {orders:?}");
+        };
+
+        a.world.connor_state = Some(WAIT);
+        a.world.observe_connor_state();
+        a.world.connor_state = Some(SWAP_WEAPONS);
+        a.world.observe_connor_state();
+        a.world.change_state_watch(recipient, CONNOR, *listen, at);
+        a.world.connor_state = Some(WAIT);
+        a.world.state_changes();
+
+        let log = a.take_log().join("\n");
+        assert!(log.contains("Connor: state 32 -> 2: StateChange to x"), "{log}");
+        assert!(!log.contains("Connor: state 256 ->"), "{log}");
+        assert!(!log.contains("Connor: state 2 -> 32: StateChange to x"), "{log}");
+    }
+
+    #[test]
     fn the_console_kill_dies_as_from_a_hit_once() {
         // The viewer console's `kill` (ours): rule 30's death, no alarm.
         let mut a = fighter();
@@ -11039,7 +11623,7 @@ endif
         assert!(a.world.take_weapon_request(&r(Ask::Away), Ok(()), true).is_none());
         // Script preparation belongs to the viewer; the lower handler never bypasses its current owner.
         assert_eq!(a.test_command("KQConner::setDoMode 4", "t").as_deref(), Some("0"));
-        let req = a.world.weapon_requests.remove(0);
+        let super::Request::ConnorWeaponMode(req) = a.world.requests.remove(0) else { panic!("expected a script weapon request") };
         assert!(a.world.take_weapon_request(&req, Err("mode Special".into()), false).is_none());
         let ch = a.world.take_weapon_request(&req, Ok(()), false).unwrap();
         assert!(ch.script && ch.to == WeaponMode::None && a.world.weapon_ready.is_none());
@@ -11152,6 +11736,56 @@ endif
         let c = a.world.anims[0].character.as_ref().unwrap();
         assert_eq!(c.ai.as_ref().unwrap().home, [10.0, 20.0, -1.0]);
         assert_eq!(a.world.anims[0].player.base.position, [0.0, 0.0, 100.0]);
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn original_prophet_tree_allows_leaving_the_talk_spot_but_blocks_the_trunk() {
+        use crate::connor_mover::{tests::Flat, Mover, Scene};
+        use kq8_data::{bounds::BoundingBoxes, characters::CharacterKeys, conv_info::ConvInfo};
+        let game = kq8_data::GameDir::open(std::env::var_os("KQ8_GAME_DIR").unwrap()).unwrap();
+        let vol = kq8_data::VolArchive::open(&game.volume_path("Swamp", "kq").unwrap()).unwrap();
+        let read = |file| kq8_data::kq_text::parse(&vol.unpack(vol.find(file).unwrap()).unwrap().data);
+        let tree = &read("PROTREE.KQ")[0];
+        let keys = CharacterKeys::from_section(tree).unwrap();
+        let p = kq8_data::objects::Placement::from_section(tree);
+        let talk = ConvInfo::from_section(&read("profinfo.kq")[0]).unwrap();
+        assert!(keys.box_collision && talk.partner().eq_ignore_ascii_case(&p.name));
+        let boxes = std::fs::read(game.find("GAME/patch/BOUNDS.KQ").unwrap()).unwrap();
+        let bounds = BoundingBoxes::parse(&boxes).0.lookup(&p.name).unwrap();
+        let mut player = crate::named_anim::tests::still_then_open(&p.name);
+        player.base = Placement { position: p.position, rotation: kq8_data::objects::rotation(p.angles) };
+        let mut c = crate::character::Character::new(true, keys.flags, 0., false, keys.no_turn, keys.gravity, 1);
+        c.set_collision(keys.collider_type, keys.collider_mask);
+        c.bounds = Some((bounds.min, bounds.max));
+        c.box_collision = keys.box_collision;
+        let mut a = active("", &[]);
+        a.add_anims([AnimObject { player, script: None, gone: false, character: Some(Box::new(c)), translucency: None }]);
+        a.world.characters_solid.insert(p.name.to_ascii_lowercase());
+        a.world.update_character_colliders();
+        let [body] = a.world.character_colliders.as_slice() else { panic!("missing Prophet Tree body") };
+        assert!(body.box_shape.is_some());
+        // Isolate the tree. Floor height equals the recorded save after
+        // the scripted move's gravity step. No quest flags are involved.
+        let floor = Flat(talk.spot[2] - 36.);
+        let mut scene = Scene::new(&floor, &[], &[]);
+        scene.characters = &a.world.character_colliders;
+        for z in [talk.spot[2], floor.0] {
+            let mut m = Mover::new([talk.spot[0], talk.spot[1], z], true);
+            for _ in 0..40 { m.update([-48., -54., 0.], &scene); }
+            assert!(m.position[0] < talk.spot[0] - 1800. && m.position[1] < talk.spot[1] - 2100., "{:?}", m.position);
+        }
+        let mut m = Mover::new(talk.spot, true);
+        let stop = p.position[1] + bounds.min[1] - m.balls.radius;
+        let mut touched = false;
+        for _ in 0..60 {
+            let r = m.update([0., 72., 0.], &scene);
+            touched |= r.hits.iter().any(|h| h.hit.what == p.name);
+            assert!(m.position[1] <= stop, "passed through tree at {:?}", m.position);
+        }
+        assert!(touched && m.position[1] >= stop - 100., "wrong trunk contact at {:?}", m.position);
+        for _ in 0..10 { m.update([0., -72., 0.], &scene); }
+        assert!(m.position[1] < stop - 700., "stuck on return at {:?}", m.position);
     }
 
     #[test]
@@ -11360,6 +11994,25 @@ getGuiStatus
     }
 
     #[test]
+    fn connor_animation_file_spans_callbacks_until_the_script_restores_his_list() {
+        let mut a = with_object("", "x");
+        a.console_command("KQMonster::changeAnmFile Connor scene.anm", "start");
+        a.console_command("KQMonster::setState Connor Special first,stop", "start");
+        a.console_command("KQMonster::setState Connor Special last", "after speech");
+        a.console_command("KQMonster::changeAnmFile Connor Conner.anm", "restore");
+        a.console_command("KQMonster::setState Connor Special kneel", "ordinary");
+        let requests: Vec<_> = a.world.requests.iter().filter_map(|r| match r {
+            Request::ConnorSpecial { items, .. } => Some(items.as_str()),
+            _ => None,
+        }).collect();
+        assert_eq!(requests, [
+            "AnimList=scene.anm,AnimListOn,first,stop",
+            "AnimList=scene.anm,AnimListOn,last",
+            "kneel",
+        ]);
+    }
+
+    #[test]
     fn set_state_connor_special_is_handed_over_and_his_ends_are_relayed() {
         let script = "if test $2 == ConnorAction\n getEndLoop Connor $1 1\n KQMonster::setState Connor special 'AnimList=bricks.anm,AnimListOn,push'\n KQMonster::setState ogre attack\nendif\nif test $2 == Cue\n set C::heard $5\nendif\n";
         let mut a = with_object(script, "x");
@@ -11513,6 +12166,40 @@ getGuiStatus
         assert!(!a.world.first_person);
         a.world.connor_at = None;
         assert!(!a.world.first_person_key(false));
+    }
+
+    #[test]
+    fn scripted_first_person_pair_and_height_commands_keep_their_independent_state() {
+        let mut a = with_items("");
+        a.world.connor_at = Some([0.; 3]);
+        assert_eq!(a.test_command("setFirstPerson", "t"), Some("0".into()));
+        assert!(a.world.first_person && a.world.first_person_locked);
+        assert!(a.world.view_flags().scripted_first_person_pair);
+        assert_eq!(a.test_command("KQCamera::setHeight2 2000", "t"), Some("0".into()));
+        assert_eq!(a.test_command("KQCamera::setHeight 1", "t"), Some("0".into()));
+        assert!(matches!(&a.world.requests[..], [Request::CameraHeightAlternate { height, .. }, Request::CameraHeightSelect { alternate: true, .. }] if *height == 2000.));
+        let flags = a.world.view_flags();
+        a.world.restore_view_flags(flags);
+        assert_eq!(a.test_command("setFirstPerson", "t"), Some("0".into()));
+        assert!(!a.world.first_person && !a.world.first_person_locked);
+        assert!(!a.world.view_flags().scripted_first_person_pair);
+        assert_eq!(a.test_command("KQCamera::setHeight 0", "t"), Some("0".into()));
+        assert!(matches!(a.world.requests.last(), Some(Request::CameraHeightSelect { alternate: false, .. })));
+        assert!(a.world.first_person_key(false));
+        assert_eq!(a.test_command("setFirstPerson", "t"), Some("0".into()));
+        assert!(a.world.first_person && a.world.first_person_locked && !a.world.scripted_first_person_pair);
+        assert_eq!(a.test_command("setFirstPerson", "t"), Some("0".into()));
+        assert!(a.world.first_person && !a.world.first_person_locked);
+        assert_eq!(a.test_command("setFirstPerson extra", "t"), Some("1".into()));
+        assert_eq!(a.test_command("KQCamera::setHeight2 words", "t"), Some("0".into()));
+        assert!(matches!(a.world.requests.last(), Some(Request::CameraHeightAlternate { height: 0.0, .. })));
+        assert_eq!(a.test_command("KQCamera::setHeight words", "t"), Some("0".into()));
+        assert!(matches!(a.world.requests.last(), Some(Request::CameraHeightSelect { alternate: false, .. })));
+        let request_count = a.world.requests.len();
+        assert_eq!(a.test_command("KQCamera::setHeight2 2000 extra", "t"), Some("1".into()));
+        assert_eq!(a.world.requests.len(), request_count);
+        a.world.connor_at = None;
+        assert_eq!(a.test_command("setFirstPerson", "t"), Some("1".into()));
     }
 
     #[test]
@@ -13024,6 +13711,52 @@ mod scripted_footstep_tests {
             assert_eq!(a.world.world_command(&words(command), "test"), Some("1".into()));
             assert_eq!(a.world.footstep_types, before);
         }
+    }
+}
+
+#[cfg(test)]
+mod loaded_actor_registration_tests {
+    use super::*;
+
+    #[test]
+    fn doors_chests_and_scripted_objects_share_ordered_registration() {
+        let mut active = Active::new(Vars::default(), vec![], vec![], ["Connor".into()], []);
+        let door = ActiveDoor {
+            door: crate::door::tests::test_door(None), script: Some("door.cs".into()),
+            bounds: None, collision_type: 0x21, collision_mask: 0,
+            accepts_inventory: None, accept_all_items: false,
+            too_far_away_action: 0, do_not_point_at: false, gone: false,
+        };
+        let chest = ActiveChest {
+            chest: crate::chest::tests::test_chest(Some("Crystal")),
+            script: Some("chest.cs".into()), bounds: None,
+            collision_type: crate::chest::CHEST_TYPE, collision_mask: 0,
+            hidden: false, do_not_point_at: false, gone: false,
+        };
+        let object = ActiveObject {
+            player: crate::named_anim::tests::still_then_open("lever"),
+            script: Some("lever.cs".into()), bounds: None,
+            collision_type: 0x21, collision_mask: 0,
+            accepts_inventory: None, accept_all_items: false,
+            too_far_away_action: 0, do_not_point_at: false,
+            hidden: false, gone: false, delete_when_done: false,
+        };
+        assert_eq!(active.world.register_loaded_door(door),
+            Some(("door.cs".into(), vec!["Condoor".into(), "Init".into()])));
+        assert_eq!(active.world.register_loaded_chest(chest),
+            Some(("chest.cs".into(), vec!["smlchst3".into(), "Init".into()])));
+        assert_eq!(active.world.register_loaded_object(object),
+            Some(("lever.cs".into(), vec!["lever".into(), "Init".into()])));
+        for name in ["Condoor", "smlchst3", "lever"] {
+            assert!(active.world.known.contains(&name.to_ascii_lowercase()));
+            assert!(active.world.queue.receiver(name).is_some());
+        }
+        assert_eq!(active.world.doors.len(), 1);
+        assert_eq!(active.world.chests.len(), 1);
+        assert_eq!(active.world.objects.len(), 1);
+        assert_eq!(active.world.start_states.get("lever").unwrap().0, "closed");
+        assert!(active.scripts.vars.get("Door::Init").is_none(),
+            "registration returns Init without running it");
     }
 }
 

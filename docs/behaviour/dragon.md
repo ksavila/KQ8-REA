@@ -79,6 +79,42 @@ are (−40, −520, 0) to (1340, 2210, 1130), the left head's are
 position. The ordinary box-to-ball-stack rule supplies their swept
 contact shapes.
 
+### Head height in the Ice Cave (Q226)
+
+The **specialized head constructor turns inherited monster gravity off**.
+The common monster constructor starts with `monUseGravity` on, but the
+head constructor clears that same property before the head's `.kq`
+properties and common setup are applied. Neither shipped head file
+specifies `monUseGravity`, so the zero constructor value remains in
+effect. Common setup only enables the mover's gravity when this
+property is on. The head has no specialized movement override that
+would lower it at activation. The missing key in the head files
+therefore does not imply the ordinary monster default.
+
+On a fresh Ice World load, `draglhed` stays at its authored z
+**32300** and `dragrhed` at z **32200**, including while out of
+update range and after entering it. They hang above the cave floor
+near z30903; they do not seek terrain z24990 or require the cave
+building as a collision support. Their `colliderMask=0` still governs
+the ordinary collision pair rule described above. The usual
+keep-on-ground check can only raise an actor that is below a surface;
+it does not pull either head down from its authored height. The head
+animation and attack states can run at that suspended position.
+
+The common monster property reader/writer includes `monUseGravity`
+in both loading and saving, so a disk save retains the head's zero
+value and reload does not reintroduce the generic default. A script
+or altered save that explicitly changes this property would follow
+the ordinary monster gravity rule; no shipped head file requests
+such a change. The actor pose is separately restored by the common
+object path. This conclusion comes from original executable and
+installed data tracing, not an original gameplay run. Confidence is
+high for fresh-load height and the serialized gravity property;
+exact full disk-load ordering of the dragon's combat state remains
+open below.
+
+### Other head properties
+
 The head's property reader accepts `firstLoad`, `deadPause`,
 `fullHealth`, `reallyDead`, `attackLoc`, `biteRad`, `fireRad`, and
 `fireFile`. Initial defaults include `firstLoad=1`, `deadPause=3`,
@@ -270,7 +306,9 @@ permanent-defeat count from heads already marked `reallyDead`. This
 supports saving and restoring the two distinct head outcomes.
 However, the binary save codec and the order in which actor fields,
 state objects and named-world lookups are restored have not been
-traced. A recreated save must preserve each head's health,
+traced in full. The common `monUseGravity` field is an exception:
+its read/write path is established above. A recreated save must
+preserve each head's health,
 `reallyDead` state, current movement/state and rebirth deadline, plus
 the body's death/removal outcome. Whether the original stores every
 one of these directly or derives some on load is open.

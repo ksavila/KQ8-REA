@@ -61,3 +61,54 @@ fn original_windmill_camera_flight_and_later_cut_survive_reload() {
     assert!(camera.contains("cut to the spot (190000, 230000, 10600)"), "later cut did not execute; inspect {}", root.display());
     assert_eq!(fs::read(game.join("Options.cs")).unwrap(), original_options);
 }
+
+#[test]
+#[ignore = "requires KQ8_GAME_DIR and a graphics device"]
+fn scripted_height_and_first_person_pair_survive_fresh_processes() {
+    let game = fs::canonicalize(std::env::var_os("KQ8_GAME_DIR").expect("set KQ8_GAME_DIR")).unwrap();
+    let options = fs::read(game.join("Options.cs")).unwrap();
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../kq8-artifacts/script-camera-checkpoint/{nonce}"));
+    let save_key = "menu:down:down:enter:release:enter:release:escape:type=Camera:enter:release:down:down:down:enter:release:left:enter:release,20";
+    let run = |case: &str, name: &str, args: &[&str]| {
+        let base = root.join(case);
+        let dir = base.join(name);
+        fs::create_dir_all(&dir).unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_kq8-viewer"))
+            .current_dir(&dir).env("KQ8_SAVE_DIR", base.join("slots"))
+            .arg("--game").arg(&game).args(["--windowed", "--sound", "off", "--no-ai"])
+            .args(args).output().unwrap();
+        fs::write(dir.join("stdout.log"), &result.stdout).unwrap();
+        fs::write(dir.join("stderr.log"), &result.stderr).unwrap();
+        let logs = dir.join("kq8-artifacts/logs");
+        let viewer = fs::read_to_string(logs.join("viewer.log")).unwrap();
+        let camera = fs::read_to_string(logs.join("camera.log")).unwrap();
+        assert!(result.status.success() && viewer.contains("RESULT: PASS"), "inspect {}", dir.display());
+        (viewer, camera)
+    };
+    let slot = |case: &str| -> serde_json::Value {
+        serde_json::from_slice(&fs::read(root.join(case).join("slots/slot-1.json")).unwrap()).unwrap()
+    };
+    run("height", "save", &["--world", "temple3", "--frames", "1300",
+        "--command", "KQCamera::setHeight2 2000,5",
+        "--command", "KQCamera::setHeight 1,6", "--key", save_key]);
+    let saved = slot("height");
+    assert_eq!(saved["camera"]["cam"]["active_min_height"], 2000.0);
+    assert_eq!(saved["camera"]["cam"]["alternate_min_height"], 2000.0);
+    let (viewer, camera) = run("height", "reload", &["--menu-input", "down,enter,release,enter,release",
+        "--frames", "600", "--command", "KQCamera::setHeight 1,10"]);
+    assert!(viewer.contains("save restored in temple3"), "inspect {}", root.display());
+    assert!(camera.contains("camera height: selected 2000.0"), "alternate height was lost on reload; inspect {}", root.display());
+
+    run("pair", "save", &["--world", "Swamp", "--frames", "1300",
+        "--command", "setFirstPerson,5", "--key", save_key]);
+    let saved = slot("pair");
+    assert_eq!(saved["view_flags"]["active"], true);
+    assert_eq!(saved["view_flags"]["script_locked"], true);
+    assert_eq!(saved["view_flags"]["scripted_first_person_pair"], true);
+    let (viewer, camera) = run("pair", "reload", &["--menu-input", "down,enter,release,enter,release",
+        "--frames", "600", "--command", "setFirstPerson,10"]);
+    assert!(viewer.contains("save restored in Swamp"), "inspect {}", root.display());
+    assert!(camera.contains("first person false"), "paired restoration was lost on reload; inspect {}", root.display());
+    assert_eq!(fs::read(game.join("Options.cs")).unwrap(), options);
+}

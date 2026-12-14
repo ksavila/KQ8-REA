@@ -164,6 +164,15 @@ impl RegionItems {
         Self { objects, order }
     }
 
+    pub fn objects(&self) -> &[ItemObject] {
+        &self.objects
+    }
+
+    pub fn add_recovered_world_item(&mut self, item: ItemObject) {
+        debug_assert!(item.in_world() && !item.permanent_startup && item.added == 0);
+        self.objects.push(item);
+    }
+
     pub fn valid(&self, next_no_name: usize) -> bool {
         let mut names = std::collections::BTreeSet::new();
         self.order < u64::MAX / 2 && self.objects.iter().all(|item| {
@@ -251,7 +260,10 @@ pub fn read_make(words: &[String]) -> Result<Make, String> {
     };
     let Some(kind) = rest.first() else { return Err(format!("usage: {} needs an item type: '{line}'", words[0])) };
     let numbers = &rest[1..];
-    if let Some(bad) = numbers.iter().find(|w| !crate::script::looks_like_number(w)) {
+    if let Some(bad) = numbers.iter().find(|word| {
+        let value = word.strip_prefix('-').filter(|rest| rest.starts_with('.')).unwrap_or(word);
+        !crate::script::looks_like_number(value)
+    }) {
         return Err(format!("{line}: '{bad}' is not a number"));
     }
     let n: Vec<f32> = numbers.iter().map(|w| crate::script::number_value(w) as f32).collect();
@@ -886,6 +898,17 @@ item1=\tKQInventoryItemType\tINVITEM_SilverCoins\t4030\t0\t0\t0\t0\t0\t1\tMoney\
 
     pub fn items() -> Items {
         Items::new(types(), [("crystl.kqs".to_string(), [-60.0, -80.0, 0.0], [70.0, 80.0, 290.0])])
+    }
+
+    #[test]
+    fn inventory_placement_accepts_signed_fractional_angles() {
+        let mut words: Vec<_> = "KQMonster::inventory world Crystal 1 100 200 300 -.10 .27 0"
+            .split_whitespace().map(str::to_owned).collect();
+        let placement = read_make(&words).unwrap();
+        assert_eq!(placement.position, Some([100., 200., 300.]));
+        assert_eq!(placement.angles, [-0.10, 0.27, 0.]);
+        words[7] = "--.10".into();
+        assert!(read_make(&words).is_err());
     }
 
     #[test]

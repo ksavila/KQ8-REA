@@ -8,16 +8,111 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use kq8_core::active::{ActiveChest, ActiveDoor, ActiveObject};
+use kq8_core::active::{ActiveChest, ActiveDoor, ActiveObject, KeptState};
 use kq8_core::character::Character;
 use kq8_core::collide::Placement;
 use kq8_core::door::{Cue, Door, DoorMovement};
 use kq8_core::emitter::Rng;
 use kq8_core::named_anim::NamedAnimPlayer;
+use kq8_core::trap::TrapSettings;
+use kq8_data::kq_text::Section;
 use kq8_data::objects::{CurrentLoop, Placement as ObjectPlacement};
 use kq8_data::shape::{FrameParts, Transform};
 
 use crate::load::{AnimatedAssets, CharacterAssets, DoorAssets};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AnimatedActorKind {
+    Door,
+    Chest,
+    ScriptedObject,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ScriptedAnimatedRole {
+    Ordinary,
+    Interactive,
+    Playing,
+}
+
+/// Decide whether a KQAnimObject uses the door-like scripted actor path.
+/// The caller has already checked the class; a restored collision state
+/// retains the interactive role even if its saved movement is playing.
+pub fn scripted_animated_role(
+    section: &Section,
+    current: Option<&CurrentLoop>,
+    kept_collider: bool,
+) -> ScriptedAnimatedRole {
+    let scripted = section.get("script").is_some_and(|v| !v.trim().is_empty())
+        && (crate::load::collider_value(section, "colliderType", kq8_core::collide::DEFAULT_TYPE).0
+            & kq8_core::click::CLICKABLE != 0 || kept_collider);
+    if !scripted { return ScriptedAnimatedRole::Ordinary; }
+    if current.is_some_and(|loop_| loop_.speed == 0.0) || kept_collider {
+        ScriptedAnimatedRole::Interactive
+    } else {
+        ScriptedAnimatedRole::Playing
+    }
+}
+
+/// Substitute a returning world's saved animated fields before the
+/// object's role, movement and Init are selected. The saved placement is
+/// already a final world position, so ground adjustment must not repeat.
+pub fn apply_kept_animated(
+    section: &mut Section,
+    placement: &mut ObjectPlacement,
+    kept: &KeptState,
+) {
+    let mut set = |key: &str, value: String| {
+        section.entries.retain(|(entry, _)| !entry.eq_ignore_ascii_case(key));
+        section.entries.push((key.to_string(), value));
+    };
+    set("currAnimName", kept.movement.clone());
+    set("nextAnimName", kept.waiting.clone().unwrap_or_default());
+    set("animPos", kept.phase.to_string());
+    if let Some(collision_type) = kept.collision_type {
+        set("colliderType", collision_type.to_string());
+    }
+    placement.position = kept.placement.position;
+    placement.angles = kq8_data::objects::angles_of(kept.placement.rotation);
+    placement.keep_on_ground = kq8_data::objects::KeepOnGround::Off;
+    placement.z_on_ground = None;
+    placement.missing_loc = [false; 3];
+}
+
+/// A persistent still prop's saved pose is already its final world pose.
+/// Do not reapply the authored ground rule when rebuilding the world.
+pub fn apply_kept_prop(placement: &mut ObjectPlacement, saved: Placement) {
+    placement.position = saved.position;
+    placement.angles = kq8_data::objects::angles_of(saved.rotation);
+    placement.keep_on_ground = kq8_data::objects::KeepOnGround::Off;
+    placement.z_on_ground = None;
+    placement.missing_loc = [false; 3];
+}
+
+/// The CPU trap fields read from a resolved `.kq` section. The caller
+/// resolves `locZ=-1` against the floor before constructing this recipe.
+pub fn trap_settings(s: &Section, p: &ObjectPlacement, mask: u32) -> TrapSettings {
+    let num = |key: &str| s.get(key).and_then(|v| v.trim().parse::<f32>().ok());
+    let spirit = p.class.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(kq8_core::spirit_trap::CLASS)).then(|| {
+        let mut value = kq8_core::spirit_trap::SpiritTrap::default();
+        if let Some(damage) = num("damage").filter(|d| d.is_finite()) { value.damage = damage; }
+        if let Some(state) = s.get("spiritState").and_then(|v| v.trim().parse().ok()) { value.spirit_state = state; }
+        if let Some(status) = s.get("trapStatus").and_then(|v| v.trim().parse().ok()) { value.trap_status = status; }
+        value
+    });
+    TrapSettings {
+        name: p.name.clone(),
+        position: p.position,
+        min: [num("BBMinX").unwrap_or(0.0), num("BBMinY").unwrap_or(0.0), num("BBMinZ").unwrap_or(0.0)],
+        max: [num("BBMaxX").unwrap_or(0.0), num("BBMaxY").unwrap_or(0.0), num("BBMaxZ").unwrap_or(0.0)],
+        script: s.get("script").map(|v| v.trim().to_string()).filter(|v| !v.is_empty()),
+        lookup_call: num("lookupCall").is_some_and(|n| n != 0.0),
+        mask,
+        trap_type: s.get("trapType").and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(0),
+        inner_percent: num("innerPercent"),
+        spirit,
+    }
+}
 
 /// Borrowed animation data, independent of meshes, images and draw bindings.
 /// Doors supply `first_in_file: true` and no parts, as their existing player
@@ -55,6 +150,71 @@ pub fn movements<'a>(
 
 fn placement(p: &ObjectPlacement) -> Placement {
     Placement { rotation: kq8_data::objects::rotation(p.angles), position: p.position }
+}
+
+/// Interpret the gameplay fields of a resolved animated object after its
+/// movement names have been matched to immutable animation data. Rendering
+/// and resource loading remain with the caller. The returned diagnostics
+/// retain the old loader's defaults for invalid collision values.
+pub fn animated_actor_fields(
+    section: &Section,
+    placement: ObjectPlacement,
+    movements: Vec<(String, CurrentLoop, usize)>,
+    current: usize,
+    kind: AnimatedActorKind,
+) -> (DoorAssets, Vec<String>) {
+    let text = |key: &str| section.get(key)
+        .map(|v| v.split(|c: char| c.is_whitespace() || c == '#').next().unwrap_or("").to_string());
+    let number = |key: &str| section.number(key).and_then(Result::ok);
+    let chest = kind == AnimatedActorKind::Chest;
+    let default_type = if chest { kq8_core::chest::CHEST_TYPE } else { kq8_core::collide::DEFAULT_TYPE };
+    let (collider_type, problem_t) = crate::load::collider_value(section, "colliderType", default_type);
+    let (collider_mask, problem_m) = crate::load::collider_value(section, "colliderMask", kq8_core::collide::DEFAULT_MASK);
+    let mut problems: Vec<String> = [problem_t, problem_m].into_iter().flatten().collect();
+    let shape = movements.get(current).map_or(String::new(), |(_, line, _)| line.shape.clone());
+    let chest = chest.then(|| {
+        let f = |key: &str| number(key).map(|v| v as f32);
+        let item_position = match (f("invLocX"), f("invLocY"), f("invLocZ")) {
+            (Some(x), Some(y), Some(z)) => [x, y, z],
+            _ => {
+                problems.push("no invLocX/Y/Z; the item would appear at the chest's own place".into());
+                placement.position
+            }
+        };
+        let remark = |prefix: &str| {
+            let keys = ["Msg", "Noun", "Verb", "Case", "Seq", "End"]
+                .map(|key| number(&format!("{prefix}{key}")));
+            keys.iter().any(Option::is_some).then(|| kq8_core::chest::Remark(keys.map(|value| value.unwrap_or(0.0) as i64)))
+        };
+        kq8_core::chest::ChestSettings {
+            item: text("invItemTypeName").filter(|value| !value.is_empty()),
+            quantity: number("invQuantity").map_or(1, |value| value as i64),
+            item_position,
+            item_angles: [f("invDirX").unwrap_or(0.0), f("invDirY").unwrap_or(0.0), f("invDirZ").unwrap_or(0.0)],
+            take: remark("Take"),
+            empty: remark("Empty"),
+        }
+    });
+    let name_key = |key: &str| section.get(key).map(|value| value.trim().to_string());
+    (DoorAssets {
+        calls_on_connor_contact: number("conCollisionAction").is_some_and(|value| value != 0.0),
+        movements,
+        current,
+        anim_names: (name_key("currAnimName"), name_key("nextAnimName")),
+        anim_pos: section.number("animPos").and_then(Result::ok).map(|value| value as f32),
+        shape,
+        script: text("script").filter(|value| !value.is_empty()),
+        collider_type,
+        collider_mask,
+        accepts_inventory: text("acceptsInventory").filter(|value| !value.is_empty()),
+        accept_all_items: number("acceptAllItems").is_some_and(|value| value != 0.0),
+        too_far_away_action: number("tooFarAwayAction").map_or(0, |value| value as i64),
+        do_not_point_at: number("doNotPointAt").is_some_and(|value| value != 0.0),
+        bounds: None,
+        placement,
+        chest,
+        object: kind == AnimatedActorKind::ScriptedObject,
+    }, problems)
 }
 
 pub fn scripted_object(d: &DoorAssets, movements: Vec<DoorMovement>) -> ActiveObject {
@@ -169,6 +329,7 @@ pub fn character(
     ch.mouth_moves = k.class == Class::Death;
     ch.hits_buildings = k.collider_mask & 0x8 != 0;
     (ch.collision_type, ch.collision_mask) = (k.collider_type, k.collider_mask);
+    ch.box_collision = k.box_collision;
     ch.bounds = bounds;
     let eye = bounds.map_or(1000.0, |(_, max)| max[2]);
     let has_hide = player.available().iter().any(|m| m.name.eq_ignore_ascii_case("hide"));

@@ -2,6 +2,67 @@
 
 
 #[test]
+#[ignore = "requires GOG assets, graphics and genuine KQ8_SKULL_POTION_SLOT"]
+fn carry_good_skull_back_across_the_river_and_reload() {
+    let play = Play::new("earned-skull-return-bank");
+    let source = earned_slot("KQ8_SKULL_POTION_SLOT")
+        .expect("set KQ8_SKULL_POTION_SLOT to the earned SkullChamberPotionReload save");
+    let start = prepare(&play, &source);
+    assert_eq!(start["label"], "SkullChamberPotionReload");
+    assert_eq!(start["world"], "DeadCity");
+    campaign_health(&start, 12, [85, 27, 11, 2474]);
+    assert!(carries_one(&start, "INVITEM_GoodSkull"));
+    assert!(carries_one(&start, "INVITEM_Invulnerable"));
+    assert!(region_flag(&start, "DeadCity::Portal::SixOn", "true"));
+    assert!(region_flag(&start, "DeadCity::Portal::FiveOn", "false"));
+
+    // Stay on the high bank until the launch point. The pillar blocks
+    // a direct approach from the landing, so pass it on the east.
+    let path = play.root.join("skull-return-bank.json");
+    let route = json!({"start":25,"landmarks":[
+        {"name":"Cross the high shelf","xy":[30059,203052],"radius":100,"run":false},
+        {"name":"West end of the shelf","xy":[27000,203000],"radius":100,"run":false},
+        {"name":"Jump south over the skull river","xy":[27000,201550],"radius":40,
+            "run":false,"jump_toward":[27000,194500],"running_jump":true},
+        {"name":"Land on the dry south bank","xy":[27000,194500],"radius":110,"run":false},
+        {"name":"Pass east of the pillar","xy":[30000,194500],"radius":100,"run":false},
+        {"name":"Face the return portal","xy":[30000,192412],"radius":100,"run":false},
+        {"name":"Return with the Good Skull","xy":[27003,192412],"radius":80,"run":false,
+            "until_var":{"name":"DeadCity::Portal::FiveOn","value":"true"}}
+    ]});
+    fs::write(&path, serde_json::to_vec(&route).unwrap()).unwrap();
+    let (crossed, viewer) = leg(&play, 1, "SkullReturned", 810,
+        &["--walk-route", path.to_str().unwrap()]);
+    assert!(viewer.contains("walk-route at Land on the dry south bank"));
+    assert!(viewer.contains("walk-route at Return with the Good Skull"));
+    assert_eq!(viewer.matches("walk-route landed on update").count(), 1);
+    assert!(log(&play, "SkullReturned", "connor.log").contains("jump: runJump from"));
+    let traps = log(&play, "SkullReturned", "traps.log");
+    assert_eq!(traps.matches("trap portrap6: On Connor").count(), 1);
+    assert_eq!(traps.to_ascii_lowercase().matches("script portrap6.cs portrap6 cue 5 0").count(), 1);
+    let (reloaded, _) = leg(&play, 2, "SkullReturnedReload", 45, &[]);
+    for saved in [&crossed, &reloaded] {
+        assert_eq!(saved["world"], "DeadCity");
+        for field in ["items", "stats", "flags", "potions"] {
+            assert_eq!(saved["journey"][field], start["journey"][field], "{field}");
+        }
+        assert!((saved["position"][0].as_f64().unwrap() - 63691.).abs() < 100.);
+        assert!((saved["position"][1].as_f64().unwrap() - 110436.).abs() < 100.);
+        assert!(region_flag(saved, "DeadCity::Portal::FirstFive", "true"));
+        assert!(region_flag(saved, "DeadCity::Portal::FiveOn", "true"));
+        assert!(region_flag(saved, "DeadCity::Portal::SixOn", "false"));
+        assert_eq!(western_plate_rock(saved), western_plate_rock(&start));
+        for name in ["skeleton16", "skeleton17"] {
+            assert!(saved["kept"]["deadcity"]["gone"].as_array().unwrap().iter().any(|v| v == name));
+        }
+        assert!(!log(&play, saved["label"].as_str().unwrap(), "doors.log")
+            .contains("KQStatsChangeRequestEvent 0 0 0 0 4000 to Connor"));
+    }
+    assert!(!log(&play, "SkullReturnedReload", "traps.log").contains("trap portrap6: On Connor"));
+    assert_eq!(fs::read(play.game.join("Options.cs")).unwrap(), play.options);
+}
+
+#[test]
 #[ignore = "requires GOG assets, graphics and genuine KQ8_GOOD_SKULL_SLOT"]
 fn skull_chamber_potion_is_earned_and_reloaded_with_the_good_skull() {
     let play = Play::new("earned-skull-chamber-potion");
@@ -49,9 +110,7 @@ fn skull_chamber_potion_is_earned_and_reloaded_with_the_good_skull() {
         expected_gone.sort_by(|a,b| a.as_str().unwrap().cmp(b.as_str().unwrap()));
         expected_gone.dedup();
         assert_eq!(saved["kept"]["deadcity"]["gone"], json!(expected_gone));
-        let plate = |save: &Value| save["traps"]["states"].as_array().unwrap().iter()
-            .find(|trap| trap["name"] == "triptrp5").unwrap()["inside"].clone();
-        assert_eq!(plate(saved), plate(&start));
+        assert_eq!(western_plate_rock(saved), western_plate_rock(&start));
     }
     assert_eq!(taken["journey"]["items"], restored["journey"]["items"]);
     assert_eq!(fs::read(play.game.join("Options.cs")).unwrap(), play.options);
@@ -67,7 +126,7 @@ fn original_blocks_and_jumps_cross_the_skull_river_and_reload() {
         .expect("set KQ8_SKULL_EASTERN_ARCHER_SLOT to SkullEasternArcherReload");
     let start: Value = serde_json::from_slice(&fs::read(&source).unwrap()).unwrap();
     assert_eq!(start["label"], "SkullEasternArcherReload");
-    assert_eq!(start["journey"]["stats"], json!({"stats":[39,85,27,11,2474],"level":12}));
+    campaign_health(&start, 12, [85, 27, 11, 2474]);
     let check_state = |saved: &Value| {
         assert_eq!(saved["world"], "DeadCity");
         for field in ["stats","items","flags"] {
@@ -80,9 +139,7 @@ fn original_blocks_and_jumps_cross_the_skull_river_and_reload() {
         for (flag,value) in [("FirstFive","true"),("FiveOn","false"),("SixOn","true")] {
             assert!(region_flag(saved, &format!("DeadCity::Portal::{flag}"), value));
         }
-        let plate = |save: &Value| save["traps"]["states"].as_array().unwrap().iter()
-            .find(|trap| trap["name"] == "triptrp5").unwrap()["inside"].clone();
-        assert_eq!(plate(saved), plate(&start));
+        assert_eq!(western_plate_rock(saved), western_plate_rock(&start));
         assert!(!carries_one(saved, "INVITEM_GoodSkull"));
         assert!(!carries_one(saved, "INVITEM_BadSkull"));
     };
@@ -564,12 +621,15 @@ fn earn_maze_key() -> PathBuf {
     assert_eq!(letter["tile"]["expected"], 1);
     assert_eq!(letter["tile"]["stage"], "Keys");
     assert_eq!(letter["tile"]["lines"]["had_right"], true);
-    assert_eq!(
-        log(&play, "TileD", "connor.log")
-            .matches("expected D tile07: RIGHT")
-            .count(),
-        1
-    );
+    assert!(letter["special"].is_null());
+    // Each tile-owned Special must actually finish before the next input.
+    // Two jumps cross the strip, then D lands and teleports exactly once.
+    let d = log(&play, "TileD", "connor.log");
+    assert_eq!(d.matches("Tile: landed from").count(), 3);
+    assert_eq!(d.matches("the start strip: nothing").count(), 2);
+    assert_eq!(d.matches("expected D tile07: RIGHT").count(), 1);
+    assert_eq!(d.matches("Tile: teleportdown ended:").count(), 1);
+    assert_eq!(d.matches("Tile: teleportup ended:").count(), 1);
     let path = tile_route(&play, "eath.json", &[(6, 3), (2, 1), (5, 6), (1, 0)]);
     let (key, _) = leg(
         &play,
@@ -590,7 +650,7 @@ fn earn_maze_key() -> PathBuf {
     ] {
         assert_eq!(connor.matches(right).count(), 1);
     }
-    assert!(connor.contains("SOLVED: leaves the Tile state"));
+    assert_eq!(connor.matches("SOLVED: leaves the Tile state").count(), 1);
     assert!(key["tile"].is_null() && carries_one(&key, "INVITEM_KeyToDeathMaze"));
     let (restored, _) = leg(&play, 3, "MazeKeyReload", 55, &[]);
     assert!(restored["tile"].is_null() && carries_one(&restored, "INVITEM_KeyToDeathMaze"));
@@ -622,14 +682,7 @@ fn gate_approach(play: &Play) -> PathBuf {
     path
 }
 
-#[test]
-#[ignore = "requires GOG assets and graphics; optional earned KQ8_DEATH_KEY_SLOT"]
-fn death_key_opens_the_spike_gate() {
-    let play = Play::new("earned-spike-gate");
-    let source = earned_slot("KQ8_DEATH_KEY_SLOT").unwrap_or_else(earn_maze_key);
-    let start = prepare(&play, &source);
-    assert_eq!(start["label"], "MazeKeyReload");
-    assert!(carries_one(&start, "INVITEM_KeyToDeathMaze"));
+fn check_gate_used_key(start: &Value, opened: &Value, doors: &str) {
     let item = start["journey"]["items"]
         .as_array()
         .unwrap()
@@ -639,6 +692,26 @@ fn death_key_opens_the_spike_gate() {
         })
         .unwrap();
     let key_name = item["name"].as_str().unwrap();
+    let request = format!("spmove.cs line 20: {key_name}: item deletion requested");
+    let removed = format!("{key_name}: item destruction completed after trap departures");
+    assert_eq!(doors.matches(&request).count(), 1);
+    assert_eq!(doors.matches(&removed).count(), 1);
+    assert!(doors.find(&request).unwrap() < doors.find(&removed).unwrap());
+    assert!(!opened["journey"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["kind"] == "INVITEM_KeyToDeathMaze"));
+}
+
+#[test]
+#[ignore = "requires GOG assets and graphics; optional earned KQ8_DEATH_KEY_SLOT"]
+fn death_key_opens_the_spike_gate() {
+    let play = Play::new("earned-spike-gate");
+    let source = earned_slot("KQ8_DEATH_KEY_SLOT").unwrap_or_else(earn_maze_key);
+    let start = prepare(&play, &source);
+    assert_eq!(start["label"], "MazeKeyReload");
+    assert!(carries_one(&start, "INVITEM_KeyToDeathMaze"));
     let path = gate_approach(&play);
     let (opened, viewer) = leg(
         &play,
@@ -657,14 +730,7 @@ fn death_key_opens_the_spike_gate() {
             && l.contains("hits spmove first")
     ));
     let doors = log(&play, "MazeGateOpen", "doors.log");
-    assert_eq!(
-        doors
-            .matches(&format!(
-                "spmove.cs line 20: deleteObject {key_name}: item gone"
-            ))
-            .count(),
-        1
-    );
+    check_gate_used_key(&start, &opened, &doors);
     assert_eq!(
         doors
             .matches("door spmove: movement 'open' finished; state opened")
@@ -804,14 +870,11 @@ fn equipped_connor_defeats_the_three_maze_guards() {
     earn_gate_victory();
 }
 
-fn draw_key(play: &Play, tick: u32) -> String {
+fn draw_key(tick: u32) -> String {
     use kq8_core::keyboard_menu::{keyword, Bindings};
-    use kq8_data::GameDir;
-    let path = GameDir::open(&play.game)
-        .unwrap()
-        .find("movekeys.kq")
-        .unwrap();
-    let bindings = Bindings::read(&fs::read(path).unwrap()).unwrap();
+    // Each leg uses a fresh preference directory. The installed key is
+    // the logical action, while physical: expects the viewer's binding.
+    let bindings = Bindings::modern_default();
     format!("physical:{},{tick}", keyword(bindings.0[6]).unwrap())
 }
 
@@ -828,7 +891,7 @@ fn earn_gate_victory() -> PathBuf {
         assert!(carries_one(&start, kind));
     }
     let path = gate_approach(&play);
-    let draw = draw_key(&play, 348);
+    let draw = draw_key(348);
     let (armed, _) = leg(
         &play,
         1,
@@ -843,36 +906,45 @@ fn earn_gate_victory() -> PathBuf {
             path.to_str().unwrap(),
         ],
     );
+    check_gate_used_key(&start, &armed, &log(&play, "ArmedMazeGate", "doors.log"));
     assert_eq!(armed["weapon_state"]["set_mode"], "Hand");
     assert_eq!(armed["weapon_state"]["ready_item"], "INVITEM_BroadSword");
     assert_eq!(
         armed["kept"]["deadcity"]["interactions"]["doors"]["spmove"]["state"],
         "Opened"
     );
-    let heal = json!({"slot":2,"at_health":46});
+    // Defeating the first guard raises Connor to level nine and refills
+    // health. Reserve the crystal for the damage taken after that refill.
+    let heal = json!({"slot":2,"at_health":1});
     let path = play.root.join("guards.json");
     let points = json!([
         {"name":"Fight the east guard","xy":[181970,103520],"radius":235,"run":true,
             "fight":"skeleton5","keep_weapon":true,"heal":heal},
         {"name":"Fight the west guard","xy":[181970,103520],"radius":435,
             "fight":"skeleton4","keep_weapon":true,"heal":heal},
-        {"name":"Fight the archer","xy":[182210,110250],"radius":250,"run":true,
-            "fight":"skeleton6","heal":heal}
+        // The archer retreats out of sword reach before a swing connects.
+        {"name":"Fight the archer","xy":[182210,106400],"radius":250,"run":true,
+            "fight":"skeleton6","ranged":true,"heal":heal}
     ]);
     fs::write(
         &path,
         serde_json::to_vec(&json!({"start":3,"landmarks":points})).unwrap(),
     )
     .unwrap();
-    let (cleared, _) = leg(
+    let (cleared, viewer) = leg(
         &play,
         2,
         "MazeSentries",
         550,
-        &["--walk-route", path.to_str().unwrap()],
+        &["--walk-route", path.to_str().unwrap(), "--key", "2,330"],
     );
     let combat = log(&play, "MazeSentries", "fight.log");
     let items = log(&play, "MazeSentries", "items.log");
+    assert!(viewer.lines().any(|line| line
+        .contains("test --aim skeleton6 (camera through gameplay pixel")
+        && line.contains("the aim pick meets character skeleton6")));
+    assert!(combat.contains("skeleton6: hit by Connor, Projectile"));
+    assert!(!combat.contains("test --swing skeleton6"));
     assert_eq!(items.matches("INVITEM_Crystal, slot used").count(), 1);
     for name in ["skeleton5", "skeleton4", "skeleton6"] {
         assert!(combat.contains(&format!("{name}: hit by Connor")));
@@ -936,8 +1008,10 @@ fn reach_north_corner() -> PathBuf {
     let mut points = Vec::new();
     for item in &herbs {
         let p = &item["place"]["World"]["position"];
+        // Drops near the gate can land against its wall. Stop short and
+        // let the gameplay camera and the normal pickup reach decide.
         points.push(json!({"name":format!("Collect {}",item["name"]),"aim":item["name"],
-            "xy":[p[0].as_f64().unwrap()-180.0,p[1].as_f64().unwrap()+280.0],"radius":150,"run":true}));
+            "xy":[p[0].as_f64().unwrap()-180.0,p[1].as_f64().unwrap()+280.0],"radius":950,"run":true}));
     }
     for xy in [
         [182185, 110160],
@@ -999,15 +1073,15 @@ fn earn_north_junction() -> PathBuf {
     let start = prepare(&play, &source);
     assert_eq!(start["label"], "NorthCornerReload");
     assert!(carries_one(&start, "INVITEM_BroadSword"));
-    let draw = draw_key(&play, 8);
+    let draw = draw_key(8);
     let path = play.root.join("junction.json");
     let points = json!([
         {"name":"Fight the mace guard","xy":[162250,122500],"radius":400,"run":true,
             "fight":"skeleton29","keep_weapon":true},
-        {"name":"Fight the east junction archer","xy":[163480,126700],"radius":400,"run":true,
-            "fight":"skeleton28","keep_weapon":true},
-        {"name":"Fight the west junction archer","xy":[162240,126800],"radius":400,"run":true,
-            "fight":"skeleton27"}
+        {"name":"Fight the east junction archer","xy":[162250,122500],"radius":500,"run":true,
+            "fight":"skeleton28","ranged":true,"keep_weapon":true},
+        {"name":"Fight the west junction archer","xy":[162250,122500],"radius":500,"run":true,
+            "fight":"skeleton27","ranged":true}
     ]);
     fs::write(
         &path,
@@ -1122,13 +1196,16 @@ fn earn_north_supplies() -> PathBuf {
         serde_json::to_vec(&json!({"start":3,"landmarks":points})).unwrap(),
     )
     .unwrap();
-    let draw = draw_key(&play, 210);
+    let draw = draw_key(210);
     let (supplied, viewer) = leg(
         &play,
         1,
         "NorthRoadSupplies",
         300,
-        &["--key", &draw, "--walk-route", path.to_str().unwrap()],
+        // The northern archers may have left the ranged slot selected.
+        // Draw, then choose the newly collected mace on the inventory bar.
+        &["--key", &draw, "--key", "left:IDCTL_INVBAR_SHORT,245",
+          "--walk-route", path.to_str().unwrap()],
     );
     for item in &drops {
         let name = item["name"].as_str().unwrap();
@@ -1187,7 +1264,7 @@ fn earn_outer_guard() -> PathBuf {
     let route = json!({"start":3,"landmarks":[
         {"name":"East side of the cells","xy":[162250,149500],"radius":250,"run":true},
         {"name":"North side of the cells","xy":[159750,152000],"radius":250,"run":true},
-        {"name":"Counterattack the outer mace guard","xy":[158600,152100],"radius":500,"run":true,
+        {"name":"Counterattack the outer mace guard","xy":[158600,152100],"radius":500,"run":false,
             "fight":"skeleton56","retreat":true}
     ]});
     fs::write(&path, serde_json::to_vec(&route).unwrap()).unwrap();
@@ -1348,7 +1425,9 @@ fn earn_corridor_supplies() -> PathBuf {
         let narrow = i == 12 || i == 13;
         let mut point = json!({"name":format!("Return with supplies {}",i+1),"xy":xy,
             "radius":if narrow {90} else {280},"run":!narrow});
-        if i < 4 {
+        // Space out the last use past the tight turn into the long hall.
+        // The turn at waypoint four can miss the inventory key in fast replay.
+        if matches!(i, 0..=2 | 4) {
             point["inventory_slot"] = json!(1);
         }
         point
@@ -1411,7 +1490,7 @@ fn earn_corridor_supplies() -> PathBuf {
 }
 
 #[test]
-#[ignore = "known failing combat route; requires GOG assets and graphics; optional earned KQ8_CORRIDOR_SUPPLIES_SLOT"]
+#[ignore = "requires GOG assets and graphics; optional earned KQ8_CORRIDOR_SUPPLIES_SLOT"]
 fn supplied_western_patrol_victory_and_award_reload() {
     earn_western_patrol();
 }
@@ -1428,22 +1507,50 @@ fn earn_western_patrol() -> PathBuf {
         {"name":"Follow the northern corridor 1","xy":[146000,152000],"radius":300,"run":true},
         {"name":"Follow the northern corridor 2","xy":[132250,152000],"radius":300,"run":true},
         {"name":"Follow the northern corridor 3","xy":[118500,153250],"radius":300,"run":true},
-        {"name":"Follow the northern corridor 4","xy":[104750,153250],"radius":300,"run":true},
-        {"name":"Fight the western swordsman","xy":[101500,153250],"radius":500,"run":true,
-            "fight":"skeleton55","big_swing":true}
+        {"name":"Fight the western swordsman","xy":[102700,153250],"radius":250,"run":true,
+            "fight":"skeleton55","ranged":true,"aim_when_ready":true}
     ]});
     fs::write(&path, serde_json::to_vec(&route).unwrap()).unwrap();
-    let (won, viewer) = leg(
+    // Reload during the encounter. The patrol has approached from the
+    // west, so switch back to the mace through the normal inventory bar.
+    let (contact, approach) = leg(
         &play,
         1,
-        "WesternPatrol",
-        1050,
+        "WesternContact",
+        // End the approach after the opening shots. Swapping the
+        // inventory slots takes both the away and draw animations.
+        408,
         &["--walk-route", path.to_str().unwrap()],
     );
-    assert!(viewer.contains("walk-route at Fight the western swordsman"));
+    let guard = contact["kept"]["deadcity"]["characters"].as_array().unwrap()
+        .iter().find(|c| c["name"] == "skeleton55").unwrap();
+    let health = guard["character"]["fight"]["stats"][0].as_i64().unwrap();
+    assert!((1..250).contains(&health));
+    assert_eq!(contact["journey"]["stats"]["stats"][4], start["journey"]["stats"]["stats"][4]);
+    assert!(log(&play, "WesternContact", "fight.log").contains("skeleton55: hit by Connor, Projectile"));
+    assert!(approach.lines().any(|line| line
+        .contains("test --aim skeleton55 (camera through gameplay pixel")
+        && line.contains("the aim pick meets character skeleton55")));
+    let close = play.root.join("western-close.json");
+    let pos = &contact["position"];
+    let route = json!({"start":3,"landmarks":[
+        {"name":"Counter the western swordsman","xy":[pos[0],pos[1]],"radius":500,
+            "fight":"skeleton55","retreat":true,"run":false}
+    ]});
+    fs::write(&close, serde_json::to_vec(&route).unwrap()).unwrap();
+    let (won, viewer) = leg(
+        &play,
+        2,
+        "WesternPatrol",
+        530,
+        &["--walk-route", close.to_str().unwrap()],
+    );
+    assert!(viewer.contains("walk-route at Counter the western swordsman"));
     let combat = log(&play, "WesternPatrol", "fight.log");
-    assert!(combat.contains("skeleton55: hit by Connor"));
-    assert!(combat.contains("conmace.anm/attack2"));
+    let first_hit = combat.lines().find(|l| l.contains("skeleton55: hit by Connor,")).unwrap();
+    assert!(first_hit.contains(&format!("health {health} ->")), "{first_hit}");
+    assert!(combat.contains("skeleton55: hit by Connor, Normal"));
+    assert!(combat.contains("conmace.anm/attack"));
     assert_eq!(
         combat
             .matches("skeleton55: its death ended (rule 32)")
@@ -1455,7 +1562,7 @@ fn earn_western_patrol() -> PathBuf {
     expected["stats"][0] = won["journey"]["stats"]["stats"][0].clone();
     expected["stats"][4] = json!(expected["stats"][4].as_i64().unwrap() + 500);
     assert_eq!(won["journey"]["stats"], expected);
-    let (restored, _) = leg(&play, 2, "WesternPatrolReload", 45, &[]);
+    let (restored, _) = leg(&play, 3, "WesternPatrolReload", 45, &[]);
     assert_eq!(restored["journey"]["stats"], expected);
     assert!(!log(&play, "WesternPatrolReload", "fight.log")
         .contains("skeleton55: its death ended (rule 32)"));
@@ -1474,7 +1581,7 @@ fn earn_western_patrol() -> PathBuf {
         fs::read(play.game.join("Options.cs")).unwrap(),
         play.options
     );
-    play.slots.join("slot-3.json")
+    play.slots.join("slot-4.json")
 }
 
 #[test]
@@ -1911,6 +2018,13 @@ fn western_archers_and_rock_survive_reload() {
     );
 }
 
+fn assert_physical_push(motion: &str, id: u8) {
+    let contact = format!("push touch block{id} (physical,");
+    assert!(motion.lines().any(|line| line.contains(&contact) && line.contains(" -> Push;")),
+        "no accepted physical push on block{id}");
+    assert!(motion.contains(&format!("pushed block{id} by ")), "block{id} did not move");
+}
+
 #[test]
 #[ignore = "requires GOG assets, graphics and a genuine KQ8_WESTERN_ROCK_SLOT"]
 fn first_sylph_block_lights_its_tower_and_reloads() {
@@ -1939,9 +2053,7 @@ fn first_sylph_block_lights_its_tower_and_reloads() {
     assert!(viewer.contains("walk-route at Push block15 off its plate"));
     assert!(viewer.contains("walk-route at Leave the first raised plate clear"));
     let motion = log(&play, "FirstSylphBlock", "connor.log");
-    assert!(
-        motion.contains("push touch block15 (physical)") && motion.contains("pushed block15 by ")
-    );
+    assert_physical_push(&motion, 15);
     let doors = log(&play, "FirstSylphBlock", "doors.log");
     assert_eq!(
         doors.matches("KQAnimPlayEvent up to object trip15").count(),
@@ -2070,7 +2182,7 @@ fn all_four_sylph_plates_summon_her_once_and_reload() {
     let motion = log(&play, "SylphSummoned", "connor.log");
     for id in [14, 13, 12] {
         assert!(viewer.contains(&format!("walk-route at Leave plate {id} clear")));
-        assert!(motion.contains(&format!("push touch block{id} (physical)")));
+        assert_physical_push(&motion, id);
     }
     let doors = log(&play, "SylphSummoned", "doors.log");
     assert_eq!(
@@ -2427,9 +2539,12 @@ fn central_passage_guards_with_earned_mace_survive_reload() {
         ("skeleton2", [129379,98863], 1000),
         ("skeleton3", [130629,98515], 1000),
     ].into_iter().enumerate() {
+        // Approach the moving guard using the normal guard exchange.
+        // A slow swing from the fixed waypoint can miss him by several
+        // strides while the two archers have a clear shot.
         points.push(json!({"name":format!("Defeat central guard {name}"),
-            "xy":xy,"radius":radius,"run":true,"fight":name,"big_swing":true,
-            "keep_weapon":index<2}));
+            "xy":xy,"radius":radius,"run":true,"fight":name,
+            "retreat":index==0,"big_swing":false,"keep_weapon":index<2}));
     }
     for y in [96000, 99000, 102000, 104000] {
         points.push(json!({"name":format!("Beyond the central archers {y}"),
@@ -2471,6 +2586,18 @@ fn central_passage_guards_with_earned_mace_survive_reload() {
     assert_eq!(fs::read(play.game.join("Options.cs")).unwrap(), play.options);
 }
 
+// Incoming damage varies between Normal runs. Check all other stats
+// exactly and use the earned health to bound damage and count heals.
+fn campaign_health(saved: &Value, level: u64, other_stats: [u64; 4]) -> u64 {
+    let stats = &saved["journey"]["stats"];
+    assert_eq!(stats["level"], level);
+    let values = stats["stats"].as_array().unwrap();
+    let health = values[0].as_u64().unwrap();
+    assert!((1..=level * 10).contains(&health));
+    assert_eq!(&values[1..], json!(other_stats).as_array().unwrap());
+    health
+}
+
 #[test]
 #[ignore = "requires GOG assets, graphics and a genuine KQ8_SECOND_ROCK_SLOT"]
 fn earned_return_to_sylph_well_heals_through_visible_clicks_and_reloads() {
@@ -2481,8 +2608,10 @@ fn earned_return_to_sylph_well_heals_through_visible_clicks_and_reloads() {
     assert_eq!(start["label"], "SecondRockReload");
     assert_eq!(start["world"], "DeadCity");
     assert_eq!(start["view_flags"]["active"], false);
-    assert_eq!(start["journey"]["stats"]["level"], 11);
-    assert_eq!(start["journey"]["stats"]["stats"][0], 61);
+    let health = campaign_health(&start, 11, [80, 25, 10, 6612]);
+    let max_health = 110;
+    assert!(health < max_health);
+    let drinks = (max_health - health).div_ceil(5) as usize;
     let mut points = Vec::new();
     let mut from = [112862_f32, 70939_f32];
     for (to, run) in [
@@ -2505,7 +2634,7 @@ fn earned_return_to_sylph_well_heals_through_visible_clicks_and_reloads() {
         }
         from = to;
     }
-    for drink in 1..=10 {
+    for drink in 1..=drinks {
         points.push(json!({"name":format!("Drink from the Sylph well {drink}"),
             "xy":from,"radius":900,"run":false,"aim":"well2"}));
     }
@@ -2513,15 +2642,15 @@ fn earned_return_to_sylph_well_heals_through_visible_clicks_and_reloads() {
     fs::write(&path, serde_json::to_vec(&json!({"start":3,"landmarks":points})).unwrap()).unwrap();
     let (healed, viewer) = leg(&play, 1, "SylphWellHealed", 2300,
         &["--walk-route",path.to_str().unwrap()]);
-    assert!(viewer.contains("walk-route at Drink from the Sylph well 10"));
+    assert!(viewer.contains(&format!("walk-route at Drink from the Sylph well {drinks}")));
     assert_eq!(viewer.lines().filter(|line| line
         .contains("test --aim well2 (camera through gameplay pixel")
         && line.contains("hits well2 first")
-        && !line.contains("walk-route turns the camera")).count(), 10);
+        && !line.contains("walk-route turns the camera")).count(), drinks);
     let doors = log(&play, "SylphWellHealed", "doors.log");
-    assert_eq!(doors.matches("KQStatsChangeRequestEvent 5 0 0 0 0 to Connor").count(), 10);
+    assert_eq!(doors.matches("KQStatsChangeRequestEvent 5 0 0 0 0 to Connor").count(), drinks);
     let mut expected = start["journey"]["stats"].clone();
-    expected["stats"][0] = json!(110);
+    expected["stats"][0] = json!(max_health);
     let (restored, _) = leg(&play, 2, "SylphWellReload", 45, &[]);
     for saved in [&healed, &restored] {
         assert_eq!(saved["journey"]["stats"], expected);
@@ -2578,16 +2707,17 @@ fn central_guard_drops_heal_and_preserve_supplies_after_reload() {
         points.push(json!({"name":format!("Collect central drop {}",item["name"]),
             "xy":[129500,90500],"radius":900,"aim":item["name"]}));
     }
-    for (index,y) in [93000,95500,98000,100500,103000,104000].into_iter().enumerate() {
-        let mut point = json!({"name":format!("Return with central supplies {y}"),
-            "xy":[129500,y],"radius":140,"run":false});
-        if index < 4 { point["inventory_slot"] = json!(1); }
-        points.push(point);
+    for y in [93000,95500,98000,100500,103000,104000] {
+        points.push(json!({"name":format!("Return with central supplies {y}"),
+            "xy":[129500,y],"radius":140,"run":false}));
     }
     let path = play.root.join("central-supplies.json");
     fs::write(&path, serde_json::to_vec(&json!({"start":3,"landmarks":points})).unwrap()).unwrap();
+    // Queue all four ordinary inventory presses separately from walking.
+    // A one-frame route key at the fourth turn was sometimes missed.
     let (supplied, viewer) = leg(&play, 1, "CentralSupplies", 1200,
-        &["--walk-route",path.to_str().unwrap()]);
+        &["--walk-route",path.to_str().unwrap(),
+          "--key","1,920","--key","1,950","--key","1,980","--key","1,1010"]);
     assert!(viewer.contains("walk-route at Return with central supplies 104000"));
     for item in &drops {
         let name = item["name"].as_str().unwrap();
@@ -2629,7 +2759,7 @@ fn western_passage_guard_uses_earned_strength_and_reloads_after_expiry() {
     let start = prepare(&play, &source);
     assert_eq!(start["label"], "CentralSuppliesReload");
     assert_eq!(start["world"], "DeadCity");
-    assert_eq!(start["journey"]["stats"]["stats"], json!([43,80,25,10,7112]));
+    let health = campaign_health(&start, 11, [80, 25, 10, 7112]);
     assert!(carries_one(&start, "INVITEM_Strength"));
     assert!(carries_one(&start, "INVITEM_Mace"));
     let mut points = Vec::new();
@@ -2665,7 +2795,7 @@ fn western_passage_guard_uses_earned_strength_and_reloads_after_expiry() {
     let mut expected = start["journey"]["stats"].clone();
     expected["stats"][0] = won["journey"]["stats"]["stats"][0].clone();
     expected["stats"][4] = json!(7512);
-    assert!(expected["stats"][0].as_i64().unwrap() <= 43);
+    assert!((1..=health).contains(&expected["stats"][0].as_u64().unwrap()));
     let remaining: Vec<_> = start["journey"]["items"].as_array().unwrap().iter()
         .filter(|item| item["kind"]!="INVITEM_Strength").cloned().collect();
     let (restored, _) = leg(&play, 2, "WesternPassageReload", 45, &[]);
@@ -2694,7 +2824,7 @@ fn graveyard_entrance_preserves_earned_state_and_reloads() {
     let start = prepare(&play, &source);
     assert_eq!(start["label"], "WesternPassageReload");
     assert_eq!(start["world"], "DeadCity");
-    assert_eq!(start["journey"]["stats"]["stats"], json!([39,80,25,10,7512]));
+    campaign_health(&start, 11, [80, 25, 10, 7512]);
     let points: Vec<_> = [
         [106250,114750],[106250,112000],[106250,109250],
         [106250,106500],[106250,103750],[106250,101000],
@@ -2829,11 +2959,13 @@ fn graveyard_return_to_the_well_heals_and_preserves_campaign() {
     let start = prepare(&play, &source);
     assert_eq!(start["label"], "GraveyardEntranceReload");
     assert_eq!(start["world"], "DeadCity");
-    assert_eq!(start["journey"]["stats"]["stats"], json!([39,80,25,10,7512]));
+    let health = campaign_health(&start, 11, [80, 25, 10, 7512]);
+    assert!(health < 110);
+    let drinks = (110 - health).div_ceil(5) as usize;
     let from = [start["position"][0].as_f64().unwrap() as f32,
         start["position"][1].as_f64().unwrap() as f32];
     let mut points = graveyard_well_road(from, true);
-    for drink in 1..=15 {
+    for drink in 1..=drinks {
         points.push(json!({"name":format!("Graveyard preparation drink {drink}"),
             "xy":[67000,105000],"radius":900,"run":false,"aim":"well2"}));
     }
@@ -2841,13 +2973,13 @@ fn graveyard_return_to_the_well_heals_and_preserves_campaign() {
     fs::write(&path, serde_json::to_vec(&json!({"start":25,"landmarks":points})).unwrap()).unwrap();
     let (healed, viewer) = leg(&play, 1, "GraveyardWell", 3400,
         &["--walk-route",path.to_str().unwrap()]);
-    assert!(viewer.contains("walk-route at Graveyard preparation drink 15"));
+    assert!(viewer.contains(&format!("walk-route at Graveyard preparation drink {drinks}")));
     assert_eq!(viewer.lines().filter(|line| line
         .contains("test --aim well2 (camera through gameplay pixel")
         && line.contains("hits well2 first")
-        && !line.contains("walk-route turns the camera")).count(), 15);
+        && !line.contains("walk-route turns the camera")).count(), drinks);
     assert_eq!(log(&play, "GraveyardWell", "doors.log")
-        .matches("KQStatsChangeRequestEvent 5 0 0 0 0 to Connor").count(), 15);
+        .matches("KQStatsChangeRequestEvent 5 0 0 0 0 to Connor").count(), drinks);
     let mut expected = start["journey"]["stats"].clone();
     expected["stats"][0] = json!(110);
     let (restored, _) = leg(&play, 2, "GraveyardWellReload", 45, &[]);
@@ -3046,10 +3178,13 @@ fn earned_rock_holds_western_portal_open_after_reload() {
         "--walk-route",path.to_str().unwrap(),"--key","left:IDCTL_INVBAR_ROCKS,8"
     ]);
     assert!(viewer.lines().any(|line| line.contains("test --aim-ground (113992, 108676, 0)")
-        && line.contains("camera through gameplay pixel") && line.contains("the aim pick meets the drawn ground")
+        && line.contains("camera through gameplay pixel")
+        && line.contains("Rock mask 0x29 after drawn-ground clip:")
+        && line.contains("target None; immediate throw")
         && !line.contains("walk-route turns the camera")));
     let fight = log(&play, "WesternPlateRock", "fight.log");
-    assert!(fight.contains("ThrowRock: started=true") && fight.contains("shoots rock"));
+    assert_eq!(fight.matches("ThrowRock: started=true").count(), 1);
+    assert_eq!(fight.matches("shoots rock").count(), 1);
     assert!(log(&play, "WesternPlateRock", "items.log").to_ascii_lowercase().contains("rockhit.cs"));
     let others = |saved: &Value| saved["journey"]["items"].as_array().unwrap().iter()
         .filter(|item| item["kind"]!="INVITEM_Rock").cloned().collect::<Vec<_>>();
@@ -3180,6 +3315,7 @@ fn earned_rock_opens_the_western_portal_and_first_crossing_reloads() {
     assert!(region_flag(&approach, "DeadCity::Portal::FiveOn", "true"));
     let states = approach["traps"]["states"].as_array().unwrap();
     assert_eq!(states.iter().find(|trap| trap["name"] == "triptrp5").unwrap()["inside"], initial_plate["inside"]);
+    assert_eq!(western_plate_rock(&approach), western_plate_rock(&start));
     for portal in ["portrap5", "portrp5b"] {
         assert_eq!(states.iter().find(|trap| trap["name"] == portal).unwrap()["mask"], 4);
     }
@@ -3213,6 +3349,25 @@ fn earned_rock_opens_the_western_portal_and_first_crossing_reloads() {
     assert_eq!(fs::read(play.game.join("Options.cs")).unwrap(), play.options);
 }
 
+// A distant reload defers the contact until the collider becomes active.
+// Check the unique occupant and its actual placement in either case.
+fn western_plate_rock(saved: &Value) -> (&str, &Value) {
+    let plate = saved["traps"]["states"].as_array().unwrap().iter()
+        .find(|trap| trap["name"] == "triptrp5").unwrap();
+    let live = plate["inside"].as_array().unwrap();
+    let pending = plate.get("pending_inside").map(|v| v.as_array().unwrap().as_slice()).unwrap_or(&[]);
+    assert_eq!(live.len() + pending.len(), 1, "expected one western plate occupant");
+    let name = live.first().or_else(|| pending.first()).unwrap().as_str().unwrap();
+    let mut matching = saved["items"].as_array().unwrap().iter().filter(|item| item["name"] == name);
+    let rock = matching.next().expect("western plate occupant missing from the world");
+    assert!(matching.next().is_none());
+    assert_eq!(rock["kind"], "INVITEM_Rock");
+    assert_eq!(rock["quantity"], 1);
+    let place = rock["place"].get("World").expect("western plate rock is no longer placed");
+    assert_eq!(place["position"].as_array().unwrap().len(), 3);
+    (name, place)
+}
+
 fn check_western_portal_crossing(saved: &Value, before: &Value) {
     assert_eq!(before["label"], "WesternPlateRockReload");
     assert_eq!(saved["world"], "DeadCity");
@@ -3230,14 +3385,7 @@ fn check_western_portal_crossing(saved: &Value, before: &Value) {
     for portal in ["portrap5", "portrp5b", "portrap6"] {
         assert_eq!(states.iter().find(|trap| trap["name"] == portal).unwrap()["mask"], 4);
     }
-    let plate = before["traps"]["states"].as_array().unwrap().iter()
-        .find(|trap| trap["name"] == "triptrp5").unwrap();
-    assert_eq!(plate["inside"].as_array().unwrap().len(), 1);
-    assert_eq!(states.iter().find(|trap| trap["name"] == "triptrp5").unwrap()["inside"], plate["inside"]);
-    let rock = plate["inside"][0].as_str().unwrap();
-    assert!(saved["items"].as_array().unwrap().iter().any(|item| item["name"] == rock
-        && item["kind"] == "INVITEM_Rock" && item["quantity"] == 1
-        && item["place"].get("World").is_some()));
+    assert_eq!(western_plate_rock(saved), western_plate_rock(before));
 }
 
 #[test]
@@ -3305,9 +3453,7 @@ fn earned_crossbow_defeats_the_western_skull_archer_and_reloads() {
             assert!(saved["kept"]["deadcity"]["gone"].as_array().unwrap().iter().any(|gone| gone == name));
         }
         assert!(!saved["kept"]["deadcity"]["gone"].as_array().unwrap().iter().any(|gone| gone == "skeleton16"));
-        let plate = |save: &Value| save["traps"]["states"].as_array().unwrap().iter()
-            .find(|trap| trap["name"] == "triptrp5").unwrap()["inside"].clone();
-        assert_eq!(plate(saved), plate(&start));
+        assert_eq!(western_plate_rock(saved), western_plate_rock(&start));
     }
     assert_eq!(won["journey"]["stats"], restored["journey"]["stats"]);
     let reload_combat = log(&play, "SkullWesternArcherReload", "fight.log");
@@ -3326,8 +3472,7 @@ fn skull_return_portal_and_sylph_healing_preserve_the_earned_victory() {
     let start: Value = serde_json::from_slice(&fs::read(&source).unwrap()).unwrap();
     assert_eq!(start["label"], "SkullWesternArcherReload");
     assert_eq!(start["world"], "DeadCity");
-    assert_eq!(start["journey"]["stats"]["level"], 12);
-    assert_eq!(start["journey"]["stats"]["stats"], json!([52,85,27,11,2074]));
+    let initial_health = campaign_health(&start, 12, [85, 27, 11, 2074]);
     assert!(region_flag(&start, "DeadCity::Portal::SixOn", "true"));
     assert!(region_flag(&start, "DeadCity::Portal::FiveOn", "false"));
     let (returned, return_slot) = if let Some(checkpoint) = earned_slot("KQ8_SKULL_RETURN_PORTAL_SLOT") {
@@ -3356,9 +3501,9 @@ fn skull_return_portal_and_sylph_healing_preserve_the_earned_victory() {
     };
     assert!((returned["position"][0].as_f64().unwrap()-63691.).abs()<100.);
     assert!((returned["position"][1].as_f64().unwrap()-110436.).abs()<100.);
-    let health = returned["journey"]["stats"]["stats"][0].as_i64().unwrap();
-    assert!((1..=52).contains(&health));
-    let drinks = (120-health+4)/5;
+    let health = campaign_health(&returned, 12, [85, 27, 11, 2074]);
+    assert!(health <= initial_health && health < 120);
+    let drinks = (120 - health).div_ceil(5);
     let mut points = Vec::new();
     let from = [63691_f32,110436_f32];
     let to = [67250_f32,105750_f32];
@@ -3367,10 +3512,11 @@ fn skull_return_portal_and_sylph_healing_preserve_the_earned_victory() {
         points.push(json!({"name":format!("Return from the portal toward the well {i}"),
             "xy":[from[0]+t*(to[0]-from[0]),from[1]+t*(to[1]-from[1])],"radius":120,"run":false}));
     }
-    points.push(json!({"name":"Reach the original well approach","xy":[67000,105000],"radius":120,"run":false}));
+    // The third waypoint already faces the well within click reach.
+    // Walking closer collides with wellbmp1 or turns the view away.
     for i in 1..=drinks {
         points.push(json!({"name":format!("Recover health after the skull archer {i}"),
-            "xy":[67000,105000],"radius":900,"run":false,"aim":"well2"}));
+            "xy":to,"radius":900,"run":false,"aim":"well2"}));
     }
     let path = play.root.join("skull-return-well.json");
     fs::write(&path, serde_json::to_vec(&json!({"start":25,"landmarks":points})).unwrap()).unwrap();
@@ -3404,9 +3550,7 @@ fn skull_return_portal_and_sylph_healing_preserve_the_earned_victory() {
         assert!(gone.iter().any(|name| name == "skeleton17"));
         assert!(!gone.iter().any(|name| name == "skeleton16"));
         let states = saved["traps"]["states"].as_array().unwrap();
-        let initial_plate = start["traps"]["states"].as_array().unwrap().iter()
-            .find(|trap| trap["name"] == "triptrp5").unwrap();
-        assert_eq!(states.iter().find(|trap| trap["name"] == "triptrp5").unwrap()["inside"], initial_plate["inside"]);
+        assert_eq!(western_plate_rock(saved), western_plate_rock(&start));
         for portal in ["portrap5","portrp5b","portrap6"] {
             assert_eq!(states.iter().find(|trap| trap["name"] == portal).unwrap()["mask"], 4);
         }
@@ -3494,9 +3638,7 @@ fn healed_return_defeats_the_eastern_skull_archer_and_reloads() {
         for (flag,value) in [("FirstFive","true"),("FiveOn","false"),("SixOn","true")] {
             assert!(region_flag(saved, &format!("DeadCity::Portal::{flag}"), value));
         }
-        let plate = |save: &Value| save["traps"]["states"].as_array().unwrap().iter()
-            .find(|trap| trap["name"] == "triptrp5").unwrap()["inside"].clone();
-        assert_eq!(plate(saved), plate(&start));
+        assert_eq!(western_plate_rock(saved), western_plate_rock(&start));
     }
     for saved in [&won,&restored] {
         assert_eq!(saved["journey"]["stats"]["level"], 12);
@@ -3573,9 +3715,7 @@ fn earned_good_skull_and_its_shelf_replacement_survive_reload() {
         assert_eq!(copy["placement"]["position"], json!([31583.,206637.,994.]));
         if let Some(first) = &clicker_copy { assert_eq!(copy, first); }
         else { clicker_copy = Some(copy.clone()); }
-        let plate = |save: &Value| save["traps"]["states"].as_array().unwrap().iter()
-            .find(|trap| trap["name"] == "triptrp5").unwrap()["inside"].clone();
-        assert_eq!(plate(saved), plate(&start));
+        assert_eq!(western_plate_rock(saved), western_plate_rock(&start));
     }
     assert_eq!(taken["journey"]["items"], restored["journey"]["items"]);
     assert!(!log(&play, "GoodSkullReload", "doors.log").to_ascii_lowercase()

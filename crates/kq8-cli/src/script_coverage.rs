@@ -62,13 +62,7 @@ const LOADER: [&str; 18] = [
 
 /// Names that look like loading or memory hints (by name only: to be
 /// confirmed by session A).
-const LOADING_HINTS: [&str; 10] = [
-    "lockShape",
-    "preloadShape",
-    "purgeResource",
-    "lockInterior",
-    "preloadResource",
-    "KQObject::preloadResources",
+const LOADING_HINTS: [&str; 4] = [
     "lockResource",
     "loadVolume",
     "setLoadProgress",
@@ -329,6 +323,7 @@ enum Status {
     Missing,
     Crashed,
     Stub,
+    CacheHint,
     /// Only in start-up scripts, which the world loader counts but doesn't run.
     StartUpSkipped,
     Built,
@@ -342,6 +337,7 @@ impl Status {
             Status::Missing => "**missing**",
             Status::Crashed => "**probe crashed**",
             Status::Stub => "stub",
+            Status::CacheHint => "cache hint (acknowledged only)",
             Status::StartUpSkipped => "start-up only: counted, not run",
             Status::Built => "built",
             Status::StartUpRead => "start-up only: read by the loader",
@@ -364,6 +360,8 @@ fn probe(line: &[String]) -> Status {
                 Status::Missing
             } else if log.iter().any(|l| l.contains("stub (later milestone")) {
                 Status::Stub
+            } else if log.iter().any(|l| l.contains("cache hint (managed by loader)")) {
+                Status::CacheHint
             } else {
                 Status::Built
             }
@@ -408,7 +406,7 @@ fn report(found: &mut Found, quoted: &BTreeSet<String>) -> String {
     line("- **Commands and Connor's states**: each was run once in an empty world, with a real line from the data. *built* = our build handles the word (it can still be partial or a stand-in); *stub* = accepted, does nothing yet; **missing** = \"unknown command\" in our log.".into());
     line("- **Event kinds, script calls, classes**: *named* = the exact word appears quoted in our code (a hint only); **not named** = nowhere in our code.".into());
     line("- **Start-up scripts** (`newWorld.cs` and the scripts it names, e.g. `permwrld.cs`, `worldvar.cs`) are read by our world loader, which acts on a few commands (`loadKQ`, `set`, `move`, items, …) and only counts the rest; a command used only there is marked *start-up only*. A command also used during play was probed as above.".into());
-    line("- \"loading hint?\": the name looks like a loading or memory instruction with nothing to see; to be confirmed by session A.".into());
+    line("- Cache hints return success and leave asset lifetime to the Rust loader. The label *loading hint?* marks other commands whose purpose still needs confirmation.".into());
     line(String::new());
 
     // Summary per world.
@@ -449,7 +447,7 @@ fn report(found: &mut Found, quoted: &BTreeSet<String>) -> String {
     line("| --- | --- | ---: | --- | --- |".into());
     for (c, s) in rows {
         let seen = &found.commands[c];
-        let hint = if is_hint(c) { " (loading hint?)" } else { "" };
+        let hint = if LOADING_HINTS.iter().any(|h| h.eq_ignore_ascii_case(c)) { " (loading hint?)" } else { "" };
         let typo = if typo(c) { " (typo in the original?)" } else { "" };
         line(format!("| `{c}` | {}{hint}{typo} | {} ({}) | {} | `{}` |", s.word(), seen.total(), seen.startup, seen.worlds(), seen.file()));
     }
@@ -488,6 +486,7 @@ fn report(found: &mut Found, quoted: &BTreeSet<String>) -> String {
 
 fn is_hint(c: &str) -> bool {
     LOADING_HINTS.iter().any(|h| h.eq_ignore_ascii_case(c))
+        || kq8_core::script::CACHE_HINTS.contains(&c)
 }
 
 /// A word that looks like a misspelt control word (`endifif`) or a line

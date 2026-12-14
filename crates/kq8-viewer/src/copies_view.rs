@@ -83,6 +83,10 @@ pub fn spawn_copies(
     for (file, name, placement) in spawns {
         let p = placement.position;
         let actor_index = sim.active.world.anim_index(&name);
+        // A script can change the new object's flags in the same callback
+        // as loadKQ. In the Hall of Light it removes PUSHABLE immediately.
+        // The world also holds the restored flags when loading a save.
+        let live_type = sim.active.world.collision_type_of(&name);
         let actor_character = actor_index.and_then(|i| sim.active.world.anims[i].character.as_deref());
         let unborn = actor_character.is_some_and(|c| c.unborn);
         let line = match draw.as_ref().and_then(|d| d.stills.get(&file)) {
@@ -91,7 +95,7 @@ pub fn spawn_copies(
                 for (mesh, material) in &t.parts {
                     commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), transform, ObjectName(name.clone())));
                 }
-                let collider = add_collider(&name, placement, (t.bounds, t.collider_type, t.collider_mask), colliders.as_deref_mut(), order.as_deref_mut());
+                let collider = add_collider(&name, placement, (t.bounds, live_type.unwrap_or(t.collider_type), t.collider_mask), colliders.as_deref_mut(), order.as_deref_mut());
                 format!("copy {name} of {file} drawn at ({:.0}, {:.0}, {:.0}), {} part(s); {collider} (M5 5d-3)", p[0], p[1], p[2], t.parts.len())
             }
             None => match (draw.as_ref().and_then(|d| d.anims.get(&file)), anim.as_mut(), actor_index) {
@@ -99,7 +103,7 @@ pub fn spawn_copies(
                 (Some(t), Some(a), Some(index)) => {
                     let line = a.spawn_copy(&mut commands, &t.name, &name, placement, index, unborn, (gpu.as_deref(), &mut materials));
                     let collider = if actor_character.is_some() { "character collider belongs to core".to_string() }
-                        else { add_collider(&name, placement, (t.bounds, t.collider_type, t.collider_mask), colliders.as_deref_mut(), order.as_deref_mut()) };
+                        else { add_collider(&name, placement, (t.bounds, live_type.unwrap_or(t.collider_type), t.collider_mask), colliders.as_deref_mut(), order.as_deref_mut()) };
                     format!("{line} at ({:.0}, {:.0}, {:.0}); {collider}", p[0], p[1], p[2])
                 }
                 (None, Some(a), Some(index)) if file.ends_with(".kqs") => {

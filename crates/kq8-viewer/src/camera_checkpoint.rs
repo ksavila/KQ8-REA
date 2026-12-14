@@ -97,7 +97,8 @@ mod tests {
             mouse: Vec2::ZERO, mouse_was_held: false, pressed_mode: false, pressed_reset: false, updates: 0,
             reset_keys: vec![], reset_mouse: false,
             log: Log::create("camera-checkpoint-unit").unwrap(), following: false, spots: Spots::default(),
-            flight: None, flight_fresh: false, view: View { tilt: 0.0, heading: 0.0, roll: 0.0, locked: false },
+            flight: None, flight_scene_cue: None, completed_scene_cue: None,
+            flight_fresh: false, view: View { tilt: 0.0, heading: 0.0, roll: 0.0, locked: false },
             places: false, aims: false, last_connor: None, pending: vec![], script_moves: vec![], around: None,
             skip_next_move: false, move_skipped: false, after_flight: None, follow_due: None, shake:Default::default() }
     }

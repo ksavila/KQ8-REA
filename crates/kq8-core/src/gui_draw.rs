@@ -167,6 +167,22 @@ pub fn text_origin(rect: [i32; 4], justification: u32, width: i32, height: i32, 
     (x, y)
 }
 
+/// Bounds of the glyphs drawn at layout scale 1. Font scaling and
+/// spacing change the advance, while each glyph paints its own pixels.
+pub(crate) fn text_pixel_bounds(
+    rect: [i32; 4], font: &Font, justification: u32, text: &str,
+) -> [i32; 4] {
+    let (mut x, y) = text_origin(rect, justification, text_width(font, text), font.char_height, 1.0);
+    let mut bounds = [x, y, x, y];
+    for glyph in text.chars().filter_map(|c| font.glyph(code(c))) {
+        bounds[0] = bounds[0].min(x);
+        bounds[2] = bounds[2].max(x + i32::from(glyph.width));
+        bounds[3] = bounds[3].max(y + i32::from(glyph.height));
+        x += (f32::from(glyph.width) * font.h_scale + font.char_spacing as f32).round() as i32;
+    }
+    bounds
+}
+
 /// A panel's picture: `size` its layout size; RGBA, see-through where
 /// nothing is drawn.
 #[derive(Clone)]

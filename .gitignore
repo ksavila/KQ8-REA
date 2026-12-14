@@ -28,6 +28,39 @@
 !/docs/*.md
 !/docs/**/*.md
 
+# Automated player inputs only. Generated slots, logs and binaries stay under target.
+!/scripts/m6-replay.ps1
+!/scripts/m6-test-process.ps1
+!/scripts/m6-dead-city/README.md
+!/scripts/m6-dead-city/Invoke-DeadCity.ps1
+!/scripts/m6-dead-city/Invoke-KingApproach.ps1
+!/scripts/m6-dead-city/Invoke-AltarExit.ps1
+!/scripts/m6-dead-city/Invoke-SwampHorn.ps1
+!/scripts/m6-dead-city/altar-exit.jsonl
+!/scripts/m6-dead-city/swamp-horn.jsonl
+!/scripts/m6-dead-city/king-approach.jsonl
+!/scripts/m6-dead-city/Invoke-NormalRoute.ps1
+!/scripts/m6-dead-city/Invoke-CentralRoute.ps1
+!/scripts/m6-dead-city/Invoke-Campaign.ps1
+!/scripts/m6-dead-city/central.jsonl
+!/scripts/m6-dead-city/stages.jsonl
+!/scripts/m6-temples/README.md
+!/scripts/m6-temples/Invoke-Temples.ps1
+!/scripts/m6-temples/Invoke-Truth.ps1
+!/scripts/m6-temples/Invoke-TempleApproach.ps1
+!/scripts/m6-temples/approach.jsonl
+!/scripts/m6-temples/stages.jsonl
+!/scripts/m6-temples/linked-west.jsonl
+!/scripts/m6-temples/truth.jsonl
+!/scripts/m6-gnome/Invoke-Gnome.ps1
+!/scripts/m6-gnome/stages.jsonl
+!/scripts/m6-barren/Invoke-Barren.ps1
+!/scripts/m6-barren/stages.jsonl
+!/scripts/m6-iceworld/Invoke-IceWorld.ps1
+!/scripts/m6-iceworld/stages.jsonl
+!/scripts/m6-iceworld/armed-guard.jsonl
+!/scripts/m6-iceworld/henchman-reload.jsonl
+
 # Local-only working notes (kept on this machine, never published).
 # STATUS.md, STATUS-handoff.md and MODLOG-template.md are simply not
 # whitelisted above;

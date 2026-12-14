@@ -336,15 +336,25 @@ pub struct RightAt(pub Option<u64>);
 pub struct AimAt {
     pub probes: Vec<(String, u64)>,
     pub ready_probes: Vec<(String, u64)>,
-    pub landmark: Option<(String, u64)>,
+    pub(crate) landmark: Option<RouteAim>,
     pub orbit: bool,
+    pub orbit_direction: f32,
+}
+
+pub(crate) struct RouteAim {
+    pub target: String,
+    pub update: u64,
+    /// The Shift state sent with a scheduled melee click.
+    pub swing_modifier: Option<bool>,
+    pub upper_part: bool,
 }
 
 impl AimAt {
-    fn turn_for_target(&mut self, shared: &Shared, sim: &mut DoorSim, reason: String) {
+    fn turn_for_target(&mut self, shared: &Shared, sim: &mut DoorSim, reason: String, direction: Option<f32>) {
         if !self.orbit {
             shared.log.lock().unwrap().summary(&reason);
             sim.log.detail(reason);
+            self.orbit_direction = direction.unwrap_or(1.0);
         }
         self.orbit = true;
     }
@@ -754,6 +764,19 @@ pub fn spawn_doors(
         std::mem::take(&mut objects.known).into_iter().chain(["Connor".to_string()]),
         sources,
     );
+    let tile_entries: Vec<_> = objects.placed.iter().filter(|(p, _, unused)| !unused
+        && p.class.as_deref().is_some_and(|class| class.eq_ignore_ascii_case("KQPushTile")))
+        .filter_map(|(p, _, _)| p.tile_pos.map(|cell| (p.name.clone(), cell)))
+        .collect();
+    if !tile_entries.is_empty() {
+        match kq8_core::push_tile::PushTiles::from_entries(tile_entries) {
+            Ok(tiles) => {
+                main_log.summary(format!("Hall of Order: {} live tiles registered", tiles.cells.len()));
+                active.world.push_tiles = Some(tiles);
+            }
+            Err(e) => main_log.summary(format!("Hall of Order tile registration failed: {e}")),
+        }
+    }
     // The on-fire bit may also be authored in an object's initial
     // groupsAlways mask, before any lightOnFire script command (Q206).
     for (placed, _, _) in &objects.placed {
@@ -884,6 +907,16 @@ pub fn spawn_doors(
     active.world.persistent_stat_objects = std::mem::take(&mut objects.persistent_stat_objects);
     active.world.object_copies = std::mem::take(&mut objects.object_copies);
     objects.kept_interactions.restore_object_stats(&mut active.world);
+    objects.kept_interactions.restore_object_types(&mut active.world);
+    // On reload a saved copy has already received its template box.
+    // Keep the movement collision in step with the restored push flag.
+    use kq8_core::collide::PUSHABLE;
+    for body in colliders.iter_mut().filter(|b| b.kind.collision_type & PUSHABLE != 0) {
+        if active.world.collision_type_of(&body.name).is_some_and(|t| t & PUSHABLE == 0) {
+            body.kind.collision_type &= !PUSHABLE;
+            main_log.detail(format!("world change: restored non-pushable collider for {}", body.name));
+        }
+    }
     objects.kept_interactions.restore_animations(&mut active.world);
     let legacy_gnome_open = objects.realm.eq_ignore_ascii_case("Gnome")
         && active.scripts.vars.get("Gnome::RotatingBridge::Turned") == Some("opened");
@@ -1157,6 +1190,7 @@ pub fn trap_step(
     // characters.md rule 16 (Q156): his state for StateChange messages.
     let portal = sim.active.world.connor_portal.is_some();
     sim.active.world.connor_state = Some(if portal { kq8_core::character::state_number::PORTAL } else { connor.state_number() });
+    sim.active.world.observe_connor_state();
     sim.active.world.connor_wait_retains_stop = connor.wait_retains_stop();
     sim.active.world.connor_at = Some(connor.mover.position);
     sim.active.world.connor_heading = connor.walker.heading;
@@ -1241,8 +1275,12 @@ pub fn trap_step(
     // What those calls ask counts as asked inside his update (3l-1): a
     // `move Connor` among it is followed by the rest of his update.
     let pushed = std::mem::take(&mut connor.push_calls);
-    for name in &pushed {
-        if !sim.active.push_call(name) && !connor.not_pushable.contains(name) {
+    for (name, contact_axis) in &pushed {
+        if sim.active.world.clickables.iter().any(|actor| actor.name.eq_ignore_ascii_case(name)
+            && actor.class.eq_ignore_ascii_case("KQPushTile")) {
+            sim.active.world.log.push(format!("{}: push contact axis {:?}", name, contact_axis));
+        }
+        if !sim.active.push_call_at(name, *contact_axis) && !connor.not_pushable.contains(name) {
             connor.not_pushable.push(name.clone());
         }
     }
@@ -1386,6 +1424,29 @@ pub fn trap_step(
         let line = match r {
             Request::ConnorConversationStart | Request::ConnorTalk | Request::ConnorTransition(_)
                 | Request::ConnorDieNow { .. } | Request::ConnorDies { .. } | Request::ConnorSpecial { .. } | Request::ConnorWait { .. } => unreachable!("ordinary state dispatch above"),
+            Request::ConnorWeaponMode(request) => {
+                if connor.tile.is_some() || connor.secondary_tile.is_some() || connor.scales.is_some() {
+                    // The puzzle owner still handles weapon refusals and their lines.
+                    sim.active.world.weapon_requests.push(request);
+                    continue;
+                } else {
+                    let delivered = connor.deliver_weapon_request(&mut sim.active, &request, keys.change_cursor_held());
+                    asked |= delivered;
+                    format!("{}: delivered in script order, accepted={delivered}", request.how)
+                }
+            }
+            Request::ConnorStateWatch { recipient, listen, at } => {
+                let world = &mut sim.active.world;
+                let state = if world.connor_portal.is_some() {
+                    kq8_core::character::state_number::PORTAL
+                } else {
+                    connor.state_number()
+                };
+                world.connor_state = Some(state);
+                world.observe_connor_state();
+                world.change_state_watch(&recipient, "Connor", listen, &at);
+                continue;
+            }
             Request::ConnorThrowRock { aim } => {
                 let w = &mut sim.active.world;
                 let p = connor.mover.position;
@@ -1440,6 +1501,14 @@ pub fn trap_step(
             Request::SetRange { min, max, at } => match camera.as_mut() {
                 Some(c) => format!("{at}: applied: camera range ({min:.0}, {max:.0}){}", if c.set_range(min, max) { "" } else { " REFUSED" }),
                 None => format!("{at}: camera range ({min:.0}, {max:.0}): no game camera; not applied"),
+            },
+            Request::CameraHeightAlternate { height, at } => match camera.as_mut() {
+                Some(c) => format!("{at}: applied: {}", c.set_alternate_height(height)),
+                None => format!("{at}: setHeight2: no game camera; not applied"),
+            },
+            Request::CameraHeightSelect { alternate, at } => match camera.as_mut() {
+                Some(c) => format!("{at}: applied: {}", c.select_height(alternate)),
+                None => format!("{at}: setHeight: no game camera; not applied"),
             },
             Request::ActiveCamera { camera, at } => {
                 rules.camera = camera;
@@ -1543,7 +1612,7 @@ pub fn trap_step(
                     Some(lookup) => {
                         let mut scene = kq8_core::connor_mover::Scene::new(&lookup.0, buildings.as_ref().map_or(&[][..], |b| &b.0[..]), objects);
                         scene.order = order.as_ref().map(|o| &o.0[..]);
-                        scene.passed.borrow_mut().extend(pushed.iter().cloned());
+                        scene.passed.borrow_mut().extend(pushed.iter().map(|(name, _)| name.clone()));
                         connor.move_to(flags, position, turn, &at, &scene, inside.contains(&i))
                     }
                     None => connor.move_to(flags, position, turn, &at, &NoGround, inside.contains(&i)),
@@ -1590,7 +1659,11 @@ pub fn trap_step(
                 None => format!("{at}: addCamLoc: no game camera; not applied"),
             },
             Request::CamFly { aim, seconds, end_roll, at } => match camera.as_mut() {
-                Some(c) => format!("{at}: applied: {}", c.fly(aim, seconds, end_roll)),
+                Some(c) => {
+                    let flight = c.fly(aim, seconds, end_roll);
+                    c.arm_ice_lord_scene_cue(&at);
+                    format!("{at}: applied: {flight}")
+                }
                 None => format!("{at}: flyToCamLoc: no game camera; not applied"),
             },
             Request::CamCut { aim, roll, at } => match (camera.as_mut(), &lookup) {
@@ -1683,6 +1756,8 @@ pub fn trap_step(
                 // again.
                 let was = connor.hands_off;
                 connor.hands_off = on;
+                // A save can open before the next door update mirrors this flag.
+                sim.active.world.connor_hands_off = on && connor.throw.is_none();
                 let mut extra = Vec::new();
                 if on {
                     extra.extend(camera.as_mut().and_then(|c| c.hands_off()));
@@ -1870,22 +1945,26 @@ pub fn door_click_input(
 ) {
     let Some(mut sim) = sim else { return };
     let updates = sim.active.world.updates;
-    let landmark = aim.landmark.as_ref().is_some_and(|(_, tick)| updates >= *tick);
+    let landmark = aim.landmark.as_ref().is_some_and(|route| updates >= route.update);
+    let swing_modifier = aim
+        .landmark
+        .as_ref()
+        .filter(|_| landmark)
+        .and_then(|route| route.swing_modifier);
     let ready = sim.active.world.weapon_mode == kq8_core::weapons::WeaponMode::Ranged
-        && connor.as_ref().is_some_and(|c| c.walker.mode == kq8_core::connor::Mode::Free
-            && c.walker.special.is_empty() && c.shot.is_none() && !c.hands_off);
+        && connor.as_ref().is_some_and(|c| c.ready_for_aim());
     let due = if landmark {
-        let (name, start) = aim.landmark.as_ref().unwrap();
+        let route = aim.landmark.as_ref().unwrap();
         // A horizontal drag of 2% of the window per tick turns the view
         // through 360 degrees in about 134 updates, including the press.
-        if updates.saturating_sub(*start) > 150 {
-            shared.log.lock().unwrap().summary(format!("walk-route could not see {name} after a full camera turn"));
+        if updates.saturating_sub(route.update) > 150 {
+            shared.log.lock().unwrap().summary(format!("walk-route could not see {} after a full camera turn", route.target));
             aim.landmark = None;
             aim.orbit = false;
             exit.write(AppExit::error());
             return;
         }
-        Some(name.clone())
+        Some(route.target.clone())
     } else if let Some(i) = aim.probes.iter().position(|(_, tick)| updates >= *tick) {
         Some(aim.probes.remove(i).0)
     } else if ready {
@@ -1904,6 +1983,14 @@ pub fn door_click_input(
     if action == WorldClick::Blocked {
         return;
     }
+    if swing_modifier.is_some() && action != WorldClick::Swing {
+        return;
+    }
+    let target_mask = match action {
+        WorldClick::Shoot => Some(kq8_core::weapons::AIM_PICK),
+        WorldClick::Swing if swing_modifier.is_some() => Some(kq8_core::weapons::SWING_PICK),
+        _ => None,
+    };
     // M4 4c-2: a click on a shown panel is the interface's, not the world's.
     let panel_at = |w: &Window, c: Vec2| {
         let (x, y) = (c.x / w.width(), c.y / w.height());
@@ -1918,15 +2005,34 @@ pub fn door_click_input(
             return;
         }
     }
+    // Center clicks go through the same panel check and ray projection
+    // as the mouse. Never send a world click if there is no usable pixel.
+    let center = if due.as_deref() == Some("@center") && !landmark {
+        let Ok((camera, at)) = camera.single() else { return };
+        let Some(rect) = camera.logical_viewport_rect() else { return };
+        let pixel = rect.center();
+        if !rect.contains(pixel) || !window.single().is_ok_and(|w| panel_at(w, pixel).is_none()) {
+            return;
+        }
+        let Ok(ray) = camera.viewport_to_world(at, pixel) else { return };
+        Some((pixel, ray))
+    } else {
+        None
+    };
     // talking.md rule 16: any click in the world counts, picked or not.
     sim.world_clicks.push(if due.is_some() { "test --aim click".to_string() } else { "mouse click".to_string() });
     let Ok((camera, at)) = camera.single() else { return };
     // Bevy (x, y, z) = game (x, z, -y) / 100, so back: (x, -z, y) x 100.
     let to_game = |v: Vec3| [v.x, -v.z, v.y];
-    let (origin, dir, how) = match due {
+    let (origin, dir, how) = match (due, center) {
+        (_, Some((pixel, ray))) => (
+            to_game(ray.origin * UNITS_PER_METRE),
+            to_game(*ray.direction),
+            format!("test --aim-center (camera through gameplay pixel {:.0},{:.0})", pixel.x, pixel.y),
+        ),
         // `--aim-point X,Y,Z,N` (M5 5f-5 test): the line from the camera to
         // that point.
-        Some(name) if name.starts_with('@') => {
+        (Some(name), None) if name.starts_with('@') => {
             let origin = to_game(at.translation() * UNITS_PER_METRE);
             let p: Vec<f32> = name[1..].split(':').filter_map(|v| v.parse().ok()).collect();
             let target = [p.first().copied().unwrap_or(0.0), p.get(1).copied().unwrap_or(0.0), p.get(2).copied().unwrap_or(0.0)];
@@ -1939,7 +2045,7 @@ pub fn door_click_input(
                 let pixel_ray = pixel.and_then(|p| camera.viewport_to_world(at, p).ok().map(|r| (p,r)));
                 let Some((pixel, ray)) = pixel_ray else {
                     aim.turn_for_target(&shared, &mut sim, format!(
-                        "update {updates}: walk-route turns the camera for ground {target:?}: outside the gameplay area or covered by a panel"));
+                        "update {updates}: walk-route turns the camera for ground {target:?}: outside the gameplay area or covered by a panel"), None);
                     return;
                 };
                 (to_game(ray.origin * UNITS_PER_METRE), to_game(*ray.direction),
@@ -1951,7 +2057,7 @@ pub fn door_click_input(
                 (origin, d.map(|v| v / len), format!("test --aim-point ({:.0}, {:.0}, {:.0})", target[0], target[1], target[2]))
             }
         }
-        Some(name) => {
+        (Some(name), None) => {
             let origin = to_game(at.translation() * UNITS_PER_METRE);
             let Some(target) = sim.active.target_point(&name) else {
                 let line = format!("update {updates}: test --aim {name}: no clickable object by that name with a box");
@@ -1968,22 +2074,62 @@ pub fn door_click_input(
                 let world_point = Vec3::new(target[0], target[2], -target[1]) / UNITS_PER_METRE;
                 let projection = camera.world_to_viewport(at, world_point);
                 let viewport = camera.logical_viewport_rect();
-                let projected = projection.as_ref().ok().copied();
-                let panel = projected.and_then(|p| window.single().ok().and_then(|w| panel_at(w, p)));
-                let pixel = projected.filter(|p| viewport.is_some_and(|r| r.contains(*p)) && panel.is_none());
-                let pixel_ray = pixel.and_then(|p| {
-                    camera.viewport_to_world(at, p).ok().map(|ray| (p, ray))
-                });
-                let Some((pixel, ray)) = pixel_ray else {
+                // The route follows a visible box, just as a player can aim
+                // above its center when scenery hides its lower half. The
+                // normal aim mask must actually pick this character before
+                // the higher pixel is accepted.
+                let mut points = vec![(target, "middle")];
+                if target_mask.is_some() {
+                    if let Some(upper) = sim.active.world.character_index(&name).and_then(|j| {
+                        let actor = &sim.active.world.anims[j];
+                        let (min, max) = actor.character.as_ref()?.bounds?;
+                        (max[2] > min[2]).then(|| actor.player.placement().to_world([
+                            0.5 * (min[0] + max[0]),
+                            0.5 * (min[1] + max[1]),
+                            min[2] + 0.93 * (max[2] - min[2]),
+                        ]))
+                    }) {
+                        points.push((upper, "upper part"));
+                        if aim.landmark.as_ref().is_some_and(|route| route.upper_part) {
+                            points.swap(0, 1);
+                        }
+                    }
+                }
+                let mut pixel_ray = None;
+                for (point, part) in points {
+                    let projected = camera.world_to_viewport(at,
+                        Vec3::new(point[0], point[2], -point[1]) / UNITS_PER_METRE)
+                        .ok();
+                    let pixel = projected.filter(|p| viewport.is_some_and(|r| r.contains(*p))
+                        && window.single().ok().and_then(|w| panel_at(w, *p)).is_none());
+                    let Some((pixel, ray)) = pixel.and_then(|p|
+                        camera.viewport_to_world(at, p).ok().map(|ray| (p, ray))) else { continue };
+                    let origin = to_game(ray.origin * UNITS_PER_METRE);
+                    let dir = to_game(*ray.direction);
+                    if pixel_ray.is_none() {
+                        pixel_ray = Some((pixel, origin, dir, part));
+                    }
+                    if target_mask.is_some_and(|mask| sim.active.world.mask_pick(origin, dir, mask,
+                        objects.as_deref().map_or(&[][..], |o| &o.0[..]),
+                        buildings.as_deref().map_or(&[][..], |b| &b.0[..]))
+                        .is_some_and(|hit| hit.name.eq_ignore_ascii_case(&name))) {
+                        pixel_ray = Some((pixel, origin, dir, part));
+                        break;
+                    }
+                }
+                let Some((pixel, origin, dir, part)) = pixel_ray else {
+                    let projected = projection.as_ref().ok().copied();
+                    let panel = projected.and_then(|p| window.single().ok().and_then(|w| panel_at(w, p)));
                     let reason = format!("update {updates}: walk-route turns the camera for {name}: target {target:?}, projection {projection:?}, viewport {viewport:?}, panel {panel:?}, camera ({:.0},{:.0},{:.0})",
-                        origin[0], origin[1], origin[2]);
-                    aim.turn_for_target(&shared, &mut sim, reason);
+                        at.translation().x * UNITS_PER_METRE, -at.translation().z * UNITS_PER_METRE, at.translation().y * UNITS_PER_METRE);
+                    let direction = projected.map(|p| if p.x > viewport.map_or(720.0, |r| 0.5 * (r.min.x + r.max.x)) { -1.0 } else { 1.0 });
+                    aim.turn_for_target(&shared, &mut sim, reason, direction);
                     return;
                 };
                 (
-                    to_game(ray.origin * UNITS_PER_METRE),
-                    to_game(*ray.direction),
-                    format!("test --aim {name} (camera through gameplay pixel {:.0},{:.0} to the middle of its box)", pixel.x, pixel.y),
+                    origin,
+                    dir,
+                    format!("test --aim {name} (camera through gameplay pixel {:.0},{:.0} to the {part} of its box)", pixel.x, pixel.y),
                 )
             } else {
                 let d: [f32; 3] = std::array::from_fn(|k| target[k] - origin[k]);
@@ -1991,7 +2137,7 @@ pub fn door_click_input(
                 (origin, d.map(|v| v / len), format!("test --aim {name} (camera to the middle of its box)"))
             }
         }
-        None => {
+        (None, None) => {
             let Ok(window) = window.single() else { return };
             let Some(cursor) = window.cursor_position() else { return };
             let Ok(ray) = camera.viewport_to_world(at, cursor) else { return };
@@ -2001,15 +2147,16 @@ pub fn door_click_input(
     let walls = ClickBuildings { buildings: buildings.as_deref().map_or(&[][..], |b| &b.0[..]), active: &sim.active };
     let pick = sim.active.pick_line(origin, dir, &walls);
     let from = format!("update {updates}: {how}{}: line from ({:.0}, {:.0}, {:.0})", if ctrl { " (Ctrl held)" } else { "" }, origin[0], origin[1], origin[2]);
-    let (line, picked) = match pick {
-        Pick::Seen { name, t } => (format!("{from} hits {name} first, at {t:.0} units (box)"), Some(name)),
+    let (line, picked, box_distance) = match pick {
+        Pick::Seen { name, t } => (format!("{from} hits {name} first, at {t:.0} units (box)"), Some(name), Some(t)),
         Pick::Building { name, t, behind } => {
             let hidden = behind.map_or(String::new(), |(b, tb)| format!("; it hides {b} at {tb:.0}"));
-            (format!("{from} hits building {name} first, at {t:.0} units{hidden}"), Some(name))
+            (format!("{from} hits building {name} first, at {t:.0} units{hidden}"), Some(name), None)
         }
-        Pick::Nothing => (format!("{from} meets nothing clickable"), None),
+        Pick::Nothing => (format!("{from} meets nothing clickable"), None, None),
     };
-    if let Some((target, _)) = aim.landmark.as_ref().filter(|_| landmark) {
+    if let Some(route) = aim.landmark.as_ref().filter(|_| landmark) {
+        let target = &route.target;
         // The route's visibility check must use the current click's mask.
         // Ordinary enemies have type 0x42 and are aimable, but do not have
         // the plain interaction pick's 0x20 bit (ranged-weapons rule 16).
@@ -2028,17 +2175,25 @@ pub fn door_click_input(
                 && obstacle.is_none() && p.len()==3 && ground.is_some_and(|g|
                     (0..3).map(|i| (g[i]-p[i]).powi(2)).sum::<f32>()<=25.*25.))
                 .then(|| target.clone())
-        } else if action == WorldClick::Shoot {
-            sim.active.world.mask_pick(origin, dir, kq8_core::weapons::AIM_PICK,
+        } else if let Some(mask) = target_mask {
+            let aimed = sim.active.world.mask_pick(origin, dir, mask,
                 objects.as_deref().map_or(&[][..], |o| &o.0[..]),
-                buildings.as_deref().map_or(&[][..], |b| &b.0[..]))
-                .map(|hit| hit.name)
+                buildings.as_deref().map_or(&[][..], |b| &b.0[..]));
+            // A shot can strike a prop before reaching the aim ray's hit.
+            // This admits only an unobstructed click on the visible prop.
+            let visible_prop = action == WorldClick::Shoot
+                && picked.as_deref().is_some_and(|name| name.eq_ignore_ascii_case(target))
+                && box_distance.is_some_and(|distance| aimed.as_ref().is_none_or(|hit| {
+                    (Vec3::from_array(hit.point) - Vec3::from_array(origin))
+                        .dot(Vec3::from_array(dir)) >= distance
+                }));
+            if visible_prop { picked.clone() } else { aimed.map(|hit| hit.name) }
         } else {
             picked.clone()
         };
         if !visible.as_deref().is_some_and(|name| name.eq_ignore_ascii_case(target)) {
             let reason = format!("{line}; current click sees {visible:?}; walk-route turns the camera for {target}");
-            aim.turn_for_target(&shared, &mut sim, reason);
+            aim.turn_for_target(&shared, &mut sim, reason, None);
             return;
         }
         aim.landmark = None;
@@ -2138,7 +2293,7 @@ pub fn door_click_input(
                 Some(h) => format!("{} {} (type 0x{:X})", if h.building { "building" } else if h.character.is_some() { "character" } else { "object" }, h.name, h.collision_type),
                 None => "nothing".into(),
             };
-            let big = keys.modify_held();
+            let big = swing_modifier.unwrap_or_else(|| keys.modify_held());
             let line = format!("{line}; a hand weapon is ready: the swing pick meets {met}: a swing toward ({:.0}, {:.0}){} (ranged-weapons.md rule 32)", point[0], point[1], if big { ", Shift" } else { "" });
             sim.swing_clicks.push(SwingClick { picked, point, big, how: how.clone() });
             shared.log.lock().unwrap().summary(&line);
@@ -2257,8 +2412,8 @@ pub fn door_step(
         if let Some(line) = c.refresh_perspective(&sim.active.world) {
             sim.active.world.fight_note("Connor",line);
         }
-        // and setDoMode ask for a mode; taken only while he stands or
-        // moves (rule 5), then the swap (rule 6).
+        // and required-mode checks can request a swap. Scripted setDoMode
+        // is handled with the other orders in trap_step.
         let w = &mut sim.active.world;
         for (ask, how) in std::mem::take(&mut c.weapon_keys) {
             w.ask_weapon(ask, &format!("update {updates}: {how}"));

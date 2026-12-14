@@ -2,7 +2,7 @@
 //! movement keys. Ground, buildings, falls, actors and scripts stay in play.
 //! Named interactions can use the existing --click dispatcher or --aim ray.
 use super::{ConnorSim, Shared};
-use crate::door_view::{AimAt, ClickAt, DoorSim, SwingAt};
+use crate::door_view::{AimAt, ClickAt, DoorSim, RouteAim, SwingAt};
 use bevy::prelude::*;
 use kq8_core::connor_auto::{heading_towards, wrap};
 use serde::Deserialize;
@@ -14,6 +14,9 @@ struct Landmark {
     name: String,
     xy: [f32; 2],
     radius: f32,
+    /// Optional floor elevation for routes that pass above earlier ground.
+    z: Option<f32>,
+    z_tolerance: Option<f32>,
     /// Optional walking or running pace, selected with the bound Run key.
     run: Option<bool>,
     click: Option<String>,
@@ -38,6 +41,13 @@ struct Landmark {
     /// Select the ranged HUD slot and use visible world clicks for this fight.
     #[serde(default)]
     ranged: bool,
+    /// Request a new visible click once the last animation has finished.
+    /// Other routes keep their recorded 12-update input cadence.
+    #[serde(default)]
+    aim_when_ready: bool,
+    /// Prefer the upper visible part of a ranged target across sloping ground.
+    #[serde(default)]
+    aim_upper: bool,
     /// Continue to the next opponent without pressing the Away key.
     #[serde(default)]
     keep_weapon: bool,
@@ -48,6 +58,9 @@ struct Landmark {
     break_object: Option<String>,
     /// Omit to preserve the earlier replay's Shift+click; false is a plain click.
     big_swing: Option<bool>,
+    /// Aim the melee click through its gameplay pixel and verify the target.
+    #[serde(default)]
+    visible_melee: bool,
     /// Bait a stationary opponent's attack, step outside reach and return.
     #[serde(default)]
     retreat: bool,
@@ -74,6 +87,12 @@ struct ScriptValue {
 struct FightHeal {
     slot: usize,
     at_health: i64,
+}
+
+impl Landmark {
+    fn reached_height(&self, z: f32) -> bool {
+        self.z.is_none_or(|expected| (z - expected).abs() <= self.z_tolerance.unwrap_or(750.0))
+    }
 }
 
 #[derive(Resource, Deserialize, Default)]
@@ -108,9 +127,14 @@ enum Exchange {
     Withdraw,
     Return,
     Swing,
+    ResetDistance,
 }
 
 impl Replay {
+    pub(crate) fn finished(&self) -> bool {
+        self.landmarks.is_empty() && self.jumped.is_none()
+    }
+
     pub fn read(path: &Path) -> Result<Self, String> {
         let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let replay: Self =
@@ -128,6 +152,9 @@ impl Replay {
                         || l.scene.is_some()))
                     || (l.retreat && l.fight.is_none())
                     || (l.ranged && (l.fight.is_none() || l.retreat || l.big_swing.is_some()))
+                    || (l.visible_melee
+                        && (l.ranged || l.retreat || (l.fight.is_none() && l.break_object.is_none())))
+                    || ((l.aim_when_ready || l.aim_upper) && !l.ranged)
                     || ((l.keep_weapon || l.heal.is_some()) && l.fight.is_none())
                     || l.heal.is_some_and(|h| !(1..=4).contains(&h.slot) || h.at_health <= 0)
                     || l.inventory_slot.is_some_and(|n| !(1..=crate::gui_view::INVENTORY_DIGITS.len()).contains(&n)
@@ -137,13 +164,20 @@ impl Replay {
                     || l.scene.as_ref().is_some_and(|s| s.trigger.is_empty() || s.controller.is_empty())
                     || l.direction.is_some_and(|d| !d.iter().all(|v| v.is_finite()) || d == [0., 0.])
                     || !l.xy.iter().all(|v| v.is_finite())
+                    || l.z.is_some_and(|v| !v.is_finite())
+                    || l.z_tolerance.is_some_and(|v| l.z.is_none() || !v.is_finite() || v <= 0.)
                     || l.jump_toward
                         .is_some_and(|point| !point.iter().all(|v| v.is_finite()))
                     || (l.tile_jump && (l.jump_toward.is_some() || l.scene.is_some() || l.until_var.is_some()
                         || l.fight.is_some() || l.break_object.is_some() || l.aim.is_some() || l.click.is_some() || l.aim_ground.is_some()
                         || l.inventory_slot.is_some() || l.run.is_some() || l.direction.is_some()
                         || !(matches!(kq8_core::tile_puzzle::where_is(l.xy[0], l.xy[1]), kq8_core::tile_puzzle::Where::Spot(_))
-                            || matches!(kq8_core::secondary_tiles::Kind::Swamp.where_is([l.xy[0], l.xy[1], 0.]), kq8_core::secondary_tiles::Where::Cell(_)))))
+                        || [kq8_core::secondary_tiles::Kind::Swamp, kq8_core::secondary_tiles::Kind::Barren]
+                            .iter().any(|kind| {
+                                use kq8_core::secondary_tiles::{Kind, Where};
+                                matches!(kind.where_is([l.xy[0], l.xy[1], 0.]), Where::Cell(_))
+                                    || *kind == Kind::Barren && matches!(kind.where_is([l.xy[0], l.xy[1], 0.]), Where::South | Where::North)
+                            }))))
                     || !l.radius.is_finite()
                     || l.radius <= 0.
             })
@@ -174,11 +208,11 @@ pub fn steer(
     mut exit: MessageWriter<AppExit>,
 ) {
     let Some(sim) = sim else { return };
-    if let Some((name, _)) = aims.landmark.as_ref() {
+    if let Some(route) = aims.landmark.as_ref() {
         // First-person view follows Connor's facing, so a mouse orbit of the
         // third-person camera cannot bring a target into the gameplay view.
         if sim.first_person && aims.orbit {
-            if let Some(target) = doors.as_ref().and_then(|d| d.active.target_point(name)) {
+            if let Some(target) = doors.as_ref().and_then(|d| d.active.target_point(&route.target)) {
                 let error = wrap(heading_towards(sim.mover.position, [target[0], target[1]])
                     - sim.walker.heading);
                 let turn = turn_key(&sim, error);
@@ -297,12 +331,15 @@ pub fn steer(
         (pos[0] - p[0]) * d[0] + (pos[1] - p[1]) * d[1] > 0.));
     let arrived = match &landmark.until_var {
         Some(target) => doors.active.scripts.vars.get(&target.name) == Some(target.value.as_str()),
-        None => distance <= landmark.radius && moving_out,
+        None => distance <= landmark.radius && landmark.reached_height(pos[2]) && moving_out,
     };
     if (landmark.scene.is_none() && arrived)
         || ((landmark.retreat || landmark.ranged) && replay.fight_start.is_some()) {
         let retreat = landmark.retreat;
         let ranged = landmark.ranged;
+        let aim_upper = landmark.aim_upper;
+        let visible_melee = landmark.visible_melee;
+        let run_requested = landmark.run.unwrap_or(false);
         if let Some(name) = landmark.fight.clone().or_else(|| landmark.break_object.clone()) {
             let keep_weapon = landmark.keep_weapon;
             let heal = landmark.heal;
@@ -332,6 +369,7 @@ pub fn steer(
                 return;
             };
             let tick = sim.updates;
+            let aim_due = if landmark.aim_when_ready { sim.ready_for_aim() } else { tick % 12 == 0 };
             let (began, _) = *replay.fight_start.get_or_insert((tick, world.corpses.len()));
             if tick - began > 450 {
                 shared
@@ -365,9 +403,19 @@ pub fn steer(
                         exit.write(AppExit::error());
                         return;
                     };
-                    let GuardInput { movement, swing } = replay.guard_input(
+                    let GuardInput { mut movement, swing } = replay.guard_input(
                         &sim, player, enemy_reach, world.weapon_ready.is_some(),
+                        run_requested,
                     );
+                    if let Some(heal) = heal.filter(|h| tick % 8 == 0
+                        && world.items.count("Connor", kq8_core::connor_inventory::SLOT_TYPES[h.slot - 1]) > 0
+                        && world.connor_stats.is_some_and(|c|
+                            c.stats.0[0] < c.level * 10 && c.stats.0[0] <= h.at_health)) {
+                        movement.push(crate::gui_view::INVENTORY_DIGITS[heal.slot - 1].0);
+                        shared.log.lock().unwrap().summary(format!(
+                            "walk-route requests heal slot {} on update {tick}", heal.slot
+                        ));
+                    }
                     if swing {
                         swings.0.push((name, tick, false));
                     }
@@ -405,14 +453,28 @@ pub fn steer(
                                 "walk-route selects the ranged weapon slot for {name} on update {tick}"
                             ));
                         }
-                    } else if tick % 12 == 0 {
+                    } else if aim_due {
                         // Use the normal on-screen ray, including nearer geometry.
                         // The shot controller decides whether this click is accepted.
-                        aims.landmark = Some((name, tick));
+                        aims.landmark = Some(RouteAim {
+                            target: name,
+                            update: tick,
+                            swing_modifier: None,
+                            upper_part: aim_upper,
+                        });
                     }
                 } else if world.weapon_ready.is_none() {
                     if (tick - began) % 20 == 0 {
                         wanted.extend(sim.controls.draw);
+                    }
+                } else if visible_melee {
+                    if sim.ready_for_aim() && sim.swing.is_none() {
+                        aims.landmark = Some(RouteAim {
+                            target: name,
+                            update: tick,
+                            swing_modifier: Some(big_swing),
+                            upper_part: false,
+                        });
                     }
                 } else if tick % 4 == 0 {
                     // Only dispatch after the normal Draw key equips the weapon.
@@ -476,10 +538,20 @@ pub fn steer(
             clicks.0.push((name, 0));
         }
         if let Some(name) = point.aim {
-            aims.landmark = Some((name, sim.updates));
+            aims.landmark = Some(RouteAim {
+                target: name,
+                update: sim.updates,
+                swing_modifier: None,
+                upper_part: false,
+            });
         }
         if let Some(p) = point.aim_ground {
-            aims.landmark = Some((format!("@{}:{}:{}",p[0],p[1],p[2]),sim.updates));
+            aims.landmark = Some(RouteAim {
+                target: format!("@{}:{}:{}", p[0], p[1], p[2]),
+                update: sim.updates,
+                swing_modifier: None,
+                upper_part: false,
+            });
         }
         if let Some(slot) = point.inventory_slot {
             replay.keys(&mut keys, &[crate::gui_view::INVENTORY_DIGITS[slot - 1].0]);
@@ -569,28 +641,33 @@ fn steer_tile(
 ) -> Result<(), String> {
     if let Some(tile) = sim.secondary_tile.as_ref() {
         use kq8_core::secondary_tiles::{Kind, Where};
-        if tile.kind != Kind::Swamp { return Err("tile route only supports the Swamp secondary floor".into()); }
         let point = replay.landmarks.front().unwrap();
         let xy = point.xy;
-        let Where::Cell(target) = tile.kind.where_is([xy[0], xy[1], 0.]) else {
-            return Err("tile route target outside the Swamp floor".into());
+        let target = match tile.kind.where_is([xy[0], xy[1], 0.]) {
+            Where::Cell(cell) => cell,
+            Where::South if tile.kind == Kind::Barren => kq8_core::secondary_tiles::Cell::new(3, -1),
+            Where::North if tile.kind == Kind::Barren => kq8_core::secondary_tiles::Cell::new(3, 5),
+            _ => return Err(format!("tile route target outside the {:?} floor", tile.kind)),
         };
         if tile.jumping_to() == Some(target) {
             let point = replay.landmarks.pop_front().unwrap();
             replay.keys(keys, &[]);
             shared.log.lock().unwrap().summary(format!(
-                "walk-route: Swamp Tile2 accepted {} toward {target:?} on update {}",
-                point.name, sim.updates
+                "walk-route: {:?} tile accepted {} toward {target:?} on update {}",
+                tile.kind, point.name, sim.updates
             ));
             return Ok(());
         }
-        if !tile.accepts_jump_key() {
+        if !tile.accepts_jump_key() || sim.walker.mode != kq8_core::connor::Mode::Free {
             replay.keys(keys, &[]);
             return Ok(());
         }
         let pos = sim.mover.position;
-        let Where::Cell(from) = tile.kind.where_is(pos) else {
-            return Err(format!("outside the Swamp tile floor at {}", point.name));
+        let from = match tile.kind.where_is(pos) {
+            Where::Cell(from) => from,
+            Where::South if tile.kind == Kind::Barren => kq8_core::secondary_tiles::Cell::new(3, -1),
+            Where::North if tile.kind == Kind::Barren => kq8_core::secondary_tiles::Cell::new(3, 5),
+            _ => return Err(format!("outside the {:?} tile floor at {}", tile.kind, point.name)),
         };
         if from == target || (from.row - target.row).abs() > 1 || (from.col - target.col).abs() > 1 {
             return Err(format!("{} requests {target:?} from {from:?}, which is not a neighboring tile", point.name));
@@ -656,11 +733,11 @@ impl Replay {
     /// Read the enemy's attack animation, then use ordinary movement
     /// keys to retreat and return for a normal swing.
     fn guard_input(&mut self, sim: &ConnorSim, enemy: &kq8_core::named_anim::NamedAnimPlayer,
-        reach: f32, armed: bool) -> GuardInput {
+        reach: f32, armed: bool, run: bool) -> GuardInput {
         let mut input = GuardInput { movement: Vec::new(), swing: false };
-        // Run is a persistent toggle. A preceding road can leave it on
-        // even when combat begins at an already-reached waypoint.
-        if sim.intent.run {
+        // Run is a persistent toggle; honor this landmark's pace before
+        // using the ordinary movement keys to bait or approach the guard.
+        if sim.intent.run != run {
             input.movement.extend(sim.controls.run);
             return input;
         }
@@ -680,8 +757,21 @@ impl Replay {
             if sim.updates % 20 == 0 { input.movement.extend(sim.controls.draw); }
             return input;
         }
+        let longer_reach = reach > 2350.;
         if self.exchange == Exchange::Swing && sim.swing.is_none() {
-            self.exchange = Exchange::Bait;
+            self.exchange = if longer_reach {
+                Exchange::ResetDistance
+            } else {
+                Exchange::Bait
+            };
+        }
+        if self.exchange == Exchange::ResetDistance {
+            if distance < reach + 60. {
+                input.movement.extend(sim.controls.back);
+            } else {
+                self.exchange = Exchange::Bait;
+            }
+            return input;
         }
         if windup && self.exchange != Exchange::Swing {
             self.exchange = Exchange::Withdraw;
@@ -689,6 +779,11 @@ impl Replay {
             self.exchange = Exchange::Return;
         }
         if self.exchange == Exchange::Swing {
+            // Hold Back so Connor starts moving out of reach as soon as
+            // his sword animation gives control back to the movement keys.
+            if longer_reach && distance < reach + 60. {
+                input.movement.extend(sim.controls.back);
+            }
             return input;
         }
         input.movement.extend(turn_key(sim, error));
@@ -710,7 +805,7 @@ impl Replay {
                 else if sim.swing.is_some() { self.exchange = Exchange::Swing; }
                 else { input.swing = true; }
             }
-            Exchange::Swing => {}
+            Exchange::Swing | Exchange::ResetDistance => {}
         }
         input
     }
@@ -723,5 +818,24 @@ fn turn_key(sim: &ConnorSim, error: f32) -> Option<KeyCode> {
         sim.controls.right
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Landmark;
+
+    #[test]
+    fn route_point_on_lower_ground_rejects_the_same_xy_on_an_upper_floor() {
+        let lower: Landmark = serde_json::from_str(
+            r#"{"name":"tower descent","xy":[318472,436715],"radius":150,"z":29608,"z_tolerance":500}"#,
+        ).unwrap();
+        assert!(!lower.reached_height(33960.0));
+        assert!(lower.reached_height(29608.0));
+        assert!(lower.reached_height(30000.0));
+        let old: Landmark = serde_json::from_str(
+            r#"{"name":"ordinary path","xy":[100,200],"radius":200}"#,
+        ).unwrap();
+        assert!(old.reached_height(33960.0));
     }
 }

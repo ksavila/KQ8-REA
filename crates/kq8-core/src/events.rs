@@ -164,7 +164,7 @@ impl EventQueue {
     }
     pub(crate) fn remove_receiver(&mut self, name: &str) {
         self.waiting
-            .retain(|e| !e.target.eq_ignore_ascii_case(name));
+            .retain(|e| !e.target.eq_ignore_ascii_case(name) || e.receiver == Some(None));
         self.receivers.remove(&name.to_ascii_lowercase());
     }
     pub(crate) fn deliverable(&self, e: &Pending) -> bool {
@@ -194,7 +194,7 @@ impl EventQueue {
             .waiting
             .iter()
             .chain(held)
-            .filter(|e| persistent(&e.kind) && self.deliverable(e))
+            .filter(|e| persistent(&e.kind))
             .collect();
         ordered.sort_by(|a, b| a.due.total_cmp(&b.due).then(a.seq.cmp(&b.seq)));
         let waiting = ordered
@@ -335,6 +335,39 @@ impl EventQueue {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn unresolved_saved_receiver_remains_pending_through_a_second_save() {
+        let mut original = EventQueue::default();
+        original.send(1.0, 9.0, "late", "KQCueEvent", &["7".into()], "script");
+        let first = original.checkpoint(1.0, &[], &BTreeMap::new());
+
+        let mut loaded = EventQueue::default();
+        let notes = loaded.merge(1.0, first);
+        assert!(notes.iter().any(|note| note.contains("no registered receiver")));
+        let second = loaded.checkpoint(2.0, &[], &BTreeMap::new());
+        assert!(second.valid());
+        assert_eq!(second.waiting.len(), 1, "an unresolved target does not exclude its persistent event from a later save");
+        assert_eq!(second.waiting[0].deadline.as_deref(), Some("10.000000"));
+
+        loaded.register_receiver("late");
+        loaded.remove_receiver("late");
+        assert_eq!(loaded.len(), 1, "deleting a later object does not remove an event that never bound to it");
+        let due = loaded.take_due(10.0).unwrap();
+        assert!(!loaded.deliverable(&due), "a target created after this load does not rebind the old event");
+
+        let second: SavedEvents = serde_json::from_str(&serde_json::to_string(&second).unwrap()).unwrap();
+        let mut reloaded = EventQueue::default();
+        reloaded.register_receiver("late");
+        reloaded.merge(2.0, second);
+        let due = reloaded.take_due(10.0).unwrap();
+        assert!(reloaded.deliverable(&due), "a new load resolves the retained target name again");
+        assert_eq!(due.data, ["7"]);
+
+        reloaded.merge(2.0, original.checkpoint(1.0, &[], &BTreeMap::new()));
+        reloaded.remove_receiver("late");
+        assert!(reloaded.is_empty(), "deleting a bound target removes its queued event");
+    }
+
     #[test]
     fn saved_world_queue_family_precision_order_and_lifetime_matrix() {
         let mut old = EventQueue::default();

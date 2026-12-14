@@ -161,11 +161,32 @@ impl Layout {
         track: [i32; 4], percent: u16,
     ) -> [i32; 4] {
         let caption = format!("{percent}%");
-        let font_id = self.controls[label_key].text.expect("slider label has text").font;
-        let width = text_width(&self.fonts[&font_id],&caption);
-        let rect = [track[2]+8,track[1],track[2]+8+width,track[3]];
+        let rect = self.slider_percent_rect(label_key, track, &caption);
         self.draw(canvas,menu,label_key,label_key,rect,0,Some(&caption));
         rect
+    }
+
+    fn slider_percent_rect(
+        &self, label_key: &str, track: [i32; 4], caption: &str,
+    ) -> [i32; 4] {
+        let font_id = self.controls[label_key].text.expect("slider label has text").font;
+        let width = text_width(&self.fonts[&font_id], caption);
+        let left = track[2] + 8;
+        [left, track[1], left + width, track[3]]
+    }
+
+    pub(crate) fn slider_percent_pixel_bounds(
+        &self, label_key: &str, track: [i32; 4], caption: &str,
+    ) -> [i32; 4] {
+        let rect = self.slider_percent_rect(label_key, track, caption);
+        let text = self.controls[label_key].text.expect("slider label has text");
+        let painted = crate::gui_draw::text_pixel_bounds(
+            rect, &self.fonts[&text.font], text.justification, caption,
+        );
+        [
+            rect[0].min(painted[0]), rect[1].min(painted[1]),
+            rect[2].max(painted[2]), rect[3].max(painted[3]),
+        ]
     }
 
     /// Credits has its own original active palette and message catalogue;

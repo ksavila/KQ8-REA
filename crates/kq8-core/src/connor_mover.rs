@@ -107,6 +107,9 @@ pub trait MoverWorld {
     /// A scripted pushable's touch is not a hit (`pushing.md` rule 3):
     /// `name` is passed through for the rest of this update's move.
     fn pass_through(&self, _name: &str) {}
+    /// Class-specific scripted pushers that hold Connor at the contact
+    /// while their own animation starts (Temple 3 `KQPushTile`).
+    fn hold_scripted_push(&self, _name: &str) -> bool { false }
     /// What blocks a straight line from `from` to `to` first: the drawn
     /// ground (always tested), and what the scene holds whose type shares
     /// a bit with `mask` (buildings count as type 8). `skip` (lower case)
@@ -183,6 +186,9 @@ pub const PUSH_FACING_COS: f32 = 0.5;
 pub struct PushTouch {
     pub object: String,
     pub scripted: bool,
+    /// The contacted surface's horizontal axis, retained exactly for
+    /// KQPushTile's class rule (`push-tile.md`, Q228).
+    pub contact_axis: [f32; 2],
     /// Rule 2.2: on the ground (not jumping or falling) or pushing.
     pub on_ground: bool,
     /// Rule 2.3.
@@ -221,9 +227,10 @@ impl PushTouch {
     pub fn describe(&self) -> String {
         let yes = |b: bool| if b { "yes" } else { "NO" };
         format!(
-            "push touch {} ({}): on ground {}, empty hands {}, across pass {}, facing cos {:.3} ({}), movement {}, state takes Push {} -> {:?}",
+            "push touch {} ({}, contact axis {:?}): on ground {}, empty hands {}, across pass {}, facing cos {:.3} ({}), movement {}, state takes Push {} -> {:?}",
             self.object,
             if self.scripted { "scripted" } else { "physical" },
+            self.contact_axis,
             yes(self.on_ground),
             yes(self.empty_hands),
             yes(self.across),
@@ -275,6 +282,8 @@ pub struct Scene<'a> {
     /// Scripted pushables whose script didn't take control: touches are
     /// wall hits ("Do not reproduce" of `pushing.md`), set by the caller.
     pub not_pushable: Vec<String>,
+    /// Temple 3 tiles use the push callback but keep Connor outside their box.
+    pub hold_scripted_pushes: Vec<String>,
     /// The order the objects entered the world (indices into `objects`),
     /// the order they are tested in (Q88); `None` = as listed.
     pub order: Option<&'a [usize]>,
@@ -294,6 +303,7 @@ impl<'a> Scene<'a> {
             moved: RefCell::new(Vec::new()),
             passed: RefCell::new(Vec::new()),
             not_pushable: Vec::new(),
+            hold_scripted_pushes: Vec::new(),
             order: None,
             characters: &[],
         }
@@ -463,6 +473,10 @@ impl MoverWorld for Scene<'_> {
 
     fn pass_through(&self, name: &str) {
         self.passed.borrow_mut().push(name.to_string());
+    }
+
+    fn hold_scripted_push(&self, name: &str) -> bool {
+        self.hold_scripted_pushes.iter().any(|tile| tile.eq_ignore_ascii_case(name))
     }
 
     fn push_target(&self, name: &str) -> Option<PushTarget> {
@@ -1310,16 +1324,24 @@ impl Mover {
             let mut touches = Vec::new();
             let mut physical: Option<[f32; 3]> = None;
             let mut scripted = false;
+            let mut held_scripted = Vec::new();
             let me = &*self;
             let hit = world.sweep_told(&me.balls, start, target, &mut |h| {
                 let Some(t) = world.push_target(&h.what) else { return Told::Contact };
                 let mut touch = me.push_check(h, &t, across_pass);
                 let accepted = touch.result == PushResult::Push;
                 let told = if accepted && t.scripted() {
-                    // The object's script gets `Push` (the caller runs it
-                    // after this move); the rest of the move goes through.
-                    world.pass_through(&h.what);
+                    if world.hold_scripted_push(&h.what) {
+                        // The ball can overlap two columns at a seam. Wait
+                        // for the sweep to select the stopping contact. The
+                        // board itself moves any linked tiles in that row.
+                        held_scripted.push(touch);
+                        return Told::Contact;
+                    }
+                    // Ordinary scripted pushables continue through this
+                    // update; their script may move Connor afterward.
                     scripted = true;
+                    world.pass_through(&h.what);
                     Told::Pushed
                 } else if accepted {
                     // Rule 4: moved by his horizontal step of this sweep.
@@ -1344,6 +1366,17 @@ impl Mover {
             report.pushes.extend(touches);
             if scripted {
                 outcome = "push";
+            }
+            let tile = hit.as_ref().and_then(|h| {
+                held_scripted.into_iter().find(|t| t.object == h.what).map(|t| (h, t))
+            });
+            if let Some((h, touch)) = tile {
+                report.pushes.push(touch);
+                self.position = h.position;
+                if start != h.position { report.path.push((start, h.position)); }
+                report.events.push(format!("{}: tile push held Connor at contact ({:.1}, {:.1}, {:.1})",
+                    h.what, h.position[0], h.position[1], h.position[2]));
+                return "push";
             }
             if let Some(p) = physical {
                 outcome = "push";
@@ -1475,6 +1508,7 @@ impl Mover {
         let mut touch = PushTouch {
             object: h.what.clone(),
             scripted: t.scripted(),
+            contact_axis: [h.normal[0], h.normal[1]],
             on_ground: self.push_ground,
             empty_hands: p.empty_hands,
             across: across_pass,
@@ -2024,6 +2058,7 @@ pub(crate) mod tests {
                 if let Some(t) = r.pushes.first() {
                     assert_eq!((t.result, t.scripted), (PushResult::Push, scripted), "{}", t.describe());
                     assert!(t.cos > 0.95, "{}", t.describe());
+                    assert_eq!(t.contact_axis, [0.0, 1.0], "{}", t.describe());
                     // Not a hit for him: no head-on, no hit recorded.
                     assert!(!r.head_on && r.hits.iter().all(|h| h.hit.what != "post"), "{:?}", r.hits);
                     if scripted {
@@ -2043,6 +2078,50 @@ pub(crate) mod tests {
             }
             assert!(pushed.is_some(), "scripted {scripted}: no push touch");
         }
+    }
+
+    #[test]
+    fn tile_class_push_stops_at_contact_without_losing_its_push_callback() {
+        let object = [pushable(true)];
+        let mut scene = Scene::new(&Flat(0.0), &[], &object);
+        scene.hold_scripted_pushes.push("post".into());
+        let mut mover = Mover::new([-130.0, 1000.0, 0.0], true);
+        let result = (0..20).find_map(|_| {
+            let update = mover.update_with(&scene, |_, _| push_wish([0.0, -1.0], true, true));
+            update.pushes.iter().any(|touch| touch.result == PushResult::Push).then_some(update)
+        }).expect("tile contact should push");
+        assert!(mover.position[1] >= 450.0, "Connor stays outside the tile: {:?}", mover.position);
+        assert!(result.events.iter().any(|event| event.contains("tile push held Connor at contact")));
+        assert!(scene.passed.borrow().is_empty(), "tile must not enter generic pass-through path");
+        let next = mover.update_with(&scene, |_, _| push_wish([0.0, -1.0], true, true));
+        assert!(!next.events.iter().any(|event| event.contains("started inside post")), "{:?}", next.events);
+    }
+
+    #[test]
+    fn adjacent_order_tiles_only_push_the_contact_that_stops_connor() {
+        // Tiles62 update 335, relative to the centre of order02. The
+        // edge of Connor's ball also grazes the next column to his left.
+        let tile = |name: &str, x| BoxCollider {
+            name: name.into(),
+            min: [-375., -375., 0.],
+            max: [375., 375., 850.],
+            placement: crate::collide::Placement::at([x, 0., 0.]),
+            kind: crate::collide::ColliderKind { collision_type: 0x10101, ..Default::default() },
+        };
+        let objects = [tile("order04", -780.), tile("order02", 0.)];
+        let mut scene = Scene::new(&Flat(0.), &[], &objects);
+        scene.hold_scripted_pushes = vec!["order04".into(), "order02".into()];
+        let mut mover = Mover::new([-212.3, -587.9, 0.], true);
+        let result = mover.update_with(&scene, |_, _| Wish {
+            step: [31.7, 76.4, 0.],
+            ..push_wish([0.383, 0.924], true, true)
+        });
+        let pushed: Vec<_> = result.pushes.iter()
+            .filter(|t| t.result == PushResult::Push)
+            .map(|t| t.object.as_str()).collect();
+        assert_eq!(pushed, ["order02"], "{:?}", result.events);
+        assert!(result.events.iter().any(|s| s.contains("order02: tile push held Connor")));
+        assert!(scene.passed.borrow().is_empty());
     }
 
     #[test]

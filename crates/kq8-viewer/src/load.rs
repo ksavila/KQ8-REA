@@ -2014,7 +2014,7 @@ struct CollisionInfo {
 /// after it (`97`, two tabs, `#World, Click, Attack` in Barren and IceWorld) is a
 /// comment (our reading). `default` if missing. A value that can't be read
 /// gives the default and a problem text.
-fn collider_value(s: &kq8_data::kq_text::Section, key: &str, default: u32) -> (u32, Option<String>) {
+pub(crate) fn collider_value(s: &kq8_data::kq_text::Section, key: &str, default: u32) -> (u32, Option<String>) {
     let Some(full) = s.get(key) else { return (default, None) };
     let v = full.split(|c: char| c.is_whitespace() || c == '#').next().unwrap_or("");
     let parsed = match v.strip_prefix("0x").or_else(|| v.strip_prefix("0X")) {
@@ -2066,6 +2066,9 @@ pub struct Arrival {
     /// not loaded again), lower case.
     pub kept_vars: Vec<(String, String)>,
     pub gone: std::collections::BTreeSet<String>,
+    /// Original model files for corpses retained by this world. Their
+    /// living monsters may have been omitted by `gone` on reload.
+    pub corpse_shapes: Vec<String>,
     /// Bitmap pairs on saved combat corpses, which may belong to monsters
     /// skipped by `gone` when this world is rebuilt.
     pub corpse_skins: Vec<(String, String)>,
@@ -2139,6 +2142,16 @@ pub fn load_objects(game: &GameDir, world: &World, terrain: &kq8_data::Terrain, 
             let mut words = line.split('#').next().unwrap_or("").split_whitespace();
             if let (Some("kqmonster::changeanmfile"), Some(who), Some(file)) = (words.next(), words.next(), words.next()) {
                 if file.ends_with(".anm") { change_lists.push((script.clone(), who.to_owned(), file.to_owned())); }
+            }
+            let mut words = line.split('#').next().unwrap_or("").split_whitespace();
+            if let (Some("kqmonster::setstate"), Some(who), Some("special"), Some(items)) =
+                (words.next(), words.next(), words.next(), words.next())
+            {
+                for item in items.trim_matches(['\'', '"']).split(',') {
+                    if let Some(file) = item.strip_prefix("animlist=").filter(|f| f.ends_with(".anm")) {
+                        change_lists.push((script.clone(), who.to_owned(), file.to_owned()));
+                    }
+                }
             }
         }
     }
@@ -2579,6 +2592,11 @@ pub fn load_objects(game: &GameDir, world: &World, terrain: &kq8_data::Terrain, 
             placer.log.summary(format!("projectile emitter {file}: prepared {} with particle model {:?}", effect.name, effect.settings.shape));
         }
     }
+    if let Some(saved) = &arrival {
+        for shape in &saved.corpse_shapes {
+            placer.load_corpse_shape(shape, "saved corpse");
+        }
+    }
     let mut objects = placer.finish();
     if let Some(arrival) = &arrival {
         objects.object_copies.sort_by_key(|copy| arrival.object_copies.iter().position(|saved| saved.name.eq_ignore_ascii_case(&copy.name)).unwrap_or(usize::MAX));
@@ -2603,7 +2621,7 @@ pub fn load_objects(game: &GameDir, world: &World, terrain: &kq8_data::Terrain, 
 /// The item type list (`GAME/Kq/Invinfo.itl`, items.md rule 1) and each
 /// type's click box: its shape in `GAME/patch/BOUNDS.KQ`, lower-cased as
 /// for objects (M3 step 3e-3).
-fn item_types(game: &GameDir, log: &mut Log) -> kq8_core::item::Items {
+pub(crate) fn item_types(game: &GameDir, log: &mut Log) -> kq8_core::item::Items {
     let types = match game.find("GAME/Kq/Invinfo.itl").map(std::fs::read) {
         Some(Ok(bytes)) => {
             let (t, problems) = kq8_data::items::ItemTypes::parse(&bytes);
@@ -3134,7 +3152,7 @@ pub struct ConnorItem {
 /// and `ItemName<k>`, each naming a `KQInventoryItem` section with
 /// `itemType`, `quantity` and `userId` (`inventory.md` rule 4; read from
 /// the data).
-fn connor_inventory(file: &[kq8_data::kq_text::Section], connor: &kq8_data::kq_text::Section) -> (Vec<ConnorItem>, Vec<String>) {
+pub(crate) fn connor_inventory(file: &[kq8_data::kq_text::Section], connor: &kq8_data::kq_text::Section) -> (Vec<ConnorItem>, Vec<String>) {
     let mut problems = Vec::new();
     let find = |name: &str| file.iter().find(|s| s.name.eq_ignore_ascii_case(name));
     let Some(list) = connor.get("inventory").map(str::trim) else { return (Vec::new(), vec!["no inventory= key".into()]) };
@@ -3541,21 +3559,7 @@ impl Placer<'_> {
     /// scripted object's) replace the file's; its place and turn as kept,
     /// with no ground rule applied again (the kept place is the final one).
     fn apply_kept(&mut self, label: &str, s: &mut kq8_data::kq_text::Section, p: &mut kq8_data::objects::Placement, k: &kq8_core::active::KeptState) {
-        let mut set = |key: &str, value: String| {
-            s.entries.retain(|(k, _)| !k.eq_ignore_ascii_case(key));
-            s.entries.push((key.to_string(), value));
-        };
-        set("currAnimName", k.movement.clone());
-        set("nextAnimName", k.waiting.clone().unwrap_or_default());
-        set("animPos", k.phase.to_string());
-        if let Some(t) = k.collision_type {
-            set("colliderType", t.to_string());
-        }
-        p.position = k.placement.position;
-        p.angles = kq8_data::objects::angles_of(k.placement.rotation);
-        p.keep_on_ground = kq8_data::objects::KeepOnGround::Off;
-        p.z_on_ground = None;
-        p.missing_loc = [false; 3];
+        crate::actor_recipes::apply_kept_animated(s, p, k);
         self.log.summary(format!(
             "world change: kept world: {label}[{}] loads as left (rules 12, 15): currAnimName={} nextAnimName={} animPos={:.4} at ({:.0}, {:.0}, {:.0}) angles ({:.3}, {:.3}, {:.3}){}",
             p.name,
@@ -3721,11 +3725,7 @@ impl Placer<'_> {
             let key = p.name.to_ascii_lowercase();
             let saved = self.saved_props.get(&key).copied();
             if let Some(place) = saved {
-                p.position = place.position;
-                p.angles = kq8_data::objects::angles_of(place.rotation);
-                p.keep_on_ground = kq8_data::objects::KeepOnGround::Off;
-                p.z_on_ground = None;
-                p.missing_loc = [false; 3];
+                crate::actor_recipes::apply_kept_prop(&mut p, place);
                 self.log.detail(format!("restored prop {} at {:?}", p.name, p.position));
             }
             self.prop_placements.insert(key, saved);
@@ -4032,9 +4032,11 @@ impl Placer<'_> {
         // Dead City's scale.kq has both shapeName and an animation list.
         // Its displayed model comes from the selected movement (sclf.kqs).
         let anim_object = p.class.as_deref().is_some_and(|c| c.eq_ignore_ascii_case("KQAnimObject"));
+        let anim_door = p.class.as_deref().is_some_and(|c| c.eq_ignore_ascii_case("KQDoor")
+            || c.eq_ignore_ascii_case("KQChest"));
         // characters.md rules 2, 6: animFile supplies the character's
         // movements even when its .kq also names a static shape (Sylph).
-        if p.shape.is_none() || anim_object || character.is_some() {
+        if p.shape.is_none() || anim_object || anim_door || character.is_some() {
             match kq8_data::objects::current_loop(&file, s) {
                 Ok(Some(c)) => {
                     p.shape = Some(c.shape.clone());
@@ -4102,17 +4104,14 @@ impl Placer<'_> {
         // if its saved movement has a nonzero playback speed.
         let kept_collider = self.kept_states.get(&p.name.to_ascii_lowercase())
             .is_some_and(|state| state.collision_type.is_some());
-        let scripted = p.class.as_deref().is_some_and(|c| c.eq_ignore_ascii_case("KQAnimObject"))
-            && s.get("script").is_some_and(|v| !v.trim().is_empty())
-            && (collider_value(s, "colliderType", kq8_core::collide::DEFAULT_TYPE).0
-                & kq8_core::click::CLICKABLE != 0 || kept_collider);
-        if !unused && scripted {
-            match &animation {
-                Some(c) if c.speed == 0.0 || kept_collider => {
+        if !unused && p.class.as_deref().is_some_and(|c| c.eq_ignore_ascii_case("KQAnimObject")) {
+            match crate::actor_recipes::scripted_animated_role(s, animation.as_ref(), kept_collider) {
+                crate::actor_recipes::ScriptedAnimatedRole::Interactive => {
                     self.place_door(&label, &file, p, Mover::Object);
                     return;
                 }
-                _ => self.log.detail(format!("object {label}[{}]: scripted and clickable, but its movement plays at load: left to anim_view (not clickable yet)", p.name)),
+                crate::actor_recipes::ScriptedAnimatedRole::Playing => self.log.detail(format!("object {label}[{}]: scripted and clickable, but its movement plays at load: left to anim_view (not clickable yet)", p.name)),
+                crate::actor_recipes::ScriptedAnimatedRole::Ordinary => {}
             }
         }
         let reason = if p.has_matrix_key {
@@ -4360,6 +4359,19 @@ impl Placer<'_> {
         }
         let mut lines = 0;
         for (_, text) in &self.all_scripts {
+            // A different callback (e.g. TalkComplete) can use the list
+            // selected in Init. Prepare the possible lists for this script;
+            // only the executed changeAnmFile selects one at runtime.
+            let lists: std::collections::BTreeSet<_> = text.lines()
+                .filter(|line| line.contains("kqmonster::changeanmfile"))
+                .filter_map(|line| {
+                let mut words = line.split('#').next()?.split_whitespace();
+                if words.next()? != "kqmonster::changeanmfile" || words.next()? != "connor" {
+                    return None;
+                }
+                let file = words.next()?;
+                (file != "conner.anm" && file.ends_with(".anm")).then_some(file)
+            }).collect();
             for line in text.lines().map(|l| l.split('#').next().unwrap_or("")) {
                 let words: Vec<&str> = line.split_whitespace().collect();
                 let Some(i) = words.windows(3).position(|w| w[0] == "kqmonster::setstate" && w[1] == "connor" && w[2] == "special") else { continue };
@@ -4367,6 +4379,17 @@ impl Placer<'_> {
                 let items = words[i + 3..].join(",").replace('\'', "");
                 let record = std::cell::RefCell::new(Vec::new());
                 let resolve = |l: Option<&str>, w: &str| -> Option<&'static str> {
+                    if l.is_none() && !lists.is_empty() {
+                        for file in &lists {
+                            record.borrow_mut().push((Some((*file).to_string()), w.to_string()));
+                        }
+                        // Keep a base-list alternative only if it exists.
+                        // Scene-only movements are absent from Conner.anm.
+                        if !anm.first().is_some_and(|base| base.entries.iter()
+                            .any(|(_, name)| name.eq_ignore_ascii_case(w))) {
+                            return Some("");
+                        }
+                    }
                     record.borrow_mut().push((l.map(str::to_string), w.to_string()));
                     Some("")
                 };
@@ -4385,6 +4408,13 @@ impl Placer<'_> {
         if paddle {
             for m in ["pushccw", "pushcw", "pushoff", "pushoff2"] {
                 wanted.insert((Some("padpush.anm".to_string()), m.to_string()));
+            }
+        }
+        // Q228: Hall of Order pushes are handled by KQPushTile itself,
+        // so no installed script names Connor's four push movements.
+        if self.world.name.eq_ignore_ascii_case("Temple3") {
+            for m in ["tempush", "trypush", "tempushf", "trypushf"] {
+                wanted.insert((Some("tempush.anm".to_string()), m.to_string()));
             }
         }
         // fighting.md rules 39-40 (M5 5c-5): the swings of each hand
@@ -4545,7 +4575,6 @@ impl Placer<'_> {
     /// turn the door), and the keys clicking needs. Drawn and moved by
     /// `door_view.rs`, not as a still copy.
     fn place_door(&mut self, label: &str, file: &[kq8_data::kq_text::Section], p: kq8_data::objects::Placement, kind: Mover) {
-        let chest = kind == Mover::Chest;
         let s = &file[0];
         let movements = match kq8_data::objects::movement_loops(file, s) {
             Ok(Some(m)) => m,
@@ -4600,60 +4629,19 @@ impl Placer<'_> {
             }
             with_index.push((name, l, index));
         }
-        let text = |k: &str| s.get(k).map(|v| v.split(|c: char| c.is_whitespace() || c == '#').next().unwrap_or("").to_string());
-        let number = |k: &str| s.number(k).and_then(Result::ok);
-        // A chest's default type is its own (chests.md rule 2).
-        let default_type = if chest { kq8_core::chest::CHEST_TYPE } else { kq8_core::collide::DEFAULT_TYPE };
-        let (collider_type, problem_t) = collider_value(s, "colliderType", default_type);
-        let (collider_mask, problem_m) = collider_value(s, "colliderMask", kq8_core::collide::DEFAULT_MASK);
-        for problem in [problem_t, problem_m].into_iter().flatten() {
-            self.log.summary(format!("door {label}[{}]: {problem}", p.name));
-        }
-        let shape = with_index.get(current).map_or(String::new(), |(_, l, _)| l.shape.clone());
-        let chest = chest.then(|| {
-            // chests.md rule 1.
-            let f = |k: &str| number(k).map(|v| v as f32);
-            let item_position = match (f("invLocX"), f("invLocY"), f("invLocZ")) {
-                (Some(x), Some(y), Some(z)) => [x, y, z],
-                _ => {
-                    // Our choice: every chest in the data gives invLoc.
-                    self.log.summary(format!("chest [{}]: no invLocX/Y/Z; the item would appear at the chest's own place", p.name));
-                    p.position
-                }
-            };
-            let remark = |prefix: &str| {
-                let keys = ["Msg", "Noun", "Verb", "Case", "Seq", "End"].map(|k| number(&format!("{prefix}{k}")));
-                keys.iter().any(Option::is_some).then(|| kq8_core::chest::Remark(keys.map(|v| v.unwrap_or(0.0) as i64)))
-            };
-            kq8_core::chest::ChestSettings {
-                item: text("invItemTypeName").filter(|v| !v.is_empty()),
-                quantity: number("invQuantity").map_or(1, |v| v as i64),
-                item_position,
-                item_angles: [f("invDirX").unwrap_or(0.0), f("invDirY").unwrap_or(0.0), f("invDirZ").unwrap_or(0.0)],
-                take: remark("Take"),
-                empty: remark("Empty"),
-            }
-        });
-        let name_key = |k: &str| s.get(k).map(|v| v.trim().to_string());
-        let door = DoorAssets {
-            calls_on_connor_contact: number("conCollisionAction").is_some_and(|v| v != 0.0),
-            movements: with_index,
-            current,
-            anim_names: (name_key("currAnimName"), name_key("nextAnimName")),
-            anim_pos: s.number("animPos").and_then(Result::ok).map(|v| v as f32),
-            shape,
-            script: text("script").filter(|v| !v.is_empty()),
-            collider_type,
-            collider_mask,
-            accepts_inventory: text("acceptsInventory").filter(|v| !v.is_empty()),
-            accept_all_items: number("acceptAllItems").is_some_and(|v| v != 0.0),
-            too_far_away_action: number("tooFarAwayAction").map_or(0, |v| v as i64),
-            do_not_point_at: number("doNotPointAt").is_some_and(|v| v != 0.0),
-            bounds: None,
-            placement: p,
-            chest,
-            object: kind == Mover::Object,
+        let actor_kind = match kind {
+            Mover::Door => crate::actor_recipes::AnimatedActorKind::Door,
+            Mover::Chest => crate::actor_recipes::AnimatedActorKind::Chest,
+            Mover::Object => crate::actor_recipes::AnimatedActorKind::ScriptedObject,
         };
+        let (door, problems) = crate::actor_recipes::animated_actor_fields(s, p, with_index, current, actor_kind);
+        for problem in problems {
+            if problem.starts_with("no invLoc") {
+                self.log.summary(format!("chest [{}]: {problem}", door.placement.name));
+            } else {
+                self.log.summary(format!("door {label}[{}]: {problem}", door.placement.name));
+            }
+        }
         if let Some(v) = s.get("tooFar") {
             self.log.detail(format!("door [{}]: tooFar={v} not used (Q45 a)", door.placement.name));
         }
@@ -4674,7 +4662,6 @@ impl Placer<'_> {
     /// An emitter (M3 step 3b-1; docs/behaviour/emitters.md): its keys and
     /// its particle model, loaded once like any object model.
     fn place_trap(&mut self, label: &str, s: &kq8_data::kq_text::Section, mut p: kq8_data::objects::Placement) {
-        let num = |key: &str| s.get(key).and_then(|v| v.trim().parse::<f32>().ok());
         if p.position[2] == -1.0 {
             let [x, y, _] = p.position;
             match self.terrain.ground_at(kq8_data::terrain::Level::Floor, x, y) {
@@ -4689,26 +4676,8 @@ impl Placer<'_> {
         if let Some(problem) = problem {
             self.log.detail(format!("trap [{}]: {problem}", p.name));
         }
-        let trap_type = s.get("trapType").and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(0);
-        let spirit = p.class.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(kq8_core::spirit_trap::CLASS)).then(|| {
-            let mut value = kq8_core::spirit_trap::SpiritTrap::default();
-            if let Some(damage) = num("damage").filter(|d| d.is_finite()) { value.damage = damage; }
-            if let Some(state) = s.get("spiritState").and_then(|v| v.trim().parse().ok()) { value.spirit_state = state; }
-            if let Some(status) = s.get("trapStatus").and_then(|v| v.trim().parse().ok()) { value.trap_status = status; }
-            value
-        });
-        let settings = kq8_core::trap::TrapSettings {
-            name: p.name.clone(),
-            position: p.position,
-            min: [num("BBMinX").unwrap_or(0.0), num("BBMinY").unwrap_or(0.0), num("BBMinZ").unwrap_or(0.0)],
-            max: [num("BBMaxX").unwrap_or(0.0), num("BBMaxY").unwrap_or(0.0), num("BBMaxZ").unwrap_or(0.0)],
-            script: s.get("script").map(|v| v.trim().to_string()).filter(|v| !v.is_empty()),
-            lookup_call: num("lookupCall").is_some_and(|n| n != 0.0),
-            mask,
-            trap_type,
-            inner_percent: num("innerPercent"),
-            spirit,
-        };
+        let settings = crate::actor_recipes::trap_settings(s, &p, mask);
+        let (trap_type, spirit) = (settings.trap_type, settings.spirit);
         self.log.detail(format!(
             "trap {label}[{}] at ({:.0}, {:.0}, {:.0}): box {:?}..{:?}, mask {mask:#x}, trapType {trap_type}, innerPercent {:?}, script {:?}, lookupCall {}",
             p.name, p.position[0], p.position[1], p.position[2], settings.min, settings.max, settings.inner_percent, settings.script, settings.lookup_call
@@ -4937,9 +4906,24 @@ impl Placer<'_> {
         flags: Option<&str>,
         character: Option<CharacterAssets>,
     ) {
-        // A character's skin swap (characters.md rule 4) gives its own
-        // copies of the animations that use the texture.
-        let skin = character.as_ref().and_then(|c| c.skin.clone());
+        let s = &file[0];
+        // The Hall of Order boxes share one shape, but each .kq file
+        // assigns its own Mask fragment through originalBmp/alternateBmp.
+        // Give those movements separate cached frames, like character skins.
+        let skin = character.as_ref().and_then(|c| c.skin.clone()).or_else(|| {
+            s.get("classType")
+                .filter(|class| class.trim().eq_ignore_ascii_case("KQPushTile"))?;
+            let picture = |key| s.get(key)
+                .and_then(|value| value.split_whitespace().next())
+                .filter(|value| !value.is_empty())
+                .map(str::to_string);
+            picture("originalBmp").zip(picture("alternateBmp"))
+        });
+        if let Some((from, to)) = &skin {
+            if character.is_none() {
+                self.log.summary(format!("animated {label}: authored picture {from} -> {to}"));
+            }
+        }
         // Its mouth textures (rule 25).
         let mut lip_looks = Vec::new();
         if let Some(lips) = character.as_ref().and_then(|c| c.lips.clone()) {
@@ -4949,7 +4933,6 @@ impl Placer<'_> {
                 self.log.quiet = false;
             }
         }
-        let s = &file[0];
         let listed = match kq8_data::objects::movement_loops(file, s) {
             Ok(Some(m)) => m,
             Ok(None) => return,
@@ -6137,6 +6120,46 @@ mod campaign_tests {
         GameDir::open(std::env::var_os("KQ8_GAME_DIR").expect("set KQ8_GAME_DIR")).unwrap()
     }
 
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn barren_symbol_buttons_load_as_animated_doors() {
+        let game = game_install();
+        let world = World::open(&game, "Barren").unwrap();
+        let mut log = Log::create("barren-symbol-door-load").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        for name in ["mim", "triangle", "circle", "square"] {
+            let door = objects.doors.iter().find(|door| door.placement.name.eq_ignore_ascii_case(name))
+                .unwrap_or_else(|| panic!("{name} should be an animated KQDoor"));
+            assert!(door.movements.iter().any(|(movement, _, _)| movement == "open"),
+                "{name} must have its authored open movement");
+            assert!(!objects.clickables.iter().any(|object| object.name.eq_ignore_ascii_case(name)),
+                "{name} must not also be a plain clickable");
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn daventry_chests_keep_their_authored_gameplay_fields() {
+        let game = game_install();
+        let world = World::open(&game, "Daventry").unwrap();
+        let mut log = Log::create("daventry-shared-chest-fields").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        let find = |name: &str| objects.doors.iter()
+            .find(|door| door.placement.name.eq_ignore_ascii_case(name))
+            .unwrap_or_else(|| panic!("missing installed chest {name}"));
+        let pub_chest = find("smlchst3");
+        let settings = pub_chest.chest.as_ref().expect("pub chest gameplay fields");
+        assert_eq!(settings.item.as_deref().map(str::to_ascii_lowercase), Some("invitem_crystal".into()));
+        assert_eq!(settings.quantity, 3);
+        assert!(settings.empty.is_some());
+        assert!(pub_chest.bounds.is_some() && !pub_chest.movements.is_empty());
+        let wizard_chest = find("wizchest1");
+        assert!(wizard_chest.chest.is_some());
+        assert_eq!(wizard_chest.collider_type, 1, "authored override replaces the chest default");
+    }
+
     fn gnome_segment_hit(
         buildings: &[kq8_core::collide::BuildingCollider],
         balls: &kq8_core::collide::BallStack,
@@ -6715,6 +6738,10 @@ mod campaign_tests {
             gnome_segment_hit(&objects.buildings, &balls, start, [target[0], target[1], start[2]]));
         let (expanded, route) = gnome_building_route(&objects.buildings, &balls, start, target);
         println!("tradepost building-only route: expanded {expanded}; {route:?}");
+        let diamond_save = [142464.98, 131366.3, 1745.0];
+        let (expanded, route) = gnome_building_route(&objects.buildings, &balls,
+            diamond_save, [142974.0, 125386.0]);
+        println!("diamond-save tradepost exit: expanded {expanded}; {route:?}");
     }
 
     #[test]
@@ -6736,6 +6763,2488 @@ mod campaign_tests {
             }
         }
         assert!(hits > 0, "the installed Barren archive had no Stone of Order references");
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn barren_return_transport_script_scan() {
+        let game = game_install();
+        let world = World::open(&game, "Barren").unwrap();
+        let mut hits = 0;
+        for (name, _, bytes) in world.entries_ending(".cs") {
+            let Ok(bytes) = bytes else { continue };
+            for (index, line) in String::from_utf8_lossy(&bytes).lines().enumerate() {
+                let lower = line.to_ascii_lowercase();
+                if lower.contains("setrope") || lower.contains("teleport")
+                    || lower.contains("move connor") || lower.contains("kqconner::walkto") {
+                    println!("Barren {name}:{}: {}", index + 1, line.trim());
+                    hits += 1;
+                }
+            }
+        }
+        assert!(hits > 0, "the installed Barren archive had no transport references");
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn barren_tradepost_clock_line_scan() {
+        use kq8_core::collide::{BoxCollider, ColliderKind};
+        use kq8_core::connor_mover::{Mover, Scene};
+        let game = game_install();
+        let world = World::open(&game, "Barren").unwrap();
+        for (name, _, bytes) in world.entries_ending(".cs") {
+            let Ok(bytes) = bytes else { continue };
+            for (line_no, line) in String::from_utf8_lossy(&bytes).lines().enumerate() {
+                if line.to_ascii_lowercase().contains("tradclck") {
+                    println!("tradepost clock script {name}:{}: {}", line_no + 1, line.trim());
+                }
+            }
+        }
+        let mut log = Log::create("barren-tradepost-clock-scan").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        let clock = objects.clickables.iter().find(|item| item.name.eq_ignore_ascii_case("tradclck"))
+            .expect("installed tradepost clock click box");
+        println!("clock placements {:?}", objects.placed.iter()
+            .filter(|(placed, _, _)| placed.name.eq_ignore_ascii_case("tradclck"))
+            .map(|(placed, _, unused)| (&placed.name, placed.position, *unused)).collect::<Vec<_>>());
+        let box_hit = BoxCollider { name: clock.name.clone(), min: clock.min, max: clock.max,
+            placement: clock.placement, kind: ColliderKind::default() };
+        println!("tradepost clock position {:?} bounds {:?}..{:?} rotation {:?}",
+            clock.placement.position, clock.min, clock.max, clock.placement.rotation);
+        let target = [144476.0, 131239.0, 2500.0];
+        let offset = [-1745.0, 1576.0, 1400.0];
+        for y in (128000..=136000).step_by(500) {
+            let row: String = (139000..=146000).step_by(500).map(|x| {
+                let x = x as f32;
+                let y = y as f32;
+                let eye = [x + offset[0], y + offset[1], 1745.0 + offset[2]];
+                if box_hit.line_hit(eye, target).is_some() { 'X' } else { '.' }
+            }).collect();
+            println!("tradepost clock ray y={y}: {row}");
+        }
+        println!("clock in Connor collision: {}", objects.objects.iter()
+            .any(|item| item.name.eq_ignore_ascii_case("tradclck")));
+        let scene = Scene::new(&ground.terrain, &objects.buildings, &objects.objects);
+        let mut mover = Mover::new([142093.0, 131353.0, 1745.0], true);
+        for index in 0..40 {
+            let before = mover.position;
+            let report = mover.update([100.0, 0.0, 0.0], &scene);
+            if index % 5 == 0 || mover.position[0] - before[0] < 90.0 {
+                println!("tradepost east step {index}: {:?}, check {}, hits {:?}", mover.position,
+                    report.check, report.hits.iter().map(|hit| (&hit.hit.what, hit.result)).collect::<Vec<_>>());
+            }
+            if mover.position[0] - before[0] < 90.0 { break; }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn barren_seven_stones_numeric_heightmap() {
+        let game = game_install();
+        let world = World::open(&game, "Barren").unwrap();
+        let mut log = Log::create("barren-seven-stones-heightmap").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        let bridge = objects.buildings.iter()
+            .find(|building| building.name.eq_ignore_ascii_case("7stone8")).unwrap();
+        for i in (0..=26).rev() {
+            let y = 207500 + i * 1000;
+            let mut row = Vec::new();
+            for x in (169500..=201500).step_by(1000) {
+                let hit = bridge.line_hit([x as f32, y as f32, 10000.0],
+                    [x as f32, y as f32, -1000.0]);
+                row.push(hit.map(|p| format!("{:02}", (p[2] / 100.0).round() as i32))
+                    .unwrap_or_else(|| "..".to_owned()));
+            }
+            println!("7stone8 y={y}: {}", row.join(" "));
+        }
+        for x in [170250.0, 171000.0, 171500.0, 172000.0, 172500.0] {
+            let samples: Vec<_> = (201000..=219000).step_by(500).map(|y| {
+                let y = y as f32;
+                let floor = ground.terrain.floor_at(x, y).map(|g| g.height.round() as i32);
+                let flags = ground.terrain.flags_at(x, y);
+                let bridge_z = bridge.line_hit([x, y, 10000.0], [x, y, -1000.0])
+                    .map(|p| p[2].round() as i32);
+                format!("{}:{floor:?}/{flags:#x}/{bridge_z:?}", y as i32)
+            }).collect();
+            println!("7stone8 crossing x={x:.0} floor/flags/bridge: {}", samples.join(" "));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn barren_sanctuary_numeric_heightmap() {
+        let game = game_install();
+        let world = World::open(&game, "Barren").unwrap();
+        let mut log = Log::create("barren-sanctuary-heightmap").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        let structures: Vec<_> = ["lookout", "lookout2"].iter().map(|name| objects.buildings.iter()
+            .find(|building| building.name.eq_ignore_ascii_case(name)).unwrap()).collect();
+        println!("sanctuary heightmap x=62000..84000 step 2000; A=lookout, B=lookout2; height hundreds");
+        for y in (0..=25).rev().map(|i| 86000 + i * 2000) {
+            let row: Vec<_> = (62000..=84000).step_by(2000).map(|x| {
+                structures.iter().enumerate().filter_map(|(i, structure)| {
+                    structure.line_hit([x as f32, y as f32, 30000.0],
+                        [x as f32, y as f32, -1000.0]).map(|p| (i, p[2]))
+                }).max_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(i, z)| format!("{}{:03}", if i == 0 {'A'} else {'B'}, (z / 100.0).round() as i32))
+                .unwrap_or_else(|| "....".to_owned())
+            }).collect();
+            println!("sanctuary y={y}: {}", row.join(" "));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn barren_tradepost_to_tile_south_mover_route() {
+        use kq8_core::connor_mover::{Mover, Scene, State};
+        use kq8_data::envinfo::FAST_POISON;
+        use std::{cmp::Reverse, collections::{BinaryHeap, HashMap, HashSet}};
+        type Cell = (i32, i32, i32);
+        const STEP: f32 = 1000.0;
+        const LIMIT: usize = 60000;
+        let game = game_install();
+        let world = World::open(&game, "Barren").unwrap();
+        let mut log = Log::create("barren-gong-mover-route").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        // Earned outdoor save after the west-plain and southeast bends.
+        let start = [106867.87, 140844.42, 931.73];
+        // Inside the authored Tile3 south entry trap.
+        let target = [93000.0, 148000.0];
+        let terrain = &ground.terrain;
+        let scene = Scene::new(terrain, &objects.buildings, &[]);
+        for x in [91868.0, 92868.0, 93868.0, 94868.0] {
+            for y in [145844.0, 146844.0, 147344.0, 147844.0, 148344.0, 148844.0] {
+                let floor = terrain.floor_at(x, y);
+                println!("tile entry ({x:.0},{y:.0}): floor {floor:?}, flags {:#x}", terrain.flags_at(x, y));
+            }
+        }
+        let mut probe = Mover::new([92867.87, 146844.42, 191.11], true);
+        for index in 0..5 {
+            let report = probe.update([0.0, 200.0, 0.0], &scene);
+            println!("tile entry north probe {index}: {:?}, check {}, hits {:?}",
+                probe.position, report.check, report.hits.iter().map(|hit| (&hit.hit.what, hit.result)).collect::<Vec<_>>());
+        }
+        let spot = |i: i32, j: i32| [start[0] + i as f32 * STEP, start[1] + j as f32 * STEP];
+        let key = |i: i32, j: i32, z: f32| (i, j, (z / 500.0).round() as i32);
+        let priority = |i: i32, j: i32, cost: i32| {
+            let [x, y] = spot(i, j);
+            cost + ((x - target[0]).hypot(y - target[1]) / STEP * 1000.0) as i32
+        };
+        let first = key(0, 0, start[2]);
+        let mut pending = BinaryHeap::from([Reverse((priority(0, 0, 0), 0, first))]);
+        let mut movers = HashMap::from([(first, Mover::new(start, true))]);
+        let mut parents = HashMap::<Cell, Cell>::new();
+        let mut closed = HashSet::new();
+        let mut goal = None;
+        while let Some(Reverse((_, cost, current))) = pending.pop() {
+            if !closed.insert(current) { continue; }
+            let mover = movers[&current].clone();
+            let at = mover.position;
+            if (at[0] - target[0]).hypot(at[1] - target[1]) <= 800.0 && mover.on_ground {
+                goal = Some(current);
+                break;
+            }
+            if closed.len() >= LIMIT { break; }
+            for (di, dj) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                let (i, j) = (current.0 + di, current.1 + dj);
+                let [x, y] = spot(i, j);
+                let authored_south_bridge = (90000.0..=95000.0).contains(&x)
+                    && (147000.0..=150500.0).contains(&y);
+                if !(0.0..=250000.0).contains(&x) || !(0.0..=280000.0).contains(&y)
+                    || terrain.flags_at(x, y) & FAST_POISON != 0 && !authored_south_bridge { continue; }
+                let mut next = mover.clone();
+                for _ in 0..5 {
+                    next.update([di as f32 * STEP / 5.0, dj as f32 * STEP / 5.0, 0.0], &scene);
+                    if next.state == State::Dead { break; }
+                }
+                if next.state == State::Dead { continue; }
+                for _ in 0..30 {
+                    if next.on_ground { break; }
+                    next.update([0.0; 3], &scene);
+                    if next.state == State::Dead { break; }
+                }
+                if next.state == State::Dead || !next.on_ground
+                    || (next.position[0] - x).hypot(next.position[1] - y) > STEP * 0.25 { continue; }
+                let neighbor = key(i, j, next.position[2]);
+                if closed.contains(&neighbor) || movers.contains_key(&neighbor) { continue; }
+                movers.insert(neighbor, next);
+                parents.insert(neighbor, current);
+                pending.push(Reverse((priority(i, j, cost + 1000), cost + 1000, neighbor)));
+            }
+        }
+        let nearest = closed.iter().min_by(|a, b| {
+            let distance = |cell: &Cell| {
+                let at = movers[cell].position;
+                (at[0] - target[0]).hypot(at[1] - target[1])
+            };
+            distance(a).total_cmp(&distance(b))
+        }).map(|cell| movers[cell].position);
+        println!("Barren tile south search expanded {} states; nearest {nearest:?}", closed.len());
+        let (low, high) = closed.iter().fold(([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]),
+            |(mut low, mut high), cell| {
+                let at = movers[cell].position;
+                for axis in 0..3 { low[axis] = low[axis].min(at[axis]); high[axis] = high[axis].max(at[axis]); }
+                (low, high)
+            });
+        println!("Barren tile south searched bounds {low:?}..{high:?}");
+        let mut close: Vec<_> = closed.iter().map(|cell| movers[cell].position).collect();
+        close.sort_by(|a, b| (a[0] - target[0]).hypot(a[1] - target[1])
+            .total_cmp(&(b[0] - target[0]).hypot(b[1] - target[1])));
+        println!("Barren tile south nearest states {:?}", close.iter().take(12).collect::<Vec<_>>());
+        for y in (125000..=245000).step_by(10000) {
+            let samples: Vec<_> = (125000..=215000).step_by(10000).map(|x| {
+                let at = terrain.floor_at(x as f32, y as f32).map(|g| g.height.round() as i32);
+                let flag = if terrain.flags_at(x as f32, y as f32) & FAST_POISON != 0 { "L" } else { " " };
+                format!("{x}:{at:?}{flag}")
+            }).collect();
+            println!("Barren floor y={y}: {}", samples.join(" "));
+        }
+        if let Some(mut cell) = goal {
+            let mut path = vec![movers[&cell].position];
+            while let Some(&previous) = parents.get(&cell) {
+                cell = previous;
+                path.push(movers[&cell].position);
+            }
+            path.reverse();
+            println!("Barren tile south route length {}", path.len());
+            for (index, point) in path.iter().enumerate() {
+                if index % 5 == 0 || index + 1 == path.len() {
+                    println!("Barren tile south point {index}: ({:.0}, {:.0}, {:.0})", point[0], point[1], point[2]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn barren_tile_north_to_first_gong_direct_probe() {
+        use kq8_core::connor_mover::{Mover, Scene, State};
+        use kq8_data::envinfo::FAST_POISON;
+        let game = game_install();
+        let world = World::open(&game, "Barren").unwrap();
+        let mut log = Log::create("barren-gong-north-direct-probe").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        let scene = Scene::new(&ground.terrain, &objects.buildings, &[]);
+        let start: [f32; 3] = [92596.9, 166830.25, 0.0];
+        let target: [f32; 2] = [185090.0, 238000.0];
+        let distance = (target[0] - start[0]).hypot(target[1] - start[1]);
+        let steps = (distance / 200.0).ceil() as usize;
+        let step = [(target[0] - start[0]) / steps as f32, (target[1] - start[1]) / steps as f32, 0.0];
+        let mut mover = Mover::new(start, true);
+        for n in 1..=steps {
+            let before = mover.position;
+            let report = mover.update(step, &scene);
+            let at = mover.position;
+            let expected = [start[0] + n as f32 * step[0], start[1] + n as f32 * step[1]];
+            let error = (at[0] - expected[0]).hypot(at[1] - expected[1]);
+            let flags = ground.terrain.flags_at(at[0], at[1]);
+            if n % 25 == 0 || error > 250.0 || flags & FAST_POISON != 0 || mover.state == State::Dead {
+                println!("north-to-gong step {n}/{steps}: at ({:.0},{:.0},{:.0}), wanted ({:.0},{:.0}), error {:.0}, flags {flags:#x}, ground {}, hits {:?}",
+                    at[0], at[1], at[2], expected[0], expected[1], error, report.check,
+                    report.hits.iter().map(|hit| (&hit.hit.what, hit.result)).collect::<Vec<_>>());
+            }
+            if error > 250.0 || flags & FAST_POISON != 0 || mover.state == State::Dead { break; }
+            if (at[0] - before[0]).hypot(at[1] - before[1]) < 20.0 {
+                println!("north-to-gong stopped at step {n}: no forward progress");
+                break;
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn barren_tile_north_to_gong_rope_mover_route() {
+        use kq8_core::connor_mover::{Mover, Scene, State};
+        use kq8_core::terrain_hazards::ONTOP;
+        use kq8_data::envinfo::{FAST_POISON, LIQUID};
+        use std::{cmp::Reverse, collections::{BinaryHeap, HashMap, HashSet}};
+        type Cell = (i32, i32, i32);
+        const LIMIT: usize = 80000;
+        let return_to_gate = std::env::var_os("KQ8_BARREN_RETURN_TO_GATE").is_some();
+        let bridge1_south = std::env::var_os("KQ8_BARREN_BRIDGE1_SOUTH").is_some();
+        let cap1_north = std::env::var_os("KQ8_BARREN_BRIDGE_TO_CAP1").is_some();
+        let cap2_north = std::env::var_os("KQ8_BARREN_CAP1_TO_CAP2").is_some();
+        let caps_to_vent = std::env::var_os("KQ8_BARREN_CAPS_TO_VENT").is_some();
+        let vent_wall_detour = std::env::var_os("KQ8_BARREN_VENT_WALL_DETOUR").is_some();
+        let vent_upper = std::env::var_os("KQ8_BARREN_VENT_UPPER").is_some();
+        let caps_return_bridge = std::env::var_os("KQ8_BARREN_CAPS_RETURN_BRIDGE").is_some();
+        let caps_bridge3_plate = std::env::var_os("KQ8_BARREN_CAPS_BRIDGE3_PLATE").is_some();
+        let lift_to_bridge3 = std::env::var_os("KQ8_BARREN_LIFT_TO_BRIDGE3").is_some();
+        let bridge3_south_to_corridor = std::env::var_os("KQ8_BARREN_BRIDGE3_SOUTH_TO_CORRIDOR").is_some();
+        let west_slope_bypass = std::env::var_os("KQ8_BARREN_WEST_SLOPE_BYPASS").is_some();
+        let tile_to_fire_gem = std::env::var_os("KQ8_BARREN_TILE_TO_FIRE_GEM").is_some();
+        let fire_gem_final = std::env::var_os("KQ8_BARREN_FIRE_GEM_FINAL").is_some();
+        let game = game_install();
+        let world = World::open(&game, "Barren").unwrap();
+        let mut log = Log::create("barren-gong-north-route").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        let route_objects: &[_] = if return_to_gate || bridge1_south || cap1_north || cap2_north || caps_to_vent || vent_wall_detour || vent_upper || caps_return_bridge || caps_bridge3_plate || lift_to_bridge3 || bridge3_south_to_corridor || west_slope_bypass || tile_to_fire_gem || fire_gem_final { &objects.objects } else { &[] };
+        let scene = Scene::new(&ground.terrain, &objects.buildings, route_objects);
+        if fire_gem_final {
+            let mut probe = Mover::new([133596.9, 227330.25, 14760.627], true);
+            for step in 0..35 {
+                let report = probe.update([0.0, 25.0, 0.0], &scene);
+                let roof = objects.buildings.iter().filter(|b| b.name == "rpyramid")
+                    .filter_map(|b| b.line_hit([probe.position[0], probe.position[1], 17000.0],
+                        [probe.position[0], probe.position[1], 9000.0]).map(|p| p[2]))
+                    .max_by(|a, b| a.total_cmp(b));
+                println!("Fire Gem final probe {step}: {:?}, roof {roof:?}, check {}, hits {:?}",
+                    probe.position, report.check,
+                    report.hits.iter().map(|h| (h.pass, h.hit.what.as_str(), h.result,
+                        h.hit.position, h.hit.normal)).collect::<Vec<_>>());
+            }
+        }
+        if caps_bridge3_plate {
+            for y in (44500..=47500).step_by(250) {
+                let mut mover = Mover::new([26367.0, y as f32, 2590.0], true);
+                for _ in 0..40 { mover.update([-25.0, 0.0, 0.0], &scene); }
+                println!("Barren bridge3 south mover west y={y}: end {:?}", mover.position);
+            }
+            for x in (21250..=23500).step_by(250).chain(std::iter::once(31167)) {
+                let from = [x as f32, 37000.0, 3500.0];
+                let to = [x as f32, 35000.0, 3500.0];
+                let first = objects.buildings.iter().filter_map(|b|
+                    b.line_hit(from, to).map(|p| (b.name.as_str(), p[1])))
+                    .max_by(|a, b| a.1.total_cmp(&b.1));
+                let mut mover = Mover::new([x as f32, 37000.0, 2821.0], true);
+                for _ in 0..80 { mover.update([0.0, -25.0, 0.0], &scene); }
+                println!("Barren bridge north lip x={x}: line {first:?}; mover {:?}", mover.position);
+            }
+            for step in [25.0, 82.7] {
+                let mut mover = Mover::new([22334.068, 37152.47, 2821.2053], true);
+                let mut contact = None;
+                let mut lip = None;
+                for tick in 0..100 {
+                    let report = mover.update([0.0, -step, 0.0], &scene);
+                    if lip.is_none() && mover.position[1] <= 36300.0 {
+                        lip = Some((tick, mover.position, report.across,
+                            report.hits.iter().map(|h| (h.pass, h.hit.what.clone(), h.result)).collect::<Vec<_>>()));
+                    }
+                    if contact.is_none() {
+                        contact = report.hits.iter().find(|h| h.hit.what == "sublayer")
+                            .map(|h| (tick, mover.position, h.pass, h.result));
+                    }
+                    if mover.position[1] < 35000.0 { break; }
+                }
+                println!("Barren bridge lip from saved slope, step {step}: lip {lip:?}, end {:?}, first sublayer {contact:?}", mover.position);
+            }
+            for start in [[22313.0, 36374.0, 3038.0], [22313.0, 36291.0, 3038.0],
+                [22334.0, 36302.0, 3038.0], [22334.0, 36277.0, 3038.0]] {
+                let mut mover = Mover::new(start, true);
+                let report = mover.update([0.0, -82.7, 0.0], &scene);
+                println!("Barren bridge lip exact {start:?}: end {:?}, across {}, hits {:?}",
+                    mover.position, report.across,
+                    report.hits.iter().map(|h| (h.pass, h.hit.what.as_str(), h.result, h.hit.position, h.hit.normal)).collect::<Vec<_>>());
+            }
+        }
+        if vent_upper {
+            for y in (24000..=39000).step_by(1000) {
+                for z in [3500.0, 4200.0] {
+                    let from = [23500.0, y as f32, z];
+                    let to = [21500.0, y as f32, z];
+                    let first = objects.buildings.iter().filter_map(|b|
+                        b.line_hit(from, to).map(|p| (b.name.as_str(), p[0])))
+                        .max_by(|a, b| a.1.total_cmp(&b.1));
+                    println!("Barren vent west wall y={y} z={z:.0}: {first:?}");
+                }
+            }
+        }
+        if cap2_north {
+            let buttons: Vec<_> = objects.doors.iter().filter(|door|
+                ["safedoor", "mimb", "trianglb", "circleb", "squareb"]
+                    .iter().any(|name| door.placement.name.eq_ignore_ascii_case(name))).collect();
+            for door in &buttons {
+                println!("Barren safe door {} {:?} box {:?}", door.placement.name,
+                    door.placement.position, door.bounds);
+            }
+            for from in [[24932.0, 22655.0, 4206.0], [27000.0, 22000.0, 4206.0],
+                [27000.0, 20500.0, 4206.0], [27000.0, 19000.0, 4206.0],
+                [29500.0, 22000.0, 4206.0], [25000.0, 22000.0, 4206.0],
+                [30432.0, 21155.0, 4206.0], [30432.0, 20155.0, 4206.0],
+                [29932.0, 19655.0, 4206.0], [29432.0, 19155.0, 4206.0],
+                [28932.0, 19155.0, 4206.0]] {
+                for door in buttons.iter().filter(|door| !door.placement.name.eq_ignore_ascii_case("safedoor")) {
+                    let target = door.placement.position;
+                    let first = objects.buildings.iter().filter_map(|building|
+                        building.line_hit(from, target).map(|point| {
+                            let distance = (point[0] - from[0]).hypot(point[1] - from[1]).hypot(point[2] - from[2]);
+                            (building.name.as_str(), distance)
+                        })).min_by(|a, b| a.1.total_cmp(&b.1));
+                    println!("Barren safe line {:?} to {} {:?}: first building {:?}",
+                        from, door.placement.name, target, first);
+                }
+            }
+            for building in objects.buildings.iter().filter(|b|
+                b.name.eq_ignore_ascii_case("sublayer")
+                    && b.world_min[0] <= 31000.0 && b.world_max[0] >= 24000.0
+                    && b.world_min[1] <= 24000.0 && b.world_max[1] >= 16000.0) {
+                println!("Barren safe sublayer {:?}..{:?}", building.world_min, building.world_max);
+            }
+            for y in (17000..=23000).step_by(1000) {
+                let row: Vec<_> = (24000..=30000).step_by(1000).map(|x| {
+                    let floor = ground.terrain.floor_at(x as f32, y as f32)
+                        .map(|sample| sample.height.round() as i32);
+                    format!("{x}:{floor:?}")
+                }).collect();
+                println!("Barren safe floor y={y}: {}", row.join(" "));
+            }
+        }
+        if bridge1_south {
+            for [x, y] in [[36240.0, 45086.0], [36233.0, 44323.0],
+                [43002.0, 43654.0], [31167.0, 48700.0]] {
+                println!("Barren bridge terrain ({x:.0}, {y:.0}): flags={:#x}, floor={:?}",
+                    ground.terrain.flags_at(x, y), ground.terrain.floor_at(x, y));
+            }
+        }
+        if return_to_gate {
+            for building in objects.buildings.iter().filter(|building|
+                building.name.eq_ignore_ascii_case("entdwarf2")) {
+                println!("Barren gate building {} {:?}..{:?}", building.name,
+                    building.world_min, building.world_max);
+            }
+            for object in objects.objects.iter().filter(|object|
+                object.name.eq_ignore_ascii_case("entdwarf2")) {
+                println!("Barren gate object {} {:?}..{:?} at {:?}", object.name,
+                    object.min, object.max, object.placement);
+            }
+            for object in objects.objects.iter().filter(|object| object.name == "rock") {
+                println!("Barren return object {} {:?}..{:?} at {:?}", object.name,
+                    object.min, object.max, object.placement);
+            }
+            for x in (116000..=135000).step_by(500) {
+                let hits: Vec<_> = objects.buildings.iter().filter_map(|building| {
+                    building.line_hit([x as f32, 66692.0, 500.0],
+                        [x as f32, 67692.0, 500.0])
+                        .map(|point| format!("{}@{:.0}", building.name, point[1]))
+                }).collect();
+                println!("Barren return south crossing x={x}: {}",
+                    if hits.is_empty() { "open".into() } else { hits.join(",") });
+            }
+        }
+        for (placed, _, unused) in objects.placed.iter().filter(|(p, _, _)| {
+            let name = p.name.to_ascii_lowercase();
+            name.contains("bas") || name.contains("rock") || name.contains("stone")
+        }) {
+            println!("Barren Basilisk-area placed {} {:?} unused {}", placed.name, placed.position, unused);
+        }
+        for trap in objects.traps.iter().filter(|trap| {
+            ["basrope1", "basrope2", "bastrap1", "bastrap3"]
+                .iter().any(|name| trap.settings.name.eq_ignore_ascii_case(name))
+        }) {
+            println!("Barren connector trap {} box {:?}", trap.settings.name, trap.full_box());
+        }
+        for building in objects.buildings.iter().filter(|building|
+            building.name.eq_ignore_ascii_case("basrocks")) {
+            println!("Barren connector building {} box {:?}..{:?}",
+                building.name, building.world_min, building.world_max);
+            for (name, from, to) in [
+                ("south-low", [115994.0, 74557.0, 140.0], [116480.0, 68500.0, 1000.0]),
+                ("southeast-low", [119842.0, 73425.0, 0.0], [116800.0, 68500.0, 1000.0]),
+                ("east-low", [119859.0, 67350.0, 0.0], [116800.0, 67350.0, 1000.0]),
+                ("south-high", [116859.0, 82350.0, 5735.0], [117000.0, 67350.0, 5700.0]),
+            ] {
+                println!("Barren connector ray {name}: {:?}", building.line_hit(from, to));
+            }
+            for z in [500.0, 1500.0, 3000.0, 5500.0] {
+                let south: Vec<_> = (112000..=133000).step_by(500)
+                    .filter(|&x| building.line_hit([x as f32, 75000.0, z], [x as f32, 73000.0, z]).is_none())
+                    .collect();
+                let north: Vec<_> = (112000..=133000).step_by(500)
+                    .filter(|&x| building.line_hit([x as f32, 57500.0, z], [x as f32, 59500.0, z]).is_none())
+                    .collect();
+                let east: Vec<_> = (58500..=74000).step_by(500)
+                    .filter(|&y| building.line_hit([134000.0, y as f32, z], [132000.0, y as f32, z]).is_none())
+                    .collect();
+                let west: Vec<_> = (58500..=74000).step_by(500)
+                    .filter(|&y| building.line_hit([111000.0, y as f32, z], [113000.0, y as f32, z]).is_none())
+                    .collect();
+                println!("Barren basrocks open perimeter z={z}: south {south:?}, north {north:?}, east {east:?}, west {west:?}");
+            }
+        }
+        for building in objects.buildings.iter().filter(|b|
+            b.world_min[0] <= 140000.0 && b.world_max[0] >= 90000.0
+                && b.world_min[1] <= 120000.0 && b.world_max[1] >= 70000.0) {
+            println!("Barren Basilisk corridor building {} {:?}..{:?}",
+                building.name, building.world_min, building.world_max);
+        }
+        if let Some(blocks) = objects.buildings.iter().find(|b|
+            b.name.eq_ignore_ascii_case("basrock3")) {
+            for y in (64000..=70000).step_by(500) {
+                let row: Vec<_> = (98000..=111000).step_by(500).map(|x| {
+                    let top = blocks.line_hit([x as f32, y as f32, 3000.0],
+                        [x as f32, y as f32, -500.0])
+                        .map(|p| p[2].round() as i32);
+                    format!("{x}:{}", top.map(|h| h.to_string()).unwrap_or(".".into()))
+                }).collect();
+                println!("Barren basrock3 fine top y={y}: {}", row.join(" "));
+            }
+            for y in (60000..=73000).step_by(1000) {
+                let row: Vec<_> = (98000..=113000).step_by(1000).map(|x| {
+                    let top = blocks.line_hit([x as f32, y as f32, 3000.0],
+                        [x as f32, y as f32, -500.0])
+                        .map(|p| p[2].round() as i32);
+                    let lava = ground.terrain.flags_at(x as f32, y as f32) & FAST_POISON != 0;
+                    format!("{x}:{}{}", top.map(|h| h.to_string()).unwrap_or(".".into()),
+                        if lava { "L" } else { "" })
+                }).collect();
+                println!("Barren basrock3 top y={y}: {}", row.join(" "));
+            }
+        }
+        for y in (73000..=82000).step_by(1000) {
+            let row: Vec<_> = (115000..=122000).step_by(1000).map(|x| {
+                let floor = ground.terrain.floor_at(x as f32, y as f32)
+                    .map(|f| f.height.round() as i32);
+                format!("{x}:{floor:?}")
+            }).collect();
+            println!("Barren basrocks south terrain y={y}: {}", row.join(" "));
+        }
+        for y in (65000..=120000).step_by(5000) {
+            let row: Vec<_> = (100000..=145000).step_by(5000).map(|x| {
+                let floor = ground.terrain.floor_at(x as f32, y as f32)
+                    .map(|f| f.height.round() as i32);
+                let lava = ground.terrain.flags_at(x as f32, y as f32) & FAST_POISON != 0;
+                format!("{x}:{floor:?}{}", if lava { "L" } else { "" })
+            }).collect();
+            println!("Barren Basilisk slope terrain y={y}: {}", row.join(" "));
+        }
+        for y in (86000..=108000).step_by(2000) {
+            let shore: Vec<_> = (100000..=140000).step_by(2000).filter_map(|x| {
+                let flags = ground.terrain.flags_at(x as f32, y as f32);
+                if flags & FAST_POISON != 0 { return None; }
+                let lava_neighbor = [(x - 2000, y), (x + 2000, y), (x, y - 2000), (x, y + 2000)]
+                    .iter().any(|&(nx, ny)| ground.terrain.flags_at(nx as f32, ny as f32) & FAST_POISON != 0);
+                lava_neighbor.then(|| (x, ground.terrain.floor_at(x as f32, y as f32).map(|f| f.height.round() as i32)))
+            }).collect();
+            println!("Barren Basilisk lava-shore y={y}: {shore:?}");
+        }
+        for y in (55000..=80000).step_by(2000) {
+            let row: Vec<_> = (95000..=125000).step_by(2000).map(|x| {
+                let floor = ground.terrain.floor_at(x as f32, y as f32)
+                    .map(|f| (f.height / 1000.0).round() as i32);
+                let lava = ground.terrain.flags_at(x as f32, y as f32) & FAST_POISON != 0;
+                format!("{x}:{}{}", floor.map(|h| h.to_string()).unwrap_or("?".into()),
+                    if lava { "L" } else { "." })
+            }).collect();
+            println!("Barren Basilisk west-lava terrain y={y}: {}", row.join(" "));
+        }
+        let return_detour = std::env::var_os("KQ8_BARREN_RETURN_DETOUR").is_some();
+        let return_top = std::env::var_os("KQ8_BARREN_RETURN_TOP").is_some();
+        let return_altar = std::env::var_os("KQ8_BARREN_RETURN_ALTAR").is_some();
+        let return_hill = std::env::var_os("KQ8_BARREN_RETURN_HILL").is_some();
+        let return_corridor = std::env::var_os("KQ8_BARREN_RETURN_CORRIDOR").is_some();
+        let corridor_to_altar = std::env::var_os("KQ8_BARREN_CORRIDOR_TO_ALTAR").is_some();
+        let altar_to_shaft = std::env::var_os("KQ8_BARREN_ALTAR_TO_SHAFT").is_some();
+        let shaft_to_tradepost = std::env::var_os("KQ8_BARREN_SHAFT_TO_TRADEPOST").is_some();
+        let pike_to_basilisk = std::env::var_os("KQ8_BARREN_PIKE_TO_BASILISK").is_some();
+        let met_to_basrope = std::env::var_os("KQ8_BARREN_MET_TO_BASROPE").is_some();
+        let met_to_basrope_takeoff = std::env::var_os("KQ8_BARREN_MET_TO_BASROPE_TAKEOFF").is_some();
+        let basrocks_landing_to_rope = std::env::var_os("KQ8_BARREN_BASROCKS_LANDING_TO_ROPE").is_some();
+        let met_to_lava_slope = std::env::var_os("KQ8_BARREN_MET_TO_LAVA_SLOPE").is_some();
+        let shelf_to_lava_blocks = std::env::var_os("KQ8_BARREN_SHELF_TO_LAVA_BLOCKS").is_some();
+        let met_to_bastrap_high = std::env::var_os("KQ8_BARREN_MET_TO_BASTRAP_HIGH").is_some();
+        let met_to_pipe_cap = std::env::var_os("KQ8_BARREN_MET_TO_PIPE_CAP").is_some();
+        let met_to_dwarf_bridge = std::env::var_os("KQ8_BARREN_MET_TO_DWARF_BRIDGE").is_some();
+        let met_to_dead_dwarf = std::env::var_os("KQ8_BARREN_MET_TO_DEAD_DWARF").is_some();
+        let tongue_to_dead_dwarf = std::env::var_os("KQ8_BARREN_TONGUE_TO_DEAD_DWARF").is_some();
+        let tongue_to_crypt_rope = std::env::var_os("KQ8_BARREN_TONGUE_TO_CRYPT_ROPE").is_some();
+        let crypt_roof_to_hole = std::env::var_os("KQ8_BARREN_CRYPT_ROOF_TO_HOLE").is_some();
+        let crypt_inside_to_symbols = std::env::var_os("KQ8_BARREN_CRYPT_INSIDE_TO_SYMBOLS").is_some();
+        let met_to_tomb_mim = std::env::var_os("KQ8_BARREN_MET_TO_TOMB_MIM").is_some();
+        let west_dwarf_route = met_to_pipe_cap || met_to_dwarf_bridge;
+        let tomb_route = met_to_dead_dwarf || tongue_to_dead_dwarf || tongue_to_crypt_rope || crypt_roof_to_hole || crypt_inside_to_symbols || met_to_tomb_mim || return_to_gate;
+        let lower_rope_route = met_to_basrope || met_to_basrope_takeoff || basrocks_landing_to_rope;
+        let step: f32 = if basrocks_landing_to_rope || crypt_roof_to_hole || crypt_inside_to_symbols || bridge3_south_to_corridor || fire_gem_final { 250.0 }
+            else if tongue_to_dead_dwarf || tongue_to_crypt_rope || met_to_lava_slope || shelf_to_lava_blocks || return_detour || return_top || corridor_to_altar || altar_to_shaft || return_to_gate || bridge1_south || cap1_north || cap2_north || caps_to_vent || vent_wall_detour || vent_upper || caps_return_bridge || caps_bridge3_plate || lift_to_bridge3 || west_slope_bypass { 500.0 }
+            else { 1000.0 };
+        let start: [f32; 3] = if fire_gem_final {
+            // Final reachable point in the earned-save route search.
+            [133596.9, 226830.25, 14537.007]
+        } else if basrocks_landing_to_rope {
+            // Live normal-jump landing after the basrocks south opening.
+            [119812.0, 72741.0, 0.0]
+        } else if lift_to_bridge3 {
+            // Grounded LiftNorthExit save after walking off the lift pad.
+            [12839.117, 33299.484, 3038.0]
+        } else if bridge3_south_to_corridor {
+            // Earned Bridge3EastBank save, before the one-way steep lip.
+            [31278.824, 44735.96, 2590.0]
+        } else if west_slope_bypass {
+            // Fresh-saveable WestReturn21 checkpoint before the uphill line.
+            [118918.09, 90376.3, 486.67813]
+        } else if shelf_to_lava_blocks {
+            // Fresh-loaded in-game WestShelf slot, with the Pike carried.
+            [104976.0, 81956.0, 5833.0]
+        } else if return_to_gate {
+            // Fresh-loaded earned BasiliskReturn slot 32 after exiting the crypt.
+            [125015.0, 66692.0, 0.0]
+        } else if bridge1_south {
+            // Fresh-loaded BridgeApproach slot 43, after walkdwarf1 was defeated.
+            [43002.0, 43654.0, 2590.0]
+        } else if cap1_north {
+            // Fresh-loaded BridgeNorthBank slot 49 after opening and crossing dwarf bridge 1.
+            [31150.0, 30168.0, 3006.0]
+        } else if cap2_north {
+            // Fresh-loaded earned FirstPipeCap slot 52, carrying the first cap.
+            [24932.281, 22654.934, 3006.0]
+        } else if caps_to_vent {
+            // Fresh-loaded earned TwoPipeCaps slot 57 after the safe puzzle.
+            [30402.852, 20311.105, 3006.0]
+        } else if vent_wall_detour {
+            // Measured live stop against sublayer after vent waypoint 13.
+            [27281.9, 26749.7, 3006.0]
+        } else if vent_upper {
+            // Fresh-loaded earned VentWestBank slot 58, carrying both caps.
+            [25403.426, 28249.11, 3006.0]
+        } else if caps_return_bridge {
+            // Fresh-loaded TwoPipeCaps slot 57, before the prison detour.
+            [30402.852, 20311.105, 3006.0]
+        } else if caps_bridge3_plate {
+            // Fresh-loaded BridgeSouthTwoCaps slot 59 after returning over bridge 1.
+            [31182.59, 44897.625, 2590.0]
+        } else if tongue_to_dead_dwarf || tongue_to_crypt_rope {
+            // Fresh-loaded post-Basilisk tongue checkpoint; the choice traps are gone.
+            [126009.0, 67830.0, 0.0]
+        } else if crypt_roof_to_hole {
+            // Fresh-loaded earned CryptRoof slot 20 after the rope dismount.
+            [125690.0, 40667.0, 6525.0]
+        } else if crypt_inside_to_symbols {
+            // Fresh-loaded earned RockKeyCarried slot 23 on the crypt floor.
+            [132670.0, 37067.0, 1821.0]
+        } else if lower_rope_route || met_to_bastrap_high || west_dwarf_route || tomb_route || met_to_lava_slope {
+            // In-game MetBasilisk save after the first authored encounter.
+            [127859.0, 74350.0, 63.0]
+        } else if pike_to_basilisk {
+            // Earned in-game BoughtPike checkpoint inside the tradepost.
+            [142750.0, 131200.0, 1745.0]
+        } else if shaft_to_tradepost {
+            // In-game MetalShaft checkpoint after the blacksmith conversation.
+            [75942.0, 93273.0, 11745.0]
+        } else if altar_to_shaft {
+            // In-game save after the original altar and hill-man sequence.
+            [65590.0, 96226.0, 11937.0]
+        } else if corridor_to_altar {
+            // Normal-movement endpoint reached from the saved Tile3 south exit.
+            [74699.0, 126960.0, 11745.0]
+        } else if return_altar || return_hill || return_corridor {
+            // Fresh-loadable south-exit checkpoint, carrying the earned Stone.
+            [92683.0, 145120.0, 0.0]
+        } else if return_top {
+            // From the earned reward, the upper rope still has normal
+            // walking access. Check for a route that does not descend it.
+            [185044.0, 234086.0, 5649.0]
+        } else if return_detour {
+            // The outbound route drops off 7stone8 near here. Find a
+            // walkable return without climbing that one-way ledge.
+            [171761.0, 217735.0, 0.0]
+        } else {
+            [92596.9, 166830.25, 0.0]
+        };
+        let target: [f32; 2] = if met_to_lava_slope {
+            [105000.0, 82000.0]
+        } else if lift_to_bridge3 {
+            // North lip of the previously opened third dwarf bridge.
+            [22315.0, 36291.0]
+        } else if bridge3_south_to_corridor {
+            [43002.0, 43654.0]
+        } else if west_slope_bypass {
+            // Open plain east of the blocked reverse slope, toward tradepost.
+            [135000.0, 115000.0]
+        } else if tile_to_fire_gem || fire_gem_final {
+            // The original firegem.kq places the item on the raised rpyramid.
+            [133578.0, 229616.0]
+        } else if return_to_gate {
+            [127859.0, 74350.0]
+        } else if bridge1_south {
+            [31167.0, 48700.0]
+        } else if cap1_north {
+            [24600.0, 22900.0]
+        } else if cap2_north {
+            [26600.0, 19289.0]
+        } else if caps_to_vent || vent_upper {
+            [15171.0, 31725.0]
+        } else if vent_wall_detour {
+            [24903.0, 27811.0]
+        } else if caps_return_bridge {
+            [31150.0, 30168.0]
+        } else if caps_bridge3_plate {
+            [22352.0, 48700.0]
+        } else if shelf_to_lava_blocks {
+            [105000.0, 70000.0]
+        } else if basrocks_landing_to_rope {
+            [116480.0, 67144.0]
+        } else if met_to_basrope_takeoff {
+            // BSP scan found the building's lower south-side opening.
+            [120000.0, 76000.0]
+        } else if met_to_tomb_mim {
+            // The first authored button's Connor approach in SYMBOL.CS.
+            [129980.0, 41695.0]
+        } else if tongue_to_crypt_rope {
+            // btrope1.kq covers the exterior wall foot below the roof.
+            [124800.0, 40667.0]
+        } else if crypt_roof_to_hole {
+            // btrope4.kq is the roof-hole top trigger.
+            [132227.0, 34962.0]
+        } else if crypt_inside_to_symbols {
+            // Approach mim first from the south, per SYMBOL.CS.
+            [129980.0, 41695.0]
+        } else if met_to_dead_dwarf || tongue_to_dead_dwarf {
+            // Original deaddwrf.cs creates the required Rock Key here.
+            [131218.0, 36950.0]
+        } else if met_to_dwarf_bridge {
+            // The authored second dwarf bridge's southern approach plate.
+            [26907.0, 48700.0]
+        } else if met_to_pipe_cap {
+            // First Pipe Cap in the original Barren world inventory.
+            [24600.0, 22900.0]
+        } else if met_to_bastrap_high {
+            [119327.0, 67372.0]
+        } else if met_to_basrope {
+            [116480.0, 67144.0]
+        } else if pike_to_basilisk {
+            // The installed bastrap.cs entry starts the authored choice.
+            [127500.0, 72400.0]
+        } else if shaft_to_tradepost {
+            [142300.0, 131300.0]
+        } else if altar_to_shaft {
+            // The blacksmith is beyond the south wall; his conversation
+            // marker is at y=93273 on the reachable side of that wall.
+            [76090.0, 93326.0]
+        } else if return_corridor {
+            [74690.0, 126297.0]
+        } else if return_hill {
+            [78690.0, 125297.0]
+        } else if return_altar || corridor_to_altar {
+            [64100.0, 95935.0]
+        } else if return_detour || return_top {
+            [170597.0, 207830.0]
+        } else {
+            // The installed 7stone8 interior precedes the lower rope trap.
+            [185355.0, 231000.0]
+        };
+        let spot = |i: i32, j: i32| [start[0] + i as f32 * step, start[1] + j as f32 * step];
+        let key = |i: i32, j: i32, z: f32| (i, j, (z / 500.0).round() as i32);
+        let priority = |i: i32, j: i32, cost: i32| {
+            let [x, y] = spot(i, j);
+            cost + ((x - target[0]).hypot(y - target[1]) / step * 1000.0) as i32
+        };
+        let first = key(0, 0, start[2]);
+        let mut pending = BinaryHeap::from([Reverse((priority(0, 0, 0), 0, first))]);
+        let mut movers = HashMap::from([(first, Mover::new(start, true))]);
+        let mut parents = HashMap::<Cell, Cell>::new();
+        let mut closed = HashSet::new();
+        let mut goal = None;
+        while let Some(Reverse((_, cost, current))) = pending.pop() {
+            if !closed.insert(current) { continue; }
+            let mover = movers[&current].clone();
+            let at = mover.position;
+            if (at[0] - target[0]).hypot(at[1] - target[1]) <= if fire_gem_final { 350.0 } else { 900.0 } && mover.on_ground
+                && (!(tile_to_fire_gem || fire_gem_final) || at[2] >= 14000.0)
+                && (!met_to_bastrap_high || at[2] >= 4800.0)
+                && (!met_to_lava_slope || at[2] >= 5000.0)
+                && (!cap2_north || at[2] >= 3800.0) {
+                goal = Some(current);
+                break;
+            }
+            if closed.len() >= LIMIT { break; }
+            let directions: &[(i32, i32)] = if return_detour || return_top || corridor_to_altar || altar_to_shaft || pike_to_basilisk || lower_rope_route || met_to_bastrap_high || west_dwarf_route || tomb_route || met_to_lava_slope || shelf_to_lava_blocks || bridge1_south || cap1_north || cap2_north || caps_to_vent || vent_wall_detour || vent_upper || caps_return_bridge || caps_bridge3_plate || lift_to_bridge3 || bridge3_south_to_corridor || west_slope_bypass || tile_to_fire_gem || fire_gem_final {
+                &[(-1, 0), (1, 0), (0, -1), (0, 1),
+                    (-1, -1), (-1, 1), (1, -1), (1, 1)]
+            } else {
+                &[(-1, 0), (1, 0), (0, -1), (0, 1)]
+            };
+            for &(di, dj) in directions {
+                let (i, j) = (current.0 + di, current.1 + dj);
+                let [x, y] = spot(i, j);
+                let in_bounds = if fire_gem_final {
+                    (125000.0..=142000.0).contains(&x) && (215000.0..=240000.0).contains(&y)
+                } else if tile_to_fire_gem {
+                    (75000.0..=160000.0).contains(&x) && (160000.0..=250000.0).contains(&y)
+                } else if west_slope_bypass {
+                    (115000.0..=145000.0).contains(&x) && (85000.0..=125000.0).contains(&y)
+                } else if bridge3_south_to_corridor {
+                    (28000.0..=47000.0).contains(&x) && (39000.0..=50000.0).contains(&y)
+                } else if lift_to_bridge3 {
+                    (7000.0..=35000.0).contains(&x) && (20000.0..=55000.0).contains(&y)
+                } else if caps_bridge3_plate {
+                    (18000.0..=35000.0).contains(&x) && (38000.0..=55000.0).contains(&y)
+                } else if caps_return_bridge {
+                    (24000.0..=36000.0).contains(&x) && (18000.0..=35000.0).contains(&y)
+                } else if caps_to_vent || vent_wall_detour || vent_upper {
+                    (5000.0..=36000.0).contains(&x) && (15000.0..=42000.0).contains(&y)
+                } else if cap1_north || cap2_north {
+                    (15000.0..=40000.0).contains(&x) && (15000.0..=35000.0).contains(&y)
+                } else if bridge1_south {
+                    (28000.0..=46000.0).contains(&x) && (38000.0..=55000.0).contains(&y)
+                } else if return_to_gate {
+                    (115000.0..=140000.0).contains(&x) && (59000.0..=85000.0).contains(&y)
+                } else if shelf_to_lava_blocks {
+                    (90000.0..=125000.0).contains(&x) && (55000.0..=90000.0).contains(&y)
+                } else if met_to_lava_slope {
+                    (90000.0..=135000.0).contains(&x) && (65000.0..=100000.0).contains(&y)
+                } else if basrocks_landing_to_rope {
+                    (110000.0..=124000.0).contains(&x) && (60000.0..=77000.0).contains(&y)
+                } else if tomb_route {
+                    (105000.0..=160000.0).contains(&x) && (25000.0..=95000.0).contains(&y)
+                } else if west_dwarf_route {
+                    // The earned altar approach runs south through y=126000;
+                    // the direct northern rectangle cuts that passage off.
+                    (0.0..=155000.0).contains(&x) && (0.0..=170000.0).contains(&y)
+                } else if lower_rope_route || met_to_bastrap_high {
+                    (105000.0..=135000.0).contains(&x) && (58000.0..=85000.0).contains(&y)
+                } else if pike_to_basilisk {
+                    (110000.0..=155000.0).contains(&x) && (60000.0..=140000.0).contains(&y)
+                } else if return_altar || return_hill || return_corridor || corridor_to_altar || altar_to_shaft || shaft_to_tradepost {
+                    (50000.0..=180000.0).contains(&x) && (60000.0..=170000.0).contains(&y)
+                } else if return_detour || return_top {
+                    (140000.0..=230000.0).contains(&x) && (180000.0..=300000.0).contains(&y)
+                } else {
+                    (80000.0..=205000.0).contains(&x) && (160000.0..=260000.0).contains(&y)
+                };
+                if !in_bounds { continue; }
+                let mut next = mover.clone();
+                let mut hazardous = false;
+                let mut lift_first_contact = String::new();
+                let slices = if basrocks_landing_to_rope || met_to_lava_slope || shelf_to_lava_blocks { 10 }
+                    else if corridor_to_altar || altar_to_shaft || shaft_to_tradepost || pike_to_basilisk || lower_rope_route || met_to_bastrap_high || west_dwarf_route || tomb_route || bridge1_south || cap1_north || cap2_north || caps_to_vent || vent_wall_detour || vent_upper || caps_return_bridge || caps_bridge3_plate || lift_to_bridge3 || west_slope_bypass || tile_to_fire_gem || fire_gem_final { 20 }
+                    else if bridge3_south_to_corridor { 10 }
+                    else { 5 };
+                for _ in 0..slices {
+                    let report = next.update([di as f32 * step / slices as f32,
+                        dj as f32 * step / slices as f32, 0.0], &scene);
+                    if lift_to_bridge3 && current == first && lift_first_contact.is_empty() {
+                        lift_first_contact = format!("at {:?}, check {}, hits {:?}",
+                            next.position, report.check,
+                            report.hits.iter().map(|h| (h.hit.what.as_str(), h.result)).collect::<Vec<_>>());
+                    }
+                    let flags = ground.terrain.flags_at(next.position[0], next.position[1]);
+                    // A bridge can carry Connor over lava, but the authored
+                    // ONTOP lava surface hurts when his feet are within 100
+                    // units above it. Other liquid needs 250 units depth.
+                    hazardous |= flags & FAST_POISON != 0 && ground.terrain
+                        .floor_at(next.position[0], next.position[1])
+                        .is_some_and(|floor| if flags & ONTOP != 0 {
+                            floor.height - next.position[2] >= -100.0
+                        } else {
+                            flags & LIQUID != 0 && floor.height - next.position[2] >= 250.0
+                        });
+                    hazardous |= vent_upper && next.position[2] < 2800.0;
+                    // The live replay showed this original Basilisk choice
+                    // trap taking Connor away from the tomb approach.
+                    hazardous |= ((tomb_route && !tongue_to_dead_dwarf && !tongue_to_crypt_rope && !return_to_gate) || lower_rope_route || met_to_bastrap_high || met_to_lava_slope) && next.position[2] <= 400.0
+                        && (124000.0..=131000.0).contains(&next.position[0])
+                        && (65500.0..=74000.0).contains(&next.position[1]);
+                    // `deadbasl` is loaded by the defeated Basilisk script, so
+                    // the installed initial scene above does not contain it.
+                    // Its original box, placement and the live contacts bound
+                    // this conservative occupied region (including Connor's
+                    // 200-unit collision balls).
+                    hazardous |= return_to_gate && next.position[2] < 1200.0
+                        && (121050.0..=125700.0).contains(&next.position[0])
+                        && (67100.0..=68350.0).contains(&next.position[1]);
+                    // The first live crypt route physically pushed triangle
+                    // before mim. Exclude the other three button approaches
+                    // during the mim-first search.
+                    hazardous |= crypt_inside_to_symbols && next.position[2] < 2500.0
+                        && [[129980.0_f32, 38710.0_f32], [129449.0, 39898.0], [130459.0, 39898.0]]
+                            .iter().any(|button| (next.position[0] - button[0])
+                                .hypot(next.position[1] - button[1]) < 850.0);
+                    if next.state == State::Dead || hazardous { break; }
+                }
+                if lift_to_bridge3 && current == first {
+                    println!("Barren lift direction ({di},{dj}) first {lift_first_contact}, end {:?}, state {:?}, hazardous {hazardous}, grounded {}",
+                        next.position, next.state, next.on_ground);
+                }
+                if next.state == State::Dead || hazardous { continue; }
+                for _ in 0..30 {
+                    if next.on_ground { break; }
+                    next.update([0.0; 3], &scene);
+                    if next.state == State::Dead { break; }
+                }
+                if next.state == State::Dead || !next.on_ground
+                    || (next.position[0] - x).hypot(next.position[1] - y) > step * 0.25 { continue; }
+                let neighbor = key(i, j, next.position[2]);
+                if closed.contains(&neighbor) || movers.contains_key(&neighbor) { continue; }
+                movers.insert(neighbor, next);
+                parents.insert(neighbor, current);
+                pending.push(Reverse((priority(i, j, cost + 1000), cost + 1000, neighbor)));
+            }
+        }
+        let nearest_cell = closed.iter().min_by(|a, b| {
+            let distance = |cell: &Cell| {
+                let p = movers[cell].position;
+                (p[0] - target[0]).hypot(p[1] - target[1])
+            };
+            distance(a).total_cmp(&distance(b))
+        }).copied();
+        let nearest = nearest_cell.map(|cell| movers[&cell].position);
+        println!("Barren gong route expanded {} states; nearest {nearest:?}", closed.len());
+        let (low, high) = closed.iter().fold(([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]),
+            |(mut low, mut high), cell| {
+                let p = movers[cell].position;
+                for axis in 0..3 { low[axis] = low[axis].min(p[axis]); high[axis] = high[axis].max(p[axis]); }
+                (low, high)
+            });
+        println!("Barren gong reachable bounds {low:?}..{high:?}");
+        if met_to_basrope || met_to_bastrap_high {
+            let mut nearby: Vec<_> = closed.iter().map(|cell| movers[cell].position).collect();
+            nearby.sort_by(|a, b| (a[0] - target[0]).hypot(a[1] - target[1])
+                .total_cmp(&(b[0] - target[0]).hypot(b[1] - target[1])));
+            println!("Barren Basilisk nearest ground points {:?}", nearby.iter().take(20).collect::<Vec<_>>());
+            println!("Barren Basilisk nearest high points {:?}", nearby.iter().filter(|p| p[2] > 4500.).take(20).collect::<Vec<_>>());
+            println!("Barren Basilisk target floor {:?}", ground.terrain.floor_at(target[0], target[1]));
+        }
+        if return_detour || return_top || return_altar || return_hill || return_corridor || corridor_to_altar || altar_to_shaft || shaft_to_tradepost || pike_to_basilisk {
+            let mut raised: Vec<_> = closed.iter().map(|cell| movers[cell].position).collect();
+            raised.sort_by(|a, b| b[2].total_cmp(&a[2]));
+            println!("Barren return highest reachable points {:?}", raised.iter().take(20).collect::<Vec<_>>());
+            if return_altar || corridor_to_altar || altar_to_shaft {
+                raised.sort_by(|a, b| (a[0] - target[0]).hypot(a[1] - target[1])
+                    .total_cmp(&(b[0] - target[0]).hypot(b[1] - target[1])));
+                println!("Barren altar nearest reachable points {:?}", raised.iter().take(20).collect::<Vec<_>>());
+                println!("Barren altar nearest high points {:?}", raised.iter()
+                    .filter(|p| p[2] > 5000.0).take(20).collect::<Vec<_>>());
+            }
+        }
+        for (min_x, max_x) in [(140000.0, 160000.0), (160000.0, 180000.0), (180000.0, 205000.0)] {
+            let edge = closed.iter().filter_map(|cell| {
+                let p = movers[cell].position;
+                (min_x..max_x).contains(&p[0]).then_some(p)
+            }).max_by(|a, b| a[1].total_cmp(&b[1]));
+            println!("Barren gong frontier x={min_x:.0}..{max_x:.0}: {edge:?}");
+        }
+        for y in (180000..=250000).step_by(10000) {
+            let row: Vec<_> = (140000..=195000).step_by(5000).map(|x| {
+                let floor = ground.terrain.floor_at(x as f32, y as f32).map(|g|g.height.round() as i32);
+                let lava = ground.terrain.flags_at(x as f32,y as f32) & FAST_POISON != 0;
+                format!("{x}:{floor:?}{}",if lava {"L"} else {""})
+            }).collect();
+            println!("Barren gong terrain y={y}: {}",row.join(" "));
+        }
+        if let Some(mut cell) = goal.or_else(|| (west_dwarf_route || tomb_route || lower_rope_route || met_to_lava_slope || shelf_to_lava_blocks || bridge1_south || cap1_north || cap2_north || caps_to_vent || vent_wall_detour || vent_upper || caps_return_bridge || caps_bridge3_plate || lift_to_bridge3 || bridge3_south_to_corridor || west_slope_bypass || tile_to_fire_gem || fire_gem_final).then_some(nearest_cell).flatten()) {
+            if goal.is_none() { println!("Barren gong route endpoint is nearest reachable point, not target"); }
+            let mut path = vec![movers[&cell].position];
+            while let Some(&previous) = parents.get(&cell) {
+                cell = previous;
+                path.push(movers[&cell].position);
+            }
+            path.reverse();
+            println!("Barren gong route length {}", path.len());
+            for (index, point) in path.iter().enumerate() {
+                println!("Barren gong point {index}: ({:.0}, {:.0}, {:.0})", point[0], point[1], point[2]);
+            }
+            let flagged: Vec<_> = path.iter().enumerate().filter_map(|(index, point)| {
+                let flags = ground.terrain.flags_at(point[0], point[1]);
+                (flags & FAST_POISON != 0).then_some((index, *point, flags))
+            }).collect();
+            println!("Barren gong route lava-flagged points {flagged:?}");
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn barren_bridge_one_westbound_floor_boundary() {
+        let game = game_install();
+        let world = World::open(&game, "Barren").unwrap();
+        let mut log = Log::create("barren-bridge-one-westbound-floor").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        for x in [42500, 42000, 41500, 41250, 41000, 40750, 40500, 40000,
+            39000, 37500, 37000, 36500, 36000, 35500] {
+            for y in [42900, 43000, 43050, 43100, 43125, 43150, 43175,
+                43200, 43250, 43300, 43400, 43500, 43600, 43800, 44000,
+                44500, 45000, 45500, 46000] {
+                let terrain = ground.terrain.floor_at(x as f32, y as f32)
+                    .map(|f| f.height.round() as i32);
+                let flags = ground.terrain.flags_at(x as f32, y as f32);
+                let floor = objects.buildings.iter().filter_map(|b| {
+                    b.line_hit([x as f32, y as f32, 4000.0],
+                        [x as f32, y as f32, -500.0])
+                        .map(|at| (b.name.as_str(), at[2].round() as i32))
+                }).max_by_key(|(_, z)| *z);
+                println!("bridge floor x={x} y={y}: top={floor:?} terrain={terrain:?} flags={flags:#x}");
+            }
+        }
+        use kq8_core::connor_mover::{Mover, Scene, State};
+        use kq8_core::terrain_hazards::ONTOP;
+        use kq8_data::envinfo::{FAST_POISON, LIQUID};
+        let scene = Scene::new(&ground.terrain, &objects.buildings, &objects.objects);
+        let mut mover = Mover::new([42927.582, 44226.434, 2590.0], true);
+        for target in [[43000.0, 43650.0], [42700.0, 43100.0], [42500.0, 42950.0],
+            [42000.0, 42950.0], [41000.0, 42950.0], [40000.0, 42950.0],
+            [39000.0, 42950.0], [38000.0, 42950.0], [37000.0, 42950.0],
+            [36500.0, 43650.0], [36000.0, 44150.0], [35500.0, 44650.0],
+            [35000.0, 45150.0], [34500.0, 45650.0], [34000.0, 46150.0]] {
+            let start = mover.position;
+            let delta = [target[0] - start[0], target[1] - start[1]];
+            let steps = (delta[0].hypot(delta[1]) / 25.0).ceil() as usize;
+            let mut bad = None;
+            for _ in 0..steps {
+                mover.update([delta[0] / steps as f32, delta[1] / steps as f32, 0.0], &scene);
+                let p = mover.position;
+                let flags = ground.terrain.flags_at(p[0], p[1]);
+                let fire = flags & FAST_POISON != 0 && ground.terrain.floor_at(p[0], p[1])
+                    .is_some_and(|floor| if flags & ONTOP != 0 {
+                        floor.height - p[2] >= -100.0
+                    } else {
+                        flags & LIQUID != 0 && floor.height - p[2] >= 250.0
+                    });
+                if fire || mover.state == State::Dead || !mover.on_ground {
+                    bad = Some((p, flags, mover.state));
+                    break;
+                }
+            }
+            println!("bridge plateau target={target:?}: end={:?} bad={bad:?}", mover.position);
+            if bad.is_some() { break; }
+        }
+    }
+
+    #[test]
+    #[ignore = "read-only installed Barren terrain diagnostic; requires KQ8_GAME_DIR"]
+    fn barren_bridge_west_ridge_fire_grid() {
+        use kq8_core::terrain_hazards::{ordinary, ontop, Settings};
+        use kq8_core::connor_mover::{Mover, Scene, State};
+        let game = game_install();
+        let world = World::open(&game, "Barren").unwrap();
+        let mut log = Log::create("barren-bridge-west-ridge-grid").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        for y in (45700..=46400).step_by(50) {
+            let row: String = (33000..=34500).step_by(50).map(|x| {
+                let floor = ground.terrain.height_at(x as f32, y as f32);
+                let flags = ground.terrain.flags_at(x as f32, y as f32);
+                if ontop(floor.map(|f| (f.height, flags)), 2590.0,
+                    kq8_core::terrain_hazards::CONNOR_IMMUNITY,
+                    Settings { poison: 0.0, fast_poison: 0.0, swamp: 0.0 }, Some(27), 1.0, 4).is_some() {
+                    'T'
+                } else if ordinary(floor.map(|f| (f.height, flags)), 2590.0,
+                    kq8_core::terrain_hazards::CONNOR_IMMUNITY,
+                    Settings { poison: 0.0, fast_poison: 0.0, swamp: 0.0 }, Some(27), 1.0).is_some() {
+                    'F'
+                } else if floor.is_none() { '?' } else { '.' }
+            }).collect();
+            println!("ridge grid y={y}: {row}");
+        }
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        let scene = Scene::new(&ground.terrain, &objects.buildings, &objects.objects);
+        for start in [[34064.0, 46111.0, 2590.0], [34013.0, 46111.0, 2590.0]] {
+            let mut mover = Mover::new(start, true);
+            let target = [33524.0, 46201.0];
+            let count = 32;
+            let delta = [(target[0]-start[0])/count as f32, (target[1]-start[1])/count as f32, 0.0];
+            for step in 0..count {
+                mover.update(delta, &scene);
+                if step % 4 == 3 || mover.state == State::Dead || !mover.on_ground {
+                    let p = mover.position;
+                    println!("ridge mover start={start:?} step={step} p={p:?} state={:?} grounded={} flags={:#x}",
+                        mover.state, mover.on_ground, ground.terrain.flags_at(p[0], p[1]));
+                }
+                if mover.state == State::Dead { break; }
+            }
+        }
+        let mut mover = Mover::new([35065.0, 45102.0, 2590.0], true);
+        let target = [31167.0, 46150.0];
+        let count = 180;
+        let delta = [(target[0]-mover.position[0])/count as f32,
+            (target[1]-mover.position[1])/count as f32, 0.0];
+        for step in 0..count {
+            mover.update(delta, &scene);
+            if step % 10 == 9 || mover.state == State::Dead || !mover.on_ground {
+                println!("ridge diagonal step={step} p={:?} state={:?} grounded={}",
+                    mover.position, mover.state, mover.on_ground);
+            }
+            if mover.state == State::Dead || !mover.on_ground { break; }
+        }
+    }
+
+    #[test]
+    #[ignore = "read-only installed IceWorld detour diagnostic; requires KQ8_GAME_DIR"]
+    fn iceworld_snowmane_west_detour_collision() {
+        use kq8_core::connor_mover::{Mover, Scene, State};
+        let game = game_install();
+        let world = World::open(&game, "IceWorld").unwrap();
+        let mut log = Log::create("iceworld-snowmane-west-detour").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        let scene = Scene::new(&ground.terrain, &objects.buildings, &objects.objects);
+        let home = [362147.0_f32, 489918.0_f32];
+        let mut mover = Mover::new([348354.8, 478475.72, 26067.8], true);
+        for target in [[370000.0, 478000.0], [370000.0, 498514.0],
+            [361257.0, 498514.0]] {
+            let from = mover.position;
+            let count = ((target[0]-from[0]).hypot(target[1]-from[1])/40.0).ceil() as usize;
+            let delta = [(target[0]-from[0])/count as f32,
+                (target[1]-from[1])/count as f32, 0.0];
+            let mut closest = f32::MAX;
+            let mut lowest = from[2];
+            let mut flagged = 0;
+            for _ in 0..count {
+                mover.update(delta, &scene);
+                let p = mover.position;
+                closest = closest.min((p[0]-home[0]).hypot(p[1]-home[1]));
+                lowest = lowest.min(p[2]);
+                if ground.terrain.flags_at(p[0], p[1]) & kq8_data::envinfo::LIQUID != 0 { flagged += 1; }
+                if mover.state == State::Dead { break; }
+            }
+            println!("snowmane detour target={target:?} end={:?} closest={closest:.0} lowest={lowest:.0} liquid={flagged} state={:?} grounded={}",
+                mover.position, mover.state, mover.on_ground);
+            if mover.state == State::Dead { break; }
+        }
+    }
+
+    #[test]
+    #[ignore = "read-only IceWorld path search; requires KQ8_GAME_DIR"]
+    fn iceworld_snowmane_safe_path_search() {
+        use std::collections::{HashMap, VecDeque};
+        use kq8_core::connor_mover::{Mover, Scene, State};
+        let transit = std::env::var_os("KQ8_SNOWMANE_TRANSIT").is_some();
+        let west = std::env::var_os("KQ8_SNOWMANE_WEST").is_some();
+        let transit_min_radius = std::env::var("KQ8_SNOWMANE_MIN_RADIUS")
+            .ok().and_then(|value| value.parse::<f32>().ok()).unwrap_or(0.0);
+        let game = game_install();
+        let world = World::open(&game, "IceWorld").unwrap();
+        let mut log = Log::create("iceworld-snowmane-safe-path").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        let scene = Scene::new(&ground.terrain, &objects.buildings, &objects.objects);
+        let start = if west { (709, 969) } else if transit { (697, 957) } else { (684, 989) };
+        let home = [362147.0_f32, 489918.0_f32];
+        let goal = if transit || west { [361257.0_f32, 498514.0_f32] }
+            else { [348000.0_f32, 499000.0_f32] };
+        let target = [362147.0_f32, 489918.0_f32, 27477.0_f32];
+        let mut seen = HashMap::new();
+        let origin = if west { [354255.34, 484691.88, 26859.91] }
+            else if transit { [348354.8, 478475.72, 26067.8] }
+            else { [342172.25, 494720.12, 26862.68] };
+        seen.insert(start, (Mover::new(origin, true), None));
+        let mut queue = VecDeque::from([start]);
+        let mut found = None;
+        let mut nearest = (f32::MAX, start);
+        let mut best_shot = (f32::NEG_INFINITY, start);
+        let mut clear_shot = None;
+        while let Some(key) = queue.pop_front() {
+            let mover: Mover = seen[&key].0.clone();
+            let p = mover.position;
+            let d = (p[0]-goal[0]).hypot(p[1]-goal[1]);
+            if d < nearest.0 { nearest = (d, key); }
+            if d < 500.0 && found.is_none() {
+                found = Some(key);
+                if transit || west { break; }
+            }
+            let shot_distance = (p[0]-target[0]).hypot(p[1]-target[1]);
+            if !transit && !west && shot_distance < 24_000.0 && shot_distance > 8_500.0 {
+                let start_z = p[2] + 1000.0;
+                let steps = (shot_distance / 100.0).ceil() as usize;
+                let mut clearance = f32::INFINITY;
+                for step in 1..steps {
+                    let t = step as f32 / steps as f32;
+                    let x = p[0] + (target[0]-p[0])*t;
+                    let y = p[1] + (target[1]-p[1])*t;
+                    let z = start_z + (target[2]-start_z)*t;
+                    if let Some(floor) = ground.terrain.floor_at(x,y) {
+                        clearance = clearance.min(z-floor.height);
+                    }
+                }
+                if clearance > best_shot.0 { best_shot = (clearance, key); }
+                if clearance > 150.0 && clear_shot.is_none() { clear_shot = Some(key); }
+            }
+            if seen.len() > 15_000 { break; }
+            for (dx,dy) in [(-1,-1),(-1,0),(-1,1),(0,-1),(0,1),(1,-1),(1,0),(1,1)] {
+                let next = (key.0+dx,key.1+dy);
+                if !(660..=780).contains(&next.0) || !(920..=1030).contains(&next.1)
+                    || seen.contains_key(&next) { continue; }
+                let target = [next.0 as f32 * 500.0, next.1 as f32 * 500.0];
+                let count = ((target[0]-p[0]).hypot(target[1]-p[1])/40.0).ceil().max(1.0) as usize;
+                let delta = [(target[0]-p[0])/count as f32,
+                    (target[1]-p[1])/count as f32,0.0];
+                let mut candidate = mover.clone();
+                let mut bad = false;
+                for _ in 0..count {
+                    candidate.update(delta, &scene);
+                    let at = candidate.position;
+                    let distance_home = (at[0]-home[0]).hypot(at[1]-home[1]);
+                    if candidate.state == State::Dead || at[2] < 23000.0
+                        || ((transit || west) && distance_home < transit_min_radius)
+                        || (!transit && !west && distance_home < 8300.0) {
+                        bad = true; break;
+                    }
+                }
+                if bad || !candidate.on_ground
+                    || (candidate.position[0]-target[0]).hypot(candidate.position[1]-target[1]) > 160.0 { continue; }
+                seen.insert(next, (candidate, Some(key)));
+                queue.push_back(next);
+            }
+        }
+        println!("snowmane safe search visited={} found={found:?} nearest={nearest:?}", seen.len());
+        println!("snowmane shot search best={best_shot:?} clear={clear_shot:?}");
+        if let Some(mut key) = found {
+            let mut path = vec![key];
+            while let Some(parent) = seen[&key].1 { path.push(parent); key = parent; }
+            path.reverse();
+            let closest = path.iter().map(|key| {
+                let p = seen[key].0.position;
+                (p[0]-home[0]).hypot(p[1]-home[1])
+            }).fold(f32::INFINITY, f32::min);
+            println!("snowmane found path closest to home={closest:.0}");
+            for (i,key) in path.into_iter().enumerate() {
+                let p = seen[&key].0.position;
+                let kind = if transit { "transit" } else { "safe" };
+                println!("snowmane {kind} path {i}: ({:.0},{:.0},{:.0})",p[0],p[1],p[2]);
+            }
+        }
+        if let Some(mut key) = clear_shot {
+            let mut path = vec![key];
+            while let Some(parent) = seen[&key].1 { path.push(parent); key = parent; }
+            path.reverse();
+            for (i,key) in path.into_iter().enumerate() {
+                let p = seen[&key].0.position;
+                println!("snowmane shot path {i}: ({:.0},{:.0},{:.0})",p[0],p[1],p[2]);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "read-only original IceWorld script; requires KQ8_GAME_DIR"]
+    fn iceworld_snowmane_original_script() {
+        let game = game_install();
+        let world = World::open(&game, "IceWorld").unwrap();
+        let (source, bytes) = world.load("snowmane.cs").unwrap().unwrap();
+        println!("snowmane original script source={source}\n{}", String::from_utf8_lossy(&bytes));
+    }
+
+    #[test]
+    #[ignore = "read-only original IceWorld pickup inventory; requires KQ8_GAME_DIR"]
+    fn iceworld_snowmane_available_supplies() {
+        let game = game_install();
+        let world = World::open(&game, "IceWorld").unwrap();
+        let mut log = Log::create("iceworld-snowmane-supplies").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        for item in &objects.items.objects {
+            if item.kind.to_ascii_lowercase().contains("water")
+                || item.kind.to_ascii_lowercase().contains("crystal")
+                || item.kind.to_ascii_lowercase().contains("strength")
+                || item.kind.to_ascii_lowercase().contains("invulnerable")
+                || item.kind.to_ascii_lowercase().contains("clarity") {
+                println!("iceworld supply {} {} qty={} place={:?}",
+                    item.name, item.kind, item.quantity, item.place);
+            }
+        }
+        for door in &objects.doors {
+            if door.chest.is_some() {
+                println!("iceworld chest {} at {:?} contents={:?}",
+                    door.placement.name, door.placement.position, door.chest);
+            }
+        }
+        for actor in &objects.animated {
+            let placed = &objects.placed[actor.placed].0;
+            if actor.source_file.to_ascii_lowercase().contains("icebrl")
+                || placed.name.to_ascii_lowercase().contains("icebarel") {
+                println!("iceworld barrel {} at {:?} source={} script={:?}",
+                    placed.name, placed.position, actor.source_file, actor.script);
+            }
+        }
+        for (placed, _, _) in &objects.placed {
+            if placed.name.to_ascii_lowercase().contains("bar")
+                || placed.name.to_ascii_lowercase().contains("brl") {
+                println!("iceworld placed barrel {} at {:?}", placed.name, placed.position);
+            }
+        }
+        for clickable in &objects.clickables {
+            if clickable.name.to_ascii_lowercase().contains("icebarel") {
+                println!("iceworld clickable barrel {} at {:?} script={:?}",
+                    clickable.name, clickable.placement.position, clickable.script);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "read-only original tower collision; requires KQ8_GAME_DIR"]
+    fn iceworld_tower_supply_barrel_path() {
+        use std::collections::{HashMap, VecDeque};
+        use kq8_core::connor_mover::{Mover, Scene, State};
+        let game = game_install();
+        let world = World::open(&game, "IceWorld").unwrap();
+        let mut log = Log::create("iceworld-tower-supply-path").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        let scene = Scene::new(&ground.terrain, &objects.buildings, &objects.objects);
+        let origin = [317618.53_f32, 439578.1_f32, 29608.0_f32];
+        let target = [318480.0_f32, 436641.0_f32];
+        let mut seen = HashMap::new();
+        seen.insert((0_i32,0_i32), (Mover::new(origin,true), None));
+        let mut queue = VecDeque::from([(0_i32,0_i32)]);
+        let mut found = None;
+        let mut nearest = (f32::INFINITY, (0,0));
+        while let Some(key) = queue.pop_front() {
+            let mover: Mover = seen[&key].0.clone();
+            let p = mover.position;
+            let d = (p[0]-target[0]).hypot(p[1]-target[1]);
+            if d < nearest.0 { nearest=(d,key); }
+            if d < 350.0 { found=Some(key); break; }
+            if seen.len()>3000 { break; }
+            for (dx,dy) in [(-1,-1),(-1,0),(-1,1),(0,-1),(0,1),(1,-1),(1,0),(1,1)] {
+                let next=(key.0+dx,key.1+dy);
+                if !(-18..=12).contains(&next.0) || !(-18..=20).contains(&next.1)
+                    || seen.contains_key(&next) { continue; }
+                let at=[origin[0]+next.0 as f32*250.0,origin[1]+next.1 as f32*250.0];
+                let steps=((at[0]-p[0]).hypot(at[1]-p[1])/35.0).ceil().max(1.0) as usize;
+                let delta=[(at[0]-p[0])/steps as f32,(at[1]-p[1])/steps as f32,0.0];
+                let mut candidate=mover.clone();
+                let mut bad=false;
+                for _ in 0..steps {
+                    candidate.update(delta,&scene);
+                    if candidate.state==State::Dead || candidate.position[2]<28500.0 {
+                        bad=true;break;
+                    }
+                }
+                if bad || !candidate.on_ground
+                    || (candidate.position[0]-at[0]).hypot(candidate.position[1]-at[1])>100.0 { continue; }
+                seen.insert(next,(candidate,Some(key)));
+                queue.push_back(next);
+            }
+        }
+        if found.is_none() && nearest.0 < 1000.0 { found = Some(nearest.1); }
+        println!("tower barrel path visited={} found={found:?} nearest={nearest:?}",seen.len());
+        if let Some(mut key)=found {
+            let mut path=vec![key];
+            while let Some(parent)=seen[&key].1 {path.push(parent);key=parent;}
+            path.reverse();
+            for (i,key) in path.into_iter().enumerate() {
+                println!("tower barrel path {i}: {:?}",seen[&key].0.position);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "read-only far pond terrain probe; requires KQ8_GAME_DIR"]
+    fn iceworld_far_pond_north_escape() {
+        use kq8_core::connor_mover::{Mover, Scene, State};
+        let game = game_install();
+        let world = World::open(&game, "IceWorld").unwrap();
+        let mut log = Log::create("iceworld-far-pond-north-escape").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        let scene = Scene::new(&ground.terrain, &objects.buildings, &objects.objects);
+        for delta in [[0.0,100.0,0.0],[-50.0,87.0,0.0],[50.0,87.0,0.0]] {
+            let mut mover = Mover::new([361301.28,498510.1,26025.0],true);
+            for step in 1..=160 {
+                mover.update(delta,&scene);
+                if step%20==0 || mover.state==State::Dead {
+                    println!("pond escape delta={delta:?} step={step} pos={:?} state={:?} grounded={}",
+                        mover.position,mover.state,mover.on_ground);
+                }
+                if mover.state==State::Dead {break;}
+            }
+        }
+        for pivot in [60,80,100,120] {
+            let mut mover = Mover::new([361301.28,498510.1,26025.0],true);
+            for _ in 0..pivot { mover.update([-50.0,87.0,0.0],&scene); }
+            println!("pond west pivot={pivot} at={:?}",mover.position);
+            for step in 1..=120 {
+                mover.update([-100.0,0.0,0.0],&scene);
+                if step%20==0 || mover.state==State::Dead {
+                    let p=mover.position;
+                    let distance=(p[0]-362147.0).hypot(p[1]-489918.0);
+                    println!("pond west pivot={pivot} step={step} pos={p:?} home={distance:.0} state={:?}",mover.state);
+                }
+                if mover.state==State::Dead {break;}
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "read-only IceWorld tower-to-castle path; requires KQ8_GAME_DIR"]
+    fn iceworld_tower_to_castle_west_path() {
+        use std::cmp::Reverse;
+        use std::collections::{BinaryHeap, HashMap, HashSet};
+        use kq8_core::connor_mover::{Mover, Scene, State};
+        type Cell = (i32,i32,i32);
+        let game = game_install();
+        let world = World::open(&game,"IceWorld").unwrap();
+        let mut log = Log::create("iceworld-tower-castle-west").unwrap();
+        let ground = load_ground(&game,&world,&mut log).unwrap();
+        let objects = load_objects(&game,&world,&ground.terrain,&mut log,None,None);
+        let scene = Scene::new(&ground.terrain,&objects.buildings,&objects.objects);
+        for y in (445100..=445800).step_by(100) {
+            let row = (315000..=316500).step_by(100).map(|x| {
+                ground.terrain.floor_at(x as f32,y as f32)
+                    .map(|floor| format!("{:.0}/{:.2}",floor.height,floor.normal[2]))
+                    .unwrap_or_else(|| "none".into())
+            }).collect::<Vec<_>>();
+            println!("castle west cliff y={y} x315000..316500: {}",row.join(" "));
+        }
+        let landing = std::env::var_os("KQ8_CASTLE_LANDING").is_some();
+        let origin = if std::env::var_os("KQ8_CASTLE_WEST_APPROACH").is_some() {
+            [308456.88_f32,450009.1_f32,22680.01_f32]
+        } else if landing {
+            [311653.5_f32,451701.84_f32,23720.545_f32]
+        } else {
+            [322395.12_f32,437718.88_f32,29096.0_f32]
+        };
+        let goal = if std::env::var_os("KQ8_CASTLE_WEST_APPROACH").is_some() {
+            [286391.0_f32,438828.0_f32,17774.0_f32]
+        } else {
+            [308395.0_f32,450219.0_f32,22500.0_f32]
+        };
+        let at = |x:i32,y:i32| [origin[0]+x as f32*500.0,origin[1]+y as f32*500.0];
+        let h = |x:i32,y:i32| {
+            let p=at(x,y);
+            (p[0]-goal[0]).hypot(p[1]-goal[1]).round() as i64
+        };
+        let start=(0,0,(origin[2]/500.0).round() as i32);
+        let mut known=HashMap::<Cell,(Mover,Option<Cell>,i64)>::new();
+        known.insert(start,(Mover::new(origin,true),None,0));
+        let mut pending=BinaryHeap::from([Reverse((h(0,0),0,start))]);
+        let mut closed=HashSet::new();
+        let mut found=None;
+        let mut nearest=(f32::INFINITY,start);
+        while let Some(Reverse((_,g,key)))=pending.pop() {
+            if !closed.insert(key) {continue;}
+            let mover: Mover=known[&key].0.clone();
+            let p=mover.position;
+            let d=(p[0]-goal[0]).hypot(p[1]-goal[1]);
+            if d<nearest.0 {nearest=(d,key);}
+            if d<750.0 && (p[2]-goal[2]).abs()<1500.0 {found=Some(key);break;}
+            if closed.len()>30000 {break;}
+            for (dx,dy) in [(-1,-1),(-1,0),(-1,1),(0,-1),(0,1),(1,-1),(1,0),(1,1)] {
+                let (nx,ny)=(key.0+dx,key.1+dy);
+                let target=at(nx,ny);
+                if !(275000.0..=340000.0).contains(&target[0])
+                    || !(415000.0..=470000.0).contains(&target[1]) {continue;}
+                let steps=((target[0]-p[0]).hypot(target[1]-p[1])/40.0).ceil().max(1.0) as usize;
+                let delta=[(target[0]-p[0])/steps as f32,(target[1]-p[1])/steps as f32,0.0];
+                let mut candidate=mover.clone();
+                let mut bad=false;
+                for _ in 0..steps {
+                    candidate.update(delta,&scene);
+                    if candidate.state==State::Dead || candidate.position[2]<15000.0
+                        || (!landing && (444800.0..=450000.0).contains(&candidate.position[1])
+                            && candidate.position[0]<315700.0) {
+                        bad=true;break;
+                    }
+                }
+                if bad || !candidate.on_ground
+                    || (candidate.position[0]-target[0]).hypot(candidate.position[1]-target[1])>180.0 {continue;}
+                let next=(nx,ny,(candidate.position[2]/500.0).round() as i32);
+                let next_g=g+((dx*dx+dy*dy) as f32).sqrt().mul_add(500.0,0.0) as i64;
+                if known.get(&next).is_some_and(|(_,_,old)| *old<=next_g) {continue;}
+                known.insert(next,(candidate,Some(key),next_g));
+                pending.push(Reverse((next_g+h(nx,ny),next_g,next)));
+            }
+        }
+        println!("tower castle west search expanded={} stored={} found={found:?} nearest={nearest:?}",closed.len(),known.len());
+        if let Some(mut key)=found {
+            let mut path=vec![key];
+            while let Some(parent)=known[&key].1 {path.push(parent);key=parent;}
+            path.reverse();
+            for (i,key) in path.into_iter().enumerate() {
+                println!("tower castle west path {i}: {:?}",known[&key].0.position);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn barren_fire_gem_west_lava_boundary() {
+        use kq8_core::connor_mover::{Mover, Scene, State};
+        use kq8_core::terrain_hazards::ONTOP;
+        use kq8_data::envinfo::{FAST_POISON, LIQUID};
+        let game = game_install();
+        let world = World::open(&game, "Barren").unwrap();
+        let mut log = Log::create("barren-fire-gem-west-lava").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        for y in (97000..=100000).step_by(200) {
+            let row: Vec<_> = (39000..=50000).step_by(500).map(|x| {
+                let flags = ground.terrain.flags_at(x as f32, y as f32);
+                let z = ground.terrain.floor_at(x as f32, y as f32)
+                    .map(|floor| floor.height.round() as i32);
+                format!("{x}:{flags:#x}/{z:?}")
+            }).collect();
+            println!("Barren Fire Gem west-lava y={y}: {}", row.join(" "));
+        }
+        let scene = Scene::new(&ground.terrain, &[], &[]);
+        for (name, path) in [
+            ("north-700", vec![[48831.0, 98700.0], [47831.0, 98700.0], [46831.0, 98700.0]]),
+            ("north-800", vec![[48831.0, 98800.0], [47831.0, 98800.0], [46831.0, 98800.0]]),
+            ("north-900", vec![[48831.0, 98900.0], [47831.0, 98900.0], [46831.0, 98900.0]]),
+            ("full-north-return", vec![[49000.0, 99000.0], [48000.0, 98900.0],
+                [47000.0, 98900.0], [46000.0, 98900.0], [45000.0, 98900.0],
+                [44000.0, 98900.0], [43000.0, 98900.0], [42000.0, 98900.0],
+                [40831.0, 98900.0], [39831.0, 97398.0]]),
+        ] {
+            let mut mover = Mover::new(if name == "full-north-return" {
+                [49687.0, 99244.0, 214.0]
+            } else {
+                [49022.0, 98557.0, 129.0]
+            }, true);
+            let mut bad = None;
+            for target in path {
+                let start = mover.position;
+                let dx = target[0] - start[0];
+                let dy = target[1] - start[1];
+                let n = (dx.hypot(dy) / 25.0).ceil() as usize;
+                for _ in 0..n {
+                    mover.update([dx / n as f32, dy / n as f32, 0.0], &scene);
+                    let at = mover.position;
+                    let flags = ground.terrain.flags_at(at[0], at[1]);
+                    let fire = flags & FAST_POISON != 0 && ground.terrain.floor_at(at[0], at[1])
+                        .is_some_and(|floor| if flags & ONTOP != 0 {
+                            floor.height - at[2] >= -100.0
+                        } else {
+                            flags & LIQUID != 0 && floor.height - at[2] >= 250.0
+                        });
+                    if fire || mover.state == State::Dead {
+                        bad = Some((at, flags));
+                        break;
+                    }
+                }
+                if bad.is_some() { break; }
+            }
+            println!("Barren Fire Gem west-lava candidate {name}: end {:?}, bad {bad:?}", mover.position);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn iceworld_arrival_to_griffin_trap_mover_route() {
+        use kq8_core::connor_mover::{Mover, Scene, State};
+        use std::{cmp::Reverse, collections::{BinaryHeap, HashMap, HashSet}};
+        type Cell = (i32, i32, i32);
+        const STEP: f32 = 500.0;
+        // Earned IceFirstSlope slot 73, beyond the lift's live collider.
+        const START: [f32; 3] = [304892.53, 302904.84, 16065.0];
+        const TARGET: [f32; 2] = [295000.0, 294000.0];
+        let game = game_install();
+        let world = World::open(&game, "IceWorld").unwrap();
+        let mut log = Log::create("iceworld-griffin-route").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        let scene = Scene::new(&ground.terrain, &objects.buildings, &objects.objects);
+        let at = |i: i32, j: i32| [START[0] + i as f32 * STEP, START[1] + j as f32 * STEP];
+        let key = |i: i32, j: i32, z: f32| (i, j, (z / 500.0).round() as i32);
+        let heuristic = |i: i32, j: i32| {
+            let p = at(i, j);
+            (p[0] - TARGET[0]).hypot(p[1] - TARGET[1]) as i32 * 2
+        };
+        let first = key(0, 0, START[2]);
+        let mut pending = BinaryHeap::from([Reverse((heuristic(0, 0), 0, first))]);
+        let mut movers = HashMap::from([(first, Mover::new(START, true))]);
+        let mut parents = HashMap::<Cell, Cell>::new();
+        let mut closed = HashSet::new();
+        let mut goal = None;
+        while let Some(Reverse((_, cost, current))) = pending.pop() {
+            if !closed.insert(current) { continue; }
+            let mover = movers[&current].clone();
+            if (mover.position[0] - TARGET[0]).hypot(mover.position[1] - TARGET[1]) < 750.0
+                && mover.on_ground {
+                goal = Some(current);
+                break;
+            }
+            if closed.len() >= 30000 { break; }
+            for (di, dj) in [(-1, 0), (1, 0), (0, -1), (0, 1),
+                (-1, -1), (-1, 1), (1, -1), (1, 1)] {
+                let (i, j) = (current.0 + di, current.1 + dj);
+                let [x, y] = at(i, j);
+                if !(280000.0..=315000.0).contains(&x)
+                    || !(275000.0..=310000.0).contains(&y) { continue; }
+                let mut next = mover.clone();
+                for _ in 0..20 {
+                    next.update([di as f32 * STEP / 20.0,
+                        dj as f32 * STEP / 20.0, 0.0], &scene);
+                    if next.state == State::Dead { break; }
+                }
+                if next.state == State::Dead { continue; }
+                for _ in 0..30 {
+                    if next.on_ground { break; }
+                    next.update([0.0; 3], &scene);
+                    if next.state == State::Dead { break; }
+                }
+                if next.state == State::Dead || !next.on_ground
+                    || (next.position[0] - x).hypot(next.position[1] - y) > STEP * 0.25 { continue; }
+                let neighbor = key(i, j, next.position[2]);
+                if closed.contains(&neighbor) || movers.contains_key(&neighbor) { continue; }
+                movers.insert(neighbor, next);
+                parents.insert(neighbor, current);
+                let new_cost = cost + 1000;
+                pending.push(Reverse((new_cost + heuristic(i, j), new_cost, neighbor)));
+            }
+        }
+        let nearest = closed.iter().min_by(|a, b| {
+            let dist = |cell: &Cell| {
+                let p = movers[cell].position;
+                (p[0] - TARGET[0]).hypot(p[1] - TARGET[1])
+            };
+            dist(a).total_cmp(&dist(b))
+        }).copied();
+        println!("Ice World Griffin route: expanded {}, goal {}, nearest {:?}",
+            closed.len(), goal.is_some(), nearest.map(|c| movers[&c].position));
+        if let Some(mut cell) = goal.or(nearest) {
+            let mut path = vec![movers[&cell].position];
+            while let Some(&previous) = parents.get(&cell) {
+                cell = previous;
+                path.push(movers[&cell].position);
+            }
+            path.reverse();
+            for (index, point) in path.iter().enumerate() {
+                println!("Ice World Griffin point {index}: ({:.0}, {:.0}, {:.0})",
+                    point[0], point[1], point[2]);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn iceworld_griffin_to_nymph_queen_ground_route() {
+        let game = game_install();
+        let world = World::open(&game, "IceWorld").unwrap();
+        let mut log = Log::create("iceworld-queen-route").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        // Earned GriffinNymph slot 74, after the one-shot scene returned control.
+        let start = [295437.28, 293830.9, 12593.105];
+        let target = [317657.0, 270468.0];
+        let (expanded, route) = gnome_height_route(&ground.terrain, &objects.buildings,
+            start, target, 19000.0, 1800.0);
+        println!("Ice World Nymph Queen route: expanded {expanded}, goal {}, points {}",
+            route.is_some(), route.as_ref().map_or(0, Vec::len));
+        if let Some(path) = route {
+            for (index, point) in path.iter().enumerate().step_by(4) {
+                println!("Ice World Nymph Queen point {index}: ({:.0}, {:.0}, {:.0})",
+                    point[0], point[1], point[2]);
+            }
+            println!("Ice World Nymph Queen last: {:?}", path.last());
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn iceworld_queen_building_west_edge_collision_scan() {
+        use kq8_core::{collide::BallStack, connor_mover::CONNOR_BOX};
+        let game = game_install();
+        let world = World::open(&game, "IceWorld").unwrap();
+        let mut log = Log::create("iceworld-queen-west-edge").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        let queen = objects.buildings.iter().find(|b| b.name.eq_ignore_ascii_case("queen")).unwrap();
+        println!("Queen building world box {:?}..{:?}", queen.world_min, queen.world_max);
+        let balls = BallStack::from_box(CONNOR_BOX.0, CONNOR_BOX.1);
+        for y in (268000..=291000).step_by(500) {
+            let y = y as f32;
+            let from = [314000.0, y, 17125.0];
+            let to = [316000.0, y, 17125.0];
+            let hit = gnome_segment_hit(&objects.buildings, &balls, from, to);
+            let floor = ground.terrain.floor_at(315000.0, y).map(|sample| sample.height);
+            println!("Queen west edge y {y:.0}: hit {hit:?}, terrain {floor:?}");
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn iceworld_crystal_dragon_south_edge_collision_scan() {
+        use kq8_core::{collide::BallStack, connor_mover::CONNOR_BOX};
+        let game = game_install();
+        let world = World::open(&game, "IceWorld").unwrap();
+        let mut log = Log::create("iceworld-crystal-dragon-entrance").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        let dragon = objects.buildings.iter().find(|b| b.name.eq_ignore_ascii_case("Cdragon")).unwrap();
+        let balls = BallStack::from_box(CONNOR_BOX.0, CONNOR_BOX.1);
+        println!("Cdragon world box {:?}..{:?}", dragon.world_min, dragon.world_max);
+        for x in (325000..=342000).step_by(500) {
+            let x = x as f32;
+            let from = [x, 317000.0, 22997.0];
+            let to = [x, 323000.0, 22997.0];
+            let hit = gnome_segment_hit(&objects.buildings, &balls, from, to);
+            let south = ground.terrain.floor_at(x, 317000.0).map(|f| f.height);
+            let north = ground.terrain.floor_at(x, 323000.0).map(|f| f.height);
+            println!("Cdragon south edge x {x:.0}: hit {hit:?}; terrain {south:?} -> {north:?}");
+        }
+        for y in (316000..=341000).step_by(1000) {
+            let y = y as f32;
+            for z in [22997.0, 26500.0] {
+                let west = gnome_segment_hit(&objects.buildings, &balls,
+                    [324500.0, y, z], [330500.0, y, z]);
+                let east = gnome_segment_hit(&objects.buildings, &balls,
+                    [343500.0, y, z], [337500.0, y, z]);
+                let west_floor = ground.terrain.floor_at(324500.0, y).map(|f| f.height);
+                let east_floor = ground.terrain.floor_at(343500.0, y).map(|f| f.height);
+                println!("Cdragon sides y {y:.0} z {z:.0}: west {west:?} (floor {west_floor:?}), east {east:?} (floor {east_floor:?})");
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn iceworld_crystal_lock_elevated_surfaces() {
+        use kq8_core::connor_mover::{MoverWorld, Scene};
+        let game = game_install();
+        let world = World::open(&game, "IceWorld").unwrap();
+        let mut log = Log::create("iceworld-crystal-lock-elevation").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        let scene = Scene::new(&ground.terrain, &objects.buildings, &objects.objects);
+        let lock = [337244.0_f32, 322225.0, 26337.0];
+        for object in objects.objects.iter().filter(|object|
+            (object.placement.position[0] - lock[0]).hypot(object.placement.position[1] - lock[1]) < 5000.0)
+        {
+            println!("cryslock nearby object {} at {:?} top {:.0} type {:#X}", object.name,
+                object.placement.position, object.placement.position[2] + object.max[2],
+                object.kind.collision_type);
+        }
+        let mut reachable = Vec::new();
+        let mut closest = (f32::INFINITY, [0.0; 3], String::new());
+        for x in (334000..=340000).step_by(250) {
+            for y in (319000..=328000).step_by(250) {
+                let (x, y) = (x as f32, y as f32);
+                if (x - lock[0]).hypot(y - lock[1]) > 3000.0 { continue; }
+                for top in [33000.0, 30000.0, 28000.0, 26000.0] {
+                    if let Some((hit, name)) = scene.line_hit([x, y, top], [x, y, 22000.0], 0x8, "") {
+                        let distance = ((x - lock[0]).powi(2) + (y - lock[1]).powi(2)
+                            + (hit[2] - lock[2]).powi(2)).sqrt();
+                        if distance < closest.0 { closest = (distance, hit, name.clone()); }
+                        if distance <= 2000.0 && !reachable.iter().any(|(at, _, _): &([f32; 3], f32, String)| *at == hit) {
+                            reachable.push((hit, distance, name));
+                        }
+                    }
+                }
+            }
+        }
+        reachable.sort_by(|a, b| a.1.total_cmp(&b.1));
+        println!("cryslock nearest collision surface: {:?}", closest);
+        println!("cryslock surfaces within script distance: {}", reachable.len());
+        for (at, distance, name) in reachable.iter().take(60) {
+            println!("cryslock surface ({:.0}, {:.0}, {:.0}) distance {:.0} on {}",
+                at[0], at[1], at[2], distance, name);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn iceworld_north_quest_scripts() {
+        let game = game_install();
+        let world = World::open(&game, "IceWorld").unwrap();
+        for region in ["IceWorld", "Snowexit", "Barren"] {
+            let region_world = World::open(&game, region).unwrap();
+            for (file, _, result) in region_world.entries_ending(".cs") {
+                let Ok(bytes) = result else { continue };
+                for (line_no, line) in String::from_utf8_lossy(&bytes).lines().enumerate() {
+                    if ["GryphKing::Free", "King::Rescued", "FireGem", "firegem::full", "MaskDoor::Open", "IceShard", "IceCrossbow", "IceLever", "FlameSword", "FlameBow", "GrateFall", "stateChangeNotify grate", "grateice", "LakeShore"]
+                        .iter().any(|needle| line.to_ascii_lowercase().contains(&needle.to_ascii_lowercase())) {
+                        println!("quest dependency {region}/{file}:{}: {line}", line_no + 1);
+                    }
+                }
+            }
+        }
+        let mut log = Log::create("iceworld-north-animation-cues").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        for actor in &objects.animated {
+            if objects.placed[actor.placed].0.name.eq_ignore_ascii_case("Icelord") {
+                println!("north Icelord current movement {}", actor.current);
+                for (name, loop_data, _) in &actor.movements {
+                    if !loop_data.cues.is_empty() {
+                        println!("north Icelord movement {name}: cues {:?}", loop_data.cues);
+                    }
+                }
+            }
+        }
+        for (name, script) in &objects.scripts {
+            for line in String::from_utf8_lossy(script).lines() {
+                if line.contains("KQCueEvent 201") || line.contains("KQCueEvent 202") {
+                    println!("north explicit cue in {name}: {line}");
+                }
+            }
+        }
+        for name in ["Conner.anm", "ilo_ustp.kqs", "ilo_stop.kqs", "c_kneel.kqs", "c_knlstp.kqs"] {
+            if let Some(Ok((source, bytes))) = world.load(name) {
+                println!("north animation {name} from {source}: {} bytes", bytes.len());
+                let text = String::from_utf8_lossy(&bytes);
+                for line in text.lines().filter(|line| line.to_ascii_lowercase().contains("kneel") || line.contains("201")) {
+                    println!("north animation {name}: {line}");
+                }
+            }
+        }
+        for name in ["icelord.cs", "iceLucTp.cs", "lucreto.cs", "sentry.cs", "ildorlok.cs", "lrdjail1.cs", "jaillock.cs", "jail.cs", "killOrc.cs", "control.cs", "icewater.cs", "grifking.cs", "snowQ.cs", "conStart.cs", "ILMSKDOR.cs", "pond.cs", "grate.cs", "orcjump.cs", "choice.cs", "icesword.cs", "DragQeen.cs",
+            "ilmskdr.cs", "trapdor.cs", "trapd.cs", "trapdor2.cs", "trapd2.cs",
+            "towrope1.cs", "towrope2.cs", "towrope3.cs", "towrope4.cs",
+            "ropeice1.cs", "ropeice2.cs", "ropetrp1.cs", "ropetrp2.cs",
+            "portaltp.cs", "telepad.cs",
+            "icelook1.cs", "tower3.cs", "portal2.cs", "snowexit.cs"]
+        {
+            match world.load(name) {
+                Some(Ok((source, bytes))) => {
+                    println!("north script {name} from {source}:");
+                    println!("{}", String::from_utf8_lossy(&bytes));
+                }
+                Some(Err(error)) => println!("north script {name}: {error}"),
+                None => println!("north script {name}: not in IceWorld"),
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn iceworld_north_entrance_inventory() {
+        let game = game_install();
+        let world = World::open(&game, "IceWorld").unwrap();
+        let mut log = Log::create("iceworld-north-entrance-inventory").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        let nearby = |p: [f32; 3]| (235000.0..=330000.0).contains(&p[0])
+            && (375000.0..=535000.0).contains(&p[1]);
+        for (p, _, unused) in &objects.placed {
+            if nearby(p.position) {
+                println!("north placed {} {:?} class {:?} shape {:?} unused {}",
+                    p.name, p.position, p.class, p.shape, unused);
+            }
+        }
+        for door in &objects.doors {
+            if nearby(door.placement.position) {
+                println!("north door {} {:?} script {:?} shape {}",
+                    door.placement.name, door.placement.position, door.script, door.shape);
+            }
+        }
+        for trap in &objects.traps {
+            if nearby(trap.settings.position) {
+                println!("north trap {} {:?} script {:?} box {:?}",
+                    trap.settings.name, trap.settings.position, trap.settings.script, trap.full_box());
+            }
+            println!("Ice World trap {} {:?} script {:?}",
+                trap.settings.name, trap.settings.position, trap.settings.script);
+        }
+        for (p, _, unused) in &objects.placed {
+            if !unused && (p.class.as_deref() == Some("KQPortal")
+                || p.name.to_ascii_lowercase().contains("rope")) {
+                println!("Ice World connector {} {:?} class {:?}", p.name, p.position, p.class);
+            }
+        }
+        for building in &objects.buildings {
+            if nearby(building.world_min) || nearby(building.world_max) {
+                println!("north building {} {:?}..{:?}",
+                    building.name, building.world_min, building.world_max);
+            }
+            if (200000.0..=240000.0).contains(&building.world_min[0])
+                && (400000.0..=450000.0).contains(&building.world_min[1]) {
+                println!("west rope building {} {:?}..{:?}",
+                    building.name, building.world_min, building.world_max);
+            }
+        }
+        use kq8_core::connor_mover::{MoverWorld, Scene};
+        let scene = Scene::new(&ground.terrain, &objects.buildings, &objects.objects);
+        for y in [430000.0, 434000.0, 438000.0, 440000.0, 442000.0, 446000.0, 450000.0] {
+            for x in [302000.0, 306000.0, 310000.0, 314000.0, 316000.0, 318000.0, 320000.0, 322000.0, 326000.0] {
+                let floor = ground.terrain.floor_at(x, y).map(|sample| sample.height);
+                let support = scene.line_hit([x, y, 45000.0], [x, y, 0.0], 0x8, "");
+                println!("north tower grid ({x:.0},{y:.0}) terrain {floor:?} first support {support:?}");
+            }
+        }
+        for y in [414000.0, 418000.0, 420000.0, 422000.0, 426000.0, 430000.0] {
+            for x in [212000.0, 216000.0, 218000.0, 220000.0, 222000.0, 224000.0, 228000.0, 232000.0] {
+                let floor = ground.terrain.floor_at(x, y).map(|sample| sample.height);
+                let support = scene.line_hit([x, y, 45000.0], [x, y, 0.0], 0x8, "");
+                println!("west rope grid ({x:.0},{y:.0}) terrain {floor:?} first support {support:?}");
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn iceworld_pond_script_study() {
+        let game = game_install();
+        let world = World::open(&game, "IceWorld").unwrap();
+        for name in ["pond.cs", "pondtrap.cs", "portal6.cs", "icewater.cs", "icesword.cs"] {
+            if let Some(result) = world.load(name) {
+                let (source, bytes) = result.unwrap();
+                println!("{name} from {source}:\n{}", String::from_utf8_lossy(&bytes));
+            } else {
+                println!("{name}: absent");
+            }
+        }
+        for name in ["newWorld.cs", "worldinv.cs"] {
+            if let Some(result) = world.load(name) {
+                let (source, bytes) = result.unwrap();
+                println!("{name} from {source}:");
+                for (line, text) in String::from_utf8_lossy(&bytes).lines().enumerate() {
+                    if ["pond", "rock", "firegem", "icesord", "flame"]
+                        .iter().any(|needle| text.to_ascii_lowercase().contains(needle)) {
+                        println!("{}: {text}", line + 1);
+                    }
+                }
+            } else {
+                println!("{name}: absent");
+            }
+        }
+        let mut log = Log::create("iceworld-pond-placement-study").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        let relevant = |name: &str| ["pond", "ice", "rock", "sord", "flame"]
+            .iter().any(|needle| name.to_ascii_lowercase().contains(needle));
+        for (placed, _, unused) in &objects.placed {
+            if relevant(&placed.name) || placed.name.eq_ignore_ascii_case("teleport") {
+                println!("placed {} at {:?} class {:?} unused {unused}",
+                    placed.name, placed.position, placed.class);
+            }
+        }
+        for trap in &objects.traps {
+            if relevant(&trap.settings.name) {
+                println!("trap {} at {:?} script {:?}",
+                    trap.settings.name, trap.settings.position, trap.settings.script);
+            }
+        }
+        for object in &objects.objects {
+            if relevant(&object.name) {
+                println!("solid {} at {:?} type {:#x}",
+                    object.name, object.placement.position, object.kind.collision_type);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn find_original_fire_gem_and_ice_sword_scripts() {
+        let game = game_install();
+        for name in kq8_data::game_dir::WORLDS {
+            let world = World::open(&game, name).unwrap();
+            for (file, source, result) in world.entries_ending(".cs") {
+                let bytes = result.unwrap();
+                for (number, line) in String::from_utf8_lossy(&bytes).lines().enumerate() {
+                    let lower = line.to_ascii_lowercase();
+                    if ["firegem", "icesword", "icesord"]
+                        .iter().any(|needle| lower.contains(needle)) {
+                        println!("{name}/{file} {source}:{}: {line}", number + 1);
+                    }
+                }
+            }
+        }
+        let world = World::open(&game, "Barren").unwrap();
+        if let Some(result) = world.load("firegem.cs") {
+            let (source, bytes) = result.unwrap();
+            println!("Barren firegem.cs from {source}:\n{}", String::from_utf8_lossy(&bytes));
+        }
+        let mut log = Log::create("barren-fire-gem-placement-study").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        for (placed, _, unused) in &objects.placed {
+            if placed.name.to_ascii_lowercase().contains("firegem") {
+                println!("Barren placed {} at {:?} class {:?} unused {unused}",
+                    placed.name, placed.position, placed.class);
+            }
+        }
+        if std::env::var_os("KQ8_BARREN_FIRE_GEM_HEIGHT_SCAN").is_some() {
+            use kq8_core::connor_mover::GroundLookup;
+            let target = [133578.0_f32, 229616.0_f32];
+            println!("Barren Fire Gem terrain {:?}, flags {:#x}",
+                ground.terrain.floor_at(target[0], target[1]),
+                ground.terrain.flags_at(target[0], target[1]));
+            for building in &objects.buildings {
+                if building.world_min[0] <= target[0] + 20000.0
+                    && building.world_max[0] >= target[0] - 20000.0
+                    && building.world_min[1] <= target[1] + 20000.0
+                    && building.world_max[1] >= target[1] - 20000.0 {
+                    println!("Barren Fire Gem nearby building {} {:?}..{:?}",
+                        building.name, building.world_min, building.world_max);
+                }
+            }
+            for trap in &objects.traps {
+                let b = trap.full_box();
+                if b.0[0] <= target[0] + 20000.0 && b.1[0] >= target[0] - 20000.0
+                    && b.0[1] <= target[1] + 20000.0 && b.1[1] >= target[1] - 20000.0 {
+                    println!("Barren Fire Gem nearby trap {} {:?}", trap.settings.name, b);
+                }
+            }
+            for (placed, _, _) in &objects.placed {
+                if (placed.position[0] - target[0]).abs() <= 10000.0
+                    && (placed.position[1] - target[1]).abs() <= 10000.0 {
+                    println!("Barren Fire Gem nearby object {} {:?}", placed.name, placed.position);
+                }
+            }
+            for y in (210000..=245000).step_by(2500) {
+                let row: Vec<_> = (115000..=150000).step_by(2500).map(|x| {
+                    let at = [x as f32, y as f32];
+                    let terrain = ground.terrain.floor_at(at[0], at[1])
+                        .map(|floor| floor.height.round() as i32);
+                    let building = objects.buildings.iter().filter_map(|building| {
+                        building.line_hit([at[0], at[1], 30000.0],
+                            [at[0], at[1], -1000.0]).map(|point| point[2].round() as i32)
+                    }).max();
+                    format!("{x}:{terrain:?}/{building:?}")
+                }).collect();
+                println!("Barren Fire Gem heights y={y}: {}", row.join(" "));
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn iceworld_return_icy_liquid_scan() {
+        use kq8_core::connor_mover::{GroundLookup, Mover, Scene};
+        let game = game_install();
+        let world = World::open(&game, "IceWorld").unwrap();
+        let mut log = Log::create("iceworld-return-icy-liquid-scan").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        let scene = Scene::new(&ground.terrain, &objects.buildings, &objects.objects);
+        let settings = kq8_core::terrain_hazards::Settings::from_vars(&objects.vars);
+        println!("ice scan map x=254000..259500 step=100; '.' dry, '_' depth<150, '~' depth<250, 'X' lethal");
+        for y in (466_000..=471_500).step_by(100) {
+            let mut row = String::new();
+            for x in (254_000..=259_500).step_by(100) {
+                let mut mover = Mover::new([x as f32, y as f32, 29_070.0], true);
+                for _ in 0..20 { mover.update([0.0; 3], &scene); }
+                let mark = match GroundLookup::water(&ground.terrain, x as f32, y as f32) {
+                    Some((surface, flags)) if settings.source(flags).is_some() => {
+                        let depth = surface - mover.position[2];
+                        if depth >= kq8_core::terrain_hazards::DAMAGE_DEPTH { 'X' }
+                        else if depth >= 150.0 { '~' } else { '_' }
+                    }
+                    _ => '.',
+                };
+                row.push(mark);
+            }
+            println!("ice scan y={y} {row}");
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn iceworld_open_grate_floor_scan() {
+        use kq8_core::connor_mover::{Mover, Scene, State};
+        let game = game_install();
+        let world = World::open(&game, "IceWorld").unwrap();
+        let mut log = Log::create("iceworld-open-grate-floor-scan").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        for (placed, _, _) in &objects.placed {
+            if matches!(placed.name.to_ascii_lowercase().as_str(), "grate" | "grateice") {
+                println!("placed {} at {:?}", placed.name, placed.position);
+            }
+        }
+        let remaining: Vec<_> = objects.objects.iter()
+            .filter(|o| !matches!(o.name.to_ascii_lowercase().as_str(), "grate" | "grateice"))
+            .cloned().collect();
+        let scene = Scene::new(&ground.terrain, &objects.buildings, &remaining);
+        for x in (268_500..=273_500).step_by(250) {
+            for y in (495_000..=499_000).step_by(250) {
+                let mut mover = Mover::new([x as f32, y as f32, 36_904.0], true);
+                for _ in 0..30 {
+                    mover.update([0.0; 3], &scene);
+                    if mover.state == State::Dead { break; }
+                }
+                if mover.on_ground && mover.position[2] > 35_000.0 {
+                    println!("upper floor x={x} y={y} z={:.0}", mover.position[2]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn iceworld_crystal_lock_height_route() {
+        use kq8_core::connor_mover::{GroundLookup, Mover, Scene, State};
+        use std::{cmp::Reverse, collections::{BinaryHeap, HashMap, HashSet}};
+        // Collision response depends on the direction used to enter a cell.
+        type Cell = (i32, i32, i32, u8);
+        const LIMIT: usize = 30000;
+        let mode = std::env::var("KQ8_ICE_ROUTE").unwrap_or_default();
+        let limit = if matches!(mode.as_str(), "pond_to_castle_back" | "castle_back_dry" | "frosty_bend_to_dragon" | "dragon_north_return" | "dragon_south_to_trap" | "dragon_trap_to_south" | "guard_floor_to_jail" | "guard_floor_to_rope" | "grate_floor_to_rope") { 120000 } else { LIMIT };
+        let north = matches!(mode.as_str(), "north" | "north_gate" | "north_rope" | "north_west_rope" | "north_top_gate" | "north_castle_back" | "east_ramp_to_tower" | "east_tower_to_pond" | "east_tower_to_switch" | "east_lower_to_switch2" | "east_lower_to_exterior" | "east_exterior_to_pond" | "pond_to_castle_back" | "pond_bend_detour" | "castle_back_dry" | "frosty_bend_to_dragon" | "dragon_north_return" | "castle_top_to_jail" | "castle_top_to_jail_door" | "guard_floor_to_jail" | "guard_floor_to_rope" | "grate_floor_to_rope" | "rock_to_lever" | "chest_to_lever");
+        let (start, target, step, bounds, goal_radius, label) = if mode == "east_lower_to_exterior" {
+            ([320743.2, 438091.75, 29608.0], [322472.0, 437715.0], 250.0,
+                [318000.0, 326000.0, 433000.0, 443000.0], 500.0, "east tower lower exit")
+        } else if mode == "east_exterior_to_pond" {
+            ([322419.4, 437698.84, 29096.0], [361091.0, 499737.0], 1000.0,
+                [300000.0, 390000.0, 425000.0, 530000.0], 1800.0, "east tower exterior to frozen pond")
+        } else if mode == "pond_bend_detour" {
+            ([258291.81, 421648.9, 16453.57], [257371.0, 430397.0], 500.0,
+                [248000.0, 265000.0, 418000.0, 437000.0], 650.0, "south lake bend around Frosty")
+        } else if mode == "castle_back_dry" {
+            ([257333.28, 451071.8, 26443.547], [270872.0, 504422.0], 1000.0,
+                [225000.0, 310000.0, 430000.0, 540000.0], 1500.0, "castle rear rope without liquid hazard")
+        } else if mode == "frosty_bend_to_dragon" {
+            ([252775.3, 425816.94, 17245.943], [270400.6, 409583.4], 500.0,
+                [245000.0, 275000.0, 400000.0, 430000.0], 800.0, "Frosty bend to crystal dragon")
+        } else if mode == "dragon_north_return" {
+            ([270447.72, 409281.1, 11414.427], [286776.0, 391658.0], 500.0,
+                [265000.0, 295000.0, 380000.0, 415000.0], 1000.0, "Dragon north shore return")
+        } else if mode == "dragon_south_to_trap" {
+            ([331782.0, 339774.0, 23253.0], [333722.0, 301324.0], 1000.0,
+                [320000.0, 345000.0, 295000.0, 345000.0], 1200.0, "Dragon south shore to old trap")
+        } else if mode == "dragon_trap_to_south" {
+            ([333298.62, 301123.88, 19134.35], [331782.0, 339774.0], 500.0,
+                [320000.0, 345000.0, 295000.0, 345000.0], 1000.0, "Dragon trap back to south shore")
+        } else if mode == "castle_top_to_jail" {
+            ([270924.7, 503393.34, 36776.0], [270927.0, 488965.0], 500.0,
+                [265000.0, 276000.0, 484000.0, 507000.0], 800.0, "castle upper corridor to jail trap")
+        } else if mode == "castle_top_to_jail_door" {
+            ([270928.7, 488710.7, 36776.0], [274095.0, 488150.0], 250.0,
+                [267000.0, 278000.0, 484000.0, 493000.0], 600.0, "upper corridor to Gryphking jail lock")
+        } else if mode == "guard_floor_to_jail" {
+            ([268329.0, 480983.34, 31365.0], [274390.0, 489404.0], 500.0,
+                [255000.0, 285000.0, 465000.0, 515000.0], 900.0, "guard floor to Gryphking jail door")
+        } else if mode == "guard_floor_to_rope" {
+            ([268329.0, 480983.34, 31365.0], [270872.0, 504422.0], 500.0,
+                [255000.0, 285000.0, 465000.0, 515000.0], 900.0, "guard floor to castle rear rope")
+        } else if mode == "grate_floor_to_rope" {
+            ([271811.2, 497842.5, 31656.0], [270872.0, 504422.0], 500.0,
+                [255000.0, 285000.0, 465000.0, 515000.0], 900.0, "grate floor to castle rear rope")
+        } else if mode == "rock_to_lever" {
+            ([274006.0, 491110.0, 31656.0], [275407.0, 496714.0], 250.0,
+                [267000.0, 281000.0, 485000.0, 501000.0], 500.0, "castle Rock to Ice Lever box")
+        } else if mode == "chest_to_lever" {
+            ([280131.0, 499232.0, 31656.0], [275006.0, 496610.0], 250.0,
+                [273000.0, 283000.0, 493000.0, 503000.0], 450.0, "Lord's Chest to open Lever passage")
+        } else if mode == "pond_to_castle_back" {
+            ([361243.72, 498657.34, 26025.0], [270872.0, 504422.0], 1000.0,
+                [180000.0, 390000.0, 400000.0, 540000.0], 1700.0, "frozen pond to castle rear rope")
+        } else if mode == "east_lower_to_switch2" {
+            ([318467.7, 436633.7, 29608.0], [321100.0, 438081.0], 250.0,
+                [316000.0, 324000.0, 433000.0, 442000.0], 400.0, "east tower lower switch")
+        } else if mode == "east_tower_to_switch" {
+            ([318472.0, 439715.0, 33960.0], [319642.0, 434086.0], 250.0,
+                [315000.0, 323000.0, 430000.0, 442000.0], 500.0, "east watchtower trapdoor switch")
+        } else if mode == "east_tower_to_pond" {
+            ([318472.0, 439715.0, 33960.0], [361091.0, 499737.0], 1000.0,
+                [300000.0, 390000.0, 425000.0, 530000.0], 1800.0, "east watchtower to frozen pond")
+        } else if mode == "east_ramp_to_tower" {
+            ([307664.53, 461763.56, 25177.488], [318472.0, 440120.0], 500.0,
+                [290000.0, 340000.0, 425000.0, 480000.0], 1000.0, "east ramp to watchtower")
+        } else if mode == "north_castle_back" {
+            ([270400.6, 409583.4, 11481.8], [270872.0, 504422.0], 1000.0,
+                [180000.0, 360000.0, 400000.0, 540000.0], 1500.0, "north castle back rope")
+        } else if mode == "north_top_gate" {
+            ([219252.84, 420632.7, 30900.0], [270785.0, 484800.0], 1000.0,
+                [180000.0, 320000.0, 400000.0, 510000.0], 3000.0, "north upper castle gate")
+        } else if mode == "north_west_rope" {
+            ([270400.6, 409583.4, 11481.8], [219828.0, 420633.0], 1000.0,
+                [180000.0, 310000.0, 390000.0, 470000.0], 1500.0, "north western rope")
+        } else if mode == "north_rope" {
+            ([270400.6, 409583.4, 11481.8], [318472.0, 440120.0], 1000.0,
+                [240000.0, 340000.0, 400000.0, 530000.0], 1500.0, "north tower rope")
+        } else if mode == "north_gate" {
+            ([299592.66, 484641.25, 26446.992], [270785.0, 484800.0], 1000.0,
+                [180000.0, 340000.0, 470000.0, 530000.0], 3000.0, "north castle gate")
+        } else if north {
+            ([270400.6, 409583.4, 11481.8], [270785.0, 484800.0], 1000.0,
+                [240000.0, 340000.0, 400000.0, 500000.0], 3000.0, "north castle")
+        } else {
+            ([337731.8, 318497.8, 22997.0], [337244.0, 322225.0], 500.0,
+                [322000.0, 347000.0, 300000.0, 350000.0], 1750.0, "crystal lock")
+        };
+        // The exit's original walking animation moves about 72 units per
+        // update. Tiny synthetic steps can slip through a BSP corner that
+        // ordinary bound movement cannot traverse.
+        let segment_steps = if mode == "east_lower_to_exterior" { 5 }
+            else if north || matches!(mode.as_str(), "dragon_south_to_trap" | "dragon_trap_to_south") { 20 } else { 10 };
+        let game = game_install();
+        let world = World::open(&game, "IceWorld").unwrap();
+        let mut log = Log::create("iceworld-crystal-lock-route").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        // This saved lower-floor route begins beside the live switch. Its
+        // opened state still collides; the adjacent opened door does not.
+        let switch_boxes: Vec<kq8_core::collide::BoxCollider> = if mode == "east_lower_to_exterior" {
+            objects.doors.iter().filter(|door| door.placement.name.eq_ignore_ascii_case("trapswt2"))
+                .filter_map(|door| door.bounds.map(|(min, max)| kq8_core::collide::BoxCollider {
+                    name: door.placement.name.clone(), min, max,
+                    placement: kq8_core::collide::Placement {
+                        rotation: kq8_data::objects::rotation(door.placement.angles),
+                        position: door.placement.position,
+                    },
+                    kind: kq8_core::collide::ColliderKind {
+                        collision_type: door.collider_type, collision_mask: door.collider_mask,
+                        ball_stack: false, keep_on_ground: false,
+                    },
+                })).collect()
+        } else { Vec::new() };
+        if mode == "east_lower_to_exterior" { assert_eq!(switch_boxes.len(), 1); }
+        // The return flight creates these five colliders at runtime. They are
+        // absent from a fresh World::open, but present in earned slot 155.
+        let south_dragon_boxes = if matches!(mode.as_str(), "dragon_south_to_trap" | "dragon_trap_to_south") {
+            let mut boxes = objects.objects.clone();
+            for (name, position, heading) in [
+                ("Box1", [334057.0, 341600.0, 23252.0], -2.4),
+                ("Box2", [334057.0, 341600.0, 24252.0], -2.4),
+                ("Box3", [333307.0, 343350.0, 24252.0], -2.4),
+                ("Box4", [333105.0, 339247.0, 23252.0], 1.27),
+                ("Box5", [336150.0, 339557.0, 23252.0], -2.4),
+            ] {
+                boxes.push(kq8_core::collide::BoxCollider {
+                    name: name.into(), min: [-1000.0, -1010.0, 0.0],
+                    max: [990.0, 1010.0, 1660.0],
+                    placement: kq8_core::collide::Placement {
+                        position, rotation: kq8_data::objects::rotation([0.0, 0.0, heading]),
+                    },
+                    kind: kq8_core::collide::ColliderKind {
+                        collision_type: 0xD021, collision_mask: 0,
+                        ball_stack: false, keep_on_ground: false,
+                    },
+                });
+            }
+            boxes
+        } else { Vec::new() };
+        let chest_boxes = if mode == "chest_to_lever" {
+            let mut boxes = objects.objects.clone();
+            boxes.push(kq8_core::collide::BoxCollider {
+                name: "Clicker15b".into(), min: [-250.0, -250.0, -10.0],
+                max: [250.0, 250.0, 2000.0],
+                placement: kq8_core::collide::Placement {
+                    position: [276718.0, 497557.0, 31655.0],
+                    rotation: kq8_data::objects::rotation([0.0, 0.0, 0.0]),
+                },
+                kind: kq8_core::collide::ColliderKind {
+                    collision_type: 0x1, collision_mask: 0,
+                    ball_stack: false, keep_on_ground: false,
+                },
+            });
+            boxes
+        } else { Vec::new() };
+        let route_objects = if matches!(mode.as_str(), "dragon_south_to_trap" | "dragon_trap_to_south") { &south_dragon_boxes }
+            else if mode == "chest_to_lever" { &chest_boxes }
+            else if matches!(mode.as_str(), "east_exterior_to_pond" | "pond_to_castle_back" | "pond_bend_detour" | "castle_back_dry" | "frosty_bend_to_dragon" | "dragon_north_return" | "castle_top_to_jail" | "castle_top_to_jail_door" | "guard_floor_to_jail" | "guard_floor_to_rope" | "grate_floor_to_rope" | "rock_to_lever" | "chest_to_lever") { &objects.objects }
+            else { &switch_boxes };
+        let live_characters = if mode == "chest_to_lever" {
+            vec![kq8_core::collide::CylinderCollider {
+                name: "Henchman".into(), position: [277434.0, 498923.0, 31665.0],
+                box_shape: None,
+                collision_type: 0x4042, collision_mask: 0x807, radius: 850.0,
+                height: 2000.0,
+            }]
+        } else if mode == "pond_bend_detour" {
+            vec![kq8_core::collide::CylinderCollider {
+                name: "fsboys3".into(), position: [254630.0, 426214.0, 17649.785],
+                box_shape: None,
+                collision_type: 0x42, collision_mask: 0x281f, radius: 600.0, height: 1830.0,
+            }]
+        } else { Vec::new() };
+        let mut scene = Scene::new(&ground.terrain, &objects.buildings, route_objects);
+        scene.characters = &live_characters;
+        if mode == "grate_floor_to_rope" {
+            for x in (269000..=270000).step_by(100) {
+                let mut probe = Mover::new([x as f32, 485890.0, 31656.0], true);
+                let mut wall = None;
+                for _ in 0..60 {
+                    let report = probe.update([0.0, -25.0, 0.0], &scene);
+                    if let Some(hit) = report.hits.iter().find(|hit| hit.hit.what == "Cstlkeep" && hit.hit.normal[2].abs() < 0.5) {
+                        wall = Some((probe.position[1], hit.hit.normal));
+                        break;
+                    }
+                }
+                println!("grate wall scan x={x}: final {:?}, first keep contact {:?}", probe.position, wall);
+            }
+        }
+        let hazard_settings = kq8_core::terrain_hazards::Settings::from_vars(&objects.vars);
+        let has_liquid_hazard = |point: [f32; 3]| {
+            let Some((surface, flags)) = GroundLookup::water(&ground.terrain, point[0], point[1]) else { return false };
+            let depth = if flags & kq8_core::terrain_hazards::ONTOP != 0 {
+                surface - point[2] >= -100.0
+            } else {
+                flags & kq8_data::envinfo::LIQUID != 0
+                    && surface >= point[2] + kq8_core::terrain_hazards::DAMAGE_DEPTH
+            };
+            depth && flags as u16 & !kq8_core::terrain_hazards::CONNOR_IMMUNITY != 0
+                && hazard_settings.source(flags).is_some()
+        };
+        let at = |i: i32, j: i32| [start[0] + i as f32 * step, start[1] + j as f32 * step];
+        let key = |i: i32, j: i32, z: f32, direction: u8| (i, j, (z / 500.0).round() as i32, direction);
+        let heuristic = |i: i32, j: i32| {
+            let [x, y] = at(i, j);
+            ((x - target[0]).hypot(y - target[1]) / step * 1000.0) as i32
+        };
+        let first = key(0, 0, start[2], 8);
+        let mut pending = BinaryHeap::from([Reverse((heuristic(0, 0), 0, first))]);
+        let mut movers = HashMap::from([(first, Mover::new(start, true))]);
+        let mut costs = HashMap::from([(first, 0)]);
+        let mut parents = HashMap::<Cell, Cell>::new();
+        let mut closed = HashSet::new();
+        let mut goal = None;
+        while let Some(Reverse((_, cost, current))) = pending.pop() {
+            if costs.get(&current) != Some(&cost) { continue; }
+            if !closed.insert(current) { continue; }
+            let mover = movers[&current].clone();
+            let target_height = match mode.as_str() {
+                "north_rope" => Some(28975.0_f32),
+                "east_ramp_to_tower" => Some(28975.0_f32),
+                "east_tower_to_pond" => Some(26010.0_f32),
+                "east_exterior_to_pond" => Some(26010.0_f32),
+                "pond_to_castle_back" => Some(31365.0_f32),
+                "castle_back_dry" => Some(31365.0_f32),
+                "frosty_bend_to_dragon" => Some(11482.0_f32),
+                "dragon_north_return" => Some(7395.0_f32),
+                "dragon_south_to_trap" => Some(19200.0_f32),
+                "dragon_trap_to_south" => Some(23253.0_f32),
+                "castle_top_to_jail" => Some(36775.0_f32),
+                "castle_top_to_jail_door" => Some(36775.0_f32),
+                "guard_floor_to_jail" => Some(36775.0_f32),
+                "guard_floor_to_rope" => Some(31365.0_f32),
+                "grate_floor_to_rope" => Some(31365.0_f32),
+                "rock_to_lever" => Some(31656.0_f32),
+                "chest_to_lever" => Some(31656.0_f32),
+                "pond_bend_detour" => Some(19330.0_f32),
+                "east_tower_to_switch" => Some(33771.0_f32),
+                "east_lower_to_switch2" => Some(29422.0_f32),
+                "east_lower_to_exterior" => Some(29096.0_f32),
+                "north_west_rope" => Some(25910.0_f32),
+                "north_top_gate" => Some(31641.0_f32),
+                "north_castle_back" => Some(31786.0_f32),
+                _ => None,
+            };
+            if mover.on_ground && (mover.position[0] - target[0]).hypot(mover.position[1] - target[1]) < goal_radius
+                && target_height.is_none_or(|z| (mover.position[2] - z).abs() < 1500.0) {
+                goal = Some(current);
+                break;
+            }
+            if closed.len() >= limit { break; }
+            if mode == "pond_to_castle_back" && closed.len() % 20000 == 0 {
+                println!("Ice World {label} search: {} states, at {:?}", closed.len(), mover.position);
+            }
+            for (direction, (di, dj)) in [(-1, 0), (1, 0), (0, -1), (0, 1),
+                (-1, -1), (-1, 1), (1, -1), (1, 1)].into_iter().enumerate() {
+                let (i, j) = (current.0 + di, current.1 + dj);
+                let [x, y] = at(i, j);
+                if !(bounds[0]..=bounds[1]).contains(&x) || !(bounds[2]..=bounds[3]).contains(&y) { continue; }
+                let mut next = mover.clone();
+                let mut building_wall = false;
+                let mut liquid_hazard = false;
+                for _ in 0..segment_steps {
+                    let report = next.update([di as f32 * step / segment_steps as f32,
+                        dj as f32 * step / segment_steps as f32, 0.0], &scene);
+                    if matches!(mode.as_str(), "castle_back_dry" | "frosty_bend_to_dragon" | "dragon_north_return" | "dragon_south_to_trap" | "dragon_trap_to_south") && has_liquid_hazard(next.position) {
+                        liquid_hazard = true;
+                        break;
+                    }
+                    building_wall |= report.hits.iter().any(|hit| {
+                        let selected = mode == "east_lower_to_exterior" && hit.hit.what.eq_ignore_ascii_case("tower3")
+                            || matches!(mode.as_str(), "pond_to_castle_back" | "pond_bend_detour" | "castle_back_dry" | "frosty_bend_to_dragon" | "dragon_north_return" | "dragon_south_to_trap" | "dragon_trap_to_south" | "castle_top_to_jail" | "grate_floor_to_rope" | "rock_to_lever" | "chest_to_lever")
+                                && objects.buildings.iter().any(|b| b.name == hit.hit.what);
+                        selected && hit.hit.normal[2].abs() < 0.5
+                    });
+                    if next.state == State::Dead { break; }
+                }
+                if next.state == State::Dead || building_wall || liquid_hazard { continue; }
+                for _ in 0..20 {
+                    if next.on_ground { break; }
+                    next.update([0.0; 3], &scene);
+                    if next.state == State::Dead { break; }
+                }
+                if next.state == State::Dead || !next.on_ground
+                    || (next.position[0] - x).hypot(next.position[1] - y) > step * 0.35 { continue; }
+                let neighbor = key(i, j, next.position[2], direction as u8);
+                let new_cost = cost + if di == 0 || dj == 0 { 1000 } else { 1414 };
+                if closed.contains(&neighbor)
+                    || new_cost >= *costs.get(&neighbor).unwrap_or(&i32::MAX) { continue; }
+                movers.insert(neighbor, next);
+                parents.insert(neighbor, current);
+                costs.insert(neighbor, new_cost);
+                pending.push(Reverse((new_cost + heuristic(i, j), new_cost, neighbor)));
+            }
+        }
+        let nearest = closed.iter().min_by(|a, b| {
+            let distance = |cell: &Cell| {
+                let p = movers[cell].position;
+                (p[0] - target[0]).hypot(p[1] - target[1])
+            };
+            distance(a).total_cmp(&distance(b))
+        }).copied();
+        if mode == "pond_to_castle_back" {
+            let at_rope_height = closed.iter().filter(|cell| {
+                (movers[cell].position[2] - 31365.0).abs() < 1500.0
+            }).min_by(|a, b| {
+                let distance = |cell: &Cell| {
+                    let p = movers[cell].position;
+                    (p[0] - target[0]).hypot(p[1] - target[1])
+                };
+                distance(a).total_cmp(&distance(b))
+            });
+            let extent = closed.iter().fold([f32::INFINITY, f32::NEG_INFINITY,
+                f32::INFINITY, f32::NEG_INFINITY], |mut range, cell| {
+                let p = movers[cell].position;
+                range[0] = range[0].min(p[0]);
+                range[1] = range[1].max(p[0]);
+                range[2] = range[2].min(p[1]);
+                range[3] = range[3].max(p[1]);
+                range
+            });
+            println!("Ice World {label} reachable extent {extent:?}; nearest rope-height {:?}",
+                at_rope_height.map(|cell| movers[cell].position));
+        }
+        println!("Ice World {label} route: expanded {}, limit reached {}, goal {}, nearest {:?}",
+            closed.len(), closed.len() >= limit, goal.is_some(), nearest.map(|c| movers[&c].position));
+        if let Some(mut cell) = goal.or(nearest) {
+            let mut cells = vec![cell];
+            while let Some(&previous) = parents.get(&cell) {
+                cell = previous;
+                cells.push(cell);
+            }
+            cells.reverse();
+            for (index, cell) in cells.iter().enumerate() {
+                let point = movers[cell].position;
+                println!("Ice World {label} point {index}: ({:.0}, {:.0}, {:.0})",
+                    point[0], point[1], point[2]);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn iceworld_castle_lake_corner_collision() {
+        use kq8_core::connor_mover::{Mover, Scene};
+        let game = game_install();
+        let world = World::open(&game, "IceWorld").unwrap();
+        let mut log = Log::create("iceworld-castle-lake-corner").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        let scene = Scene::new(&ground.terrain, &objects.buildings, &objects.objects);
+        for (placed, _, unused) in &objects.placed {
+            if placed.name.eq_ignore_ascii_case("fsboys3") {
+                println!("castle lake fsboys3 placed at {:?}, unused {unused}", placed.position);
+            }
+        }
+        for actor in &objects.animated {
+            if objects.placed[actor.placed].0.name.eq_ignore_ascii_case("fsboys3") {
+                println!("castle lake fsboys3 actor: source {}, fight {:?}, ai {:?}",
+                    actor.source_file, actor.character.as_ref().and_then(|c| c.fight.as_ref()),
+                    actor.character.as_ref().map(|c| &c.ai));
+            }
+        }
+        for line in &objects.character_lines {
+            if line.to_ascii_lowercase().contains("fsboys3") {
+                println!("castle lake fsboys3 character line: {line}");
+            }
+        }
+        for (name, bytes) in &objects.scripts {
+            let script = String::from_utf8_lossy(bytes);
+            for line in script.lines().filter(|line| line.to_ascii_lowercase().contains("fsboys3")) {
+                println!("castle lake fsboys3 script {name}: {line}");
+            }
+        }
+        let target = [254371.0_f32, 426397.0_f32];
+        for (name, start) in [
+            ("live accepted point 125", [253580.0, 425602.0, 17270.0]),
+            ("live blocked point 126", [253832.0, 425975.0, 17331.0]),
+            ("search exact point 125", [253391.0, 425828.0, 17286.0]),
+        ] {
+            let mut mover = Mover::new(start, true);
+            let direction = [target[0] - start[0], target[1] - start[1]];
+            let length = direction[0].hypot(direction[1]);
+            println!("castle lake corner {name}: start {start:?}, target {target:?}");
+            for update in 1..=24 {
+                let previous = mover.position;
+                let report = mover.update([72.0 * direction[0] / length,
+                    72.0 * direction[1] / length, 0.0], &scene);
+                println!("castle lake corner {name} update {update}: {:?} on_ground {} state {:?} check {:?} hits {:?}",
+                    mover.position, mover.on_ground, mover.state, report.check,
+                    report.hits.iter().map(|hit| (hit.pass, hit.hit.what.as_str(), hit.result,
+                        hit.hit.position, hit.hit.normal)).collect::<Vec<_>>());
+                if (mover.position[0] - previous[0]).hypot(mover.position[1] - previous[1]) < 1.0 {
+                    break;
+                }
+            }
+        }
     }
 
     /// Diagnostic only: find possible turns through the installed interior
@@ -6796,6 +9305,203 @@ mod campaign_tests {
                 spot(min_i, min_j), spot(max_i, max_j), spot(closest_i, closest_j));
         }
         (closed.len(), None)
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn original_temple_tablet_to_sword_collision_route() {
+        use kq8_core::{collide::BallStack, connor_mover::CONNOR_BOX};
+        let game = game_install();
+        let world = World::open(&game, "temple1").unwrap();
+        let mut log = Log::create("temple-tablet-to-sword-collision-route").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        let balls = BallStack::from_box(CONNOR_BOX.0, CONNOR_BOX.1);
+        let start = [70226.0, 59792.0, 6106.0];
+        // The sword itself is not a walkable point; stop within click range.
+        let target = [108976.0, 76292.0];
+        let (expanded, route) = gnome_building_route(&objects.buildings, &balls, start, target);
+        println!("Temple tablet to sword: expanded {expanded} cells; turns {route:?}");
+        assert!(route.is_some(), "no same-height building-only route; inspect reachable extent before testing another lane");
+        let near = [105251.0, 76280.0, 5927.0];
+        let (local_expanded, local_route) = gnome_building_route(
+            &objects.buildings, &balls, near, [109001.0, 76280.0]
+        );
+        println!("Temple sword local approach: expanded {local_expanded} cells; turns {local_route:?}");
+        let sword_save = [105834.0, 76295.0, 6050.0];
+        for (label, target) in [
+            ("Truth Door", [100000.0, 99808.0]),
+            ("Temple 1 exit", [63128.0, 114512.0]),
+        ] {
+            let (expanded, route) = gnome_building_route(&objects.buildings, &balls, sword_save, target);
+            println!("Temple Sword to {label}: expanded {expanded} cells; turns {route:?}");
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn original_temple2_script_sources() {
+        let game = game_install();
+        let needle = std::env::var("KQ8_TEMPLE_SCRIPT_NEEDLE").unwrap_or_else(|_| "LightKey".into());
+        let needle = needle.to_ascii_lowercase();
+        let path = game.volume_path("temple2", "kq").unwrap();
+        let archive = kq8_data::VolArchive::open(&path).unwrap();
+        for entry in archive.entries().iter().filter(|entry| {
+            entry.name.to_ascii_lowercase().ends_with(".cs")
+        }) {
+            let data = archive.unpack(entry).unwrap();
+            let script = String::from_utf8_lossy(&data.data);
+            for (line_no, line) in script.lines().enumerate() {
+                if line.to_ascii_lowercase().contains(&needle) {
+                    println!("{}:{}: {}", entry.name, line_no + 1, line.trim());
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR pointing to the GOG installation"]
+    fn original_temple_sword_height_route() {
+        use kq8_core::connor_mover::{Mover, Scene, State};
+        use std::{cmp::Reverse, collections::{BinaryHeap, HashMap, HashSet}};
+        type Cell = (i32, i32, i32);
+        const STEP: f32 = 250.0;
+        const LIMIT: usize = 30000;
+        let game = game_install();
+        let scenario = std::env::var("KQ8_TEMPLE_ROUTE").unwrap_or_default();
+        let world_name = match scenario.split('_').next() {
+            Some("temple2") => "temple2",
+            Some("temple3") => "temple3",
+            Some("temple4") => "temple4",
+            _ => "temple1",
+        };
+        let world = World::open(&game, world_name).unwrap();
+        let mut log = Log::create("temple-sword-height-route").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        let scene = Scene::new(&ground.terrain, &objects.buildings, &[]);
+        let mut height_range = 5000.0..=9000.0;
+        let mut target_z = None;
+        let (start, target, x_bounds, y_bounds, radius) = match scenario.as_str() {
+            "temple2_leg" | "temple3_leg" | "temple4_leg" => {
+                let spec = std::env::var("KQ8_TEMPLE_LEG").expect("start X Y Z, goal X Y Z, radius");
+                let coords: Vec<f32> = spec.split_whitespace().map(|v| v.parse().unwrap()).collect();
+                let [x,y,z,tx,ty,tz,r] = coords[..] else { panic!("expected seven numbers") };
+                assert!(coords.iter().all(|c| c.is_finite()) && r > 0.0);
+                // Reject the unrelated terrain below a raised interior floor.
+                height_range = z.min(tz) - 1750.0..=z.max(tz) + 1750.0;
+                target_z = Some(tz);
+                ([x,y,z], [tx,ty], [x.min(tx)-30000.,x.max(tx)+30000.],
+                    [y.min(ty)-30000.,y.max(ty)+30000.], r)
+            }
+            "temple2_to_armor" => ([102494.0, 80849.0, 6050.0], [99925.0, 103331.0],
+                [75000.0, 120000.0], [70000.0, 119000.0], 1000.0),
+            "temple2_to_elixir" => ([102494.0, 80849.0, 6050.0], [81101.0, 102042.0],
+                [70000.0, 120000.0], [70000.0, 119000.0], 1000.0),
+            "temple2_to_elixir_guard_avoid" => ([102494.0, 80849.0, 6050.0], [81101.0, 102042.0],
+                [70000.0, 120000.0], [70000.0, 119000.0], 1000.0),
+            "temple1_sword_to_elixir_north" => ([105833.0, 76295.0, 6050.0], [100000.0, 89563.0],
+                [85000.0, 120000.0], [65000.0, 110000.0], 1000.0),
+            "temple1_sword_to_elixir_far" => ([105833.0, 76295.0, 6050.0], [100000.0, 94330.0],
+                [85000.0, 120000.0], [65000.0, 110000.0], 1000.0),
+            "temple1_first_elixir_to_far" => ([100635.0, 88642.0, 6050.0], [100000.0, 94330.0],
+                [85000.0, 115000.0], [82000.0, 105000.0], 1800.0),
+            "temple1_two_elixirs_to_spearchucker5" | "temple1_two_elixirs_to_spearchucker5_guard_avoid" =>
+                ([101483.0, 95434.0, 6050.0], [89269.0, 99817.0],
+                [80000.0, 110000.0], [85000.0, 110000.0], 2500.0),
+            "temple2_ramp_recover" => ([99226.0, 96245.0, 6481.0], [99925.0, 103331.0],
+                [95000.0, 104000.0], [94000.0, 106000.0], 1000.0),
+            "temple2_to_book" => ([102494.0, 80849.0, 6050.0], [122730.0, 70510.0],
+                [95000.0, 130000.0], [63000.0, 90000.0], 800.0),
+            "temple2_to_archon" => ([102494.0, 80849.0, 6050.0], [123145.0, 79200.0],
+                [65000.0, 160000.0], [50000.0, 145000.0], 3000.0),
+            "temple2_to_archon_safe" => ([102494.0, 80849.0, 6050.0], [123145.0, 79200.0],
+                [65000.0, 160000.0], [50000.0, 145000.0], 3000.0),
+            "west_to_north" => ([74043.0, 79088.0, 6050.0], [78201.0, 94446.0],
+                [60000.0, 92000.0], [73000.0, 107000.0], 500.0),
+            "north_to_exit" => ([77873.0, 94540.0, 6050.0], [64500.0, 112000.0],
+                [55000.0, 92000.0], [87000.0, 125000.0], 1000.0),
+            "exit_to_portal" => ([62290.0, 113100.0, 5538.0], [63009.0, 118364.0],
+                [56000.0, 70000.0], [109000.0, 122000.0], 500.0),
+            _ => ([105251.0, 76280.0, 5927.0], [106251.0, 76280.0],
+                [95000.0, 114000.0], [68000.0, 84000.0], 200.0),
+        };
+        let spot = |i: i32, j: i32| [start[0] + i as f32 * STEP, start[1] + j as f32 * STEP];
+        let key = |i: i32, j: i32, z: f32| (i, j, (z / 125.0).round() as i32);
+        let priority = |i: i32, j: i32, cost: i32| {
+            let [x, y] = spot(i, j);
+            cost + (((x - target[0]).hypot(y - target[1]) / STEP) * 1000.0) as i32
+        };
+        let first = key(0, 0, start[2]);
+        let mut pending = BinaryHeap::from([Reverse((priority(0, 0, 0), 0, first))]);
+        let mut movers = HashMap::from([(first, Mover::new(start, true))]);
+        let mut parents = HashMap::<Cell, Cell>::new();
+        let mut closed = HashSet::new();
+        let mut goal = None;
+        while let Some(Reverse((_, cost, current))) = pending.pop() {
+            if !closed.insert(current) { continue; }
+            let mover = movers[&current].clone();
+            let at = mover.position;
+            if (at[0] - target[0]).hypot(at[1] - target[1]) <= radius && mover.on_ground
+                && target_z.is_none_or(|z| (at[2] - z).abs() <= 750.) {
+                goal = Some(current);
+                break;
+            }
+            if closed.len() >= LIMIT { break; }
+            for (di, dj) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                let (i, j) = (current.0 + di, current.1 + dj);
+                let [x, y] = spot(i, j);
+                if !(x_bounds[0]..=x_bounds[1]).contains(&x) || !(y_bounds[0]..=y_bounds[1]).contains(&y) { continue; }
+                if scenario == "temple2_to_archon_safe"
+                    && ((x - 96355.0).hypot(y - 92153.0) < 9000.0
+                        || (x - 108611.0).hypot(y - 90738.0) < 3000.0)
+                { continue; }
+                // The terrain-only route tried to pass through the placed
+                // Roomhench1's solid cylinder near the western supplies.
+                if scenario == "temple2_to_elixir_guard_avoid"
+                    && (x - 78844.0).hypot(y - 99146.0) < 1100.0
+                { continue; }
+                if scenario == "temple1_two_elixirs_to_spearchucker5_guard_avoid"
+                    && [(92019.0, 92666.0), (91902.0, 91159.0)]
+                        .iter().any(|&(gx, gy)| (x - gx).hypot(y - gy) < 1900.0)
+                { continue; }
+                let mut next = mover.clone();
+                for _ in 0..3 {
+                    next.update([di as f32 * STEP / 3.0, dj as f32 * STEP / 3.0, 0.0], &scene);
+                    if next.state == State::Dead { break; }
+                }
+                if next.state == State::Dead { continue; }
+                for _ in 0..20 {
+                    if next.on_ground { break; }
+                    next.update([0.0; 3], &scene);
+                    if next.state == State::Dead { break; }
+                }
+                if next.state == State::Dead || !next.on_ground || !height_range.contains(&next.position[2])
+                    || (next.position[0] - x).hypot(next.position[1] - y) > STEP * 0.4 { continue; }
+                let neighbor = key(i, j, next.position[2]);
+                if closed.contains(&neighbor) || movers.contains_key(&neighbor) { continue; }
+                movers.insert(neighbor, next);
+                parents.insert(neighbor, current);
+                pending.push(Reverse((priority(i, j, cost + 1000), cost + 1000, neighbor)));
+            }
+        }
+        let nearest = closed.iter().min_by(|&&a, &&b| {
+            let distance = |cell: Cell| {
+                let point = movers[&cell].position;
+                (point[0] - target[0]).hypot(point[1] - target[1])
+            };
+            distance(a).total_cmp(&distance(b))
+        }).map(|cell| movers[cell].position);
+        println!("Temple height search ({target:?}): expanded {}, goal {}, nearest {nearest:?}", closed.len(), goal.is_some());
+        if let Some(mut cell) = goal {
+            let mut route = vec![movers[&cell].position];
+            while let Some(&parent) = parents.get(&cell) {
+                cell = parent;
+                route.push(movers[&cell].position);
+            }
+            route.reverse();
+            println!("Temple height route: {route:?}");
+        }
     }
 
     /// Diagnostic only: use Connor's existing mover to include floor changes
@@ -7369,7 +10075,12 @@ mod campaign_tests {
         assert!(active.world.requests.iter().any(|r| matches!(r, Request::CameraFollow { connor: false, .. })));
         assert!(active.world.requests.iter().any(|r| matches!(r, Request::Spawn { name, file, .. }
             if name.eq_ignore_ascii_case("pushbk2") && file.eq_ignore_ascii_case("pushbk2.kq"))));
-        assert!(active.world.requests.iter().any(|r| matches!(r, Request::ConnorSpecial { items, .. } if items == "one,stop")));
+        let connor = &objects.connor.as_ref().expect("Temple 2 Connor").1;
+        for name in ["hallight.anm/one", "hallight.anm/stop", "hallight.anm/three"] {
+            assert!(connor.movements.iter().any(|m| m.name.eq_ignore_ascii_case(name)), "missing {name}");
+        }
+        assert!(active.world.requests.iter().any(|r| matches!(r, Request::ConnorSpecial { items, .. }
+            if items == "AnimList=hallight.anm,AnimListOn,one,stop")));
         assert!(active.world.anims.iter().any(|a| a.player.name.eq_ignore_ascii_case("pushbk2") && !a.gone));
         let trace = active.world.trap_log.join("\n");
         assert!(!trace.contains("can't find 'booktrap'") && !trace.contains("no template"), "{trace}");
@@ -7449,7 +10160,7 @@ mod campaign_tests {
         let arrival = Arrival { no_name_from: 0, items: None, third_person_lists: None, exit_movement: None,
             kept_vars: active.scripts.vars.iter().filter(|(name, _)| name.starts_with("Gnome::"))
                 .map(|(name, value)| (name.to_string(), value.to_string())).collect(),
-            gone: Default::default(), corpse_skins: vec![], came_in: vec![], object_copies: vec![],
+            gone: Default::default(), corpse_shapes: vec![], corpse_skins: vec![], came_in: vec![], object_copies: vec![],
             states: Default::default(), prop_placements: saved_props, kept_maps: Default::default() };
         let restored = load_objects(&game, &world, &ground.terrain, &mut log, Some(arrival), None);
         let expected = active.world.place_of("boulder").unwrap();
@@ -7646,8 +10357,12 @@ mod campaign_tests {
         visitor.position = [x, y, z];
         assert_eq!(active.connor_moved(&visitor), ["bbdgtrap On Connor"]);
         active.update();
-        assert!(active.world.connor_dying);
-        assert!(active.world.connor_stats.unwrap().stats.dead());
+        assert_eq!(active.world.connor_stats.unwrap().stats.0[0], 0);
+        assert!(active.world.connor_dying && active.world.connor_death_entered);
+        assert!(active.world.requests.iter().any(|request| matches!(
+            request,
+            kq8_core::active::Request::ConnorDies { .. }
+        )));
     }
 
     /// The scales script changes all five river animators to material 161.
@@ -7723,7 +10438,7 @@ mod campaign_tests {
         let saved = ObjectCopy { file: "lucfire.kq".into(), name: "lucfire".into(),
             placement: Placement::at([0.0; 3]) };
         let arrival = Arrival { no_name_from: 0, items: None, third_person_lists: None,
-            exit_movement: None, kept_vars: vec![], gone: Default::default(), corpse_skins: vec![],
+            exit_movement: None, kept_vars: vec![], gone: Default::default(), corpse_shapes: vec![], corpse_skins: vec![],
             came_in: vec![], object_copies: vec![saved.clone()], states: Default::default(),
             prop_placements: Default::default(), kept_maps: Default::default() };
         let restored = load_objects(&game, &world, &ground.terrain, &mut log, Some(arrival), None);
@@ -8158,9 +10873,17 @@ mod campaign_tests {
         assert_eq!(gravity(&active), [true, false]);
         assert_eq!(active.world.anims[0].character.as_ref().unwrap().fight.as_ref().unwrap().stats.0[0], 2100);
 
-        decide(&mut active, [x, y + 1600., z + 1200.]);
+        let boundary = [x, y + 1600., z + 1200.];
+        for _ in 0..30 {
+            decide(&mut active, boundary);
+            if active.world.anims[0].character.as_ref().unwrap().ai.as_ref().unwrap().active {
+                break;
+            }
+            active.update();
+        }
         assert_eq!(visible(&active), [true, false]);
         let c = &mut active.world.anims[0];
+        assert!(c.character.as_ref().unwrap().ai.as_ref().unwrap().active);
         c.character.as_mut().unwrap().enter_move(&mut c.player, 0., false, "test moving form");
         assert_eq!(c.character.as_ref().unwrap().state, kq8_core::character::State::Move);
         decide(&mut active, [x, y + 1600., z + 1201.]);
@@ -8353,9 +11076,10 @@ mod trap_lookup_checks {
         assert_eq!(waiting.len(), 1);
         assert_eq!(waiting[0]["target"], "trptrp12");
         assert_eq!(waiting[0]["kind"], "KQCueEvent");
-        // The first callback ran at time zero; update() has now advanced the
-        // world clock by one tick, so the saved remaining interval is shorter.
-        assert!((waiting[0]["seconds_remaining"].as_f64().unwrap() + a.world.now() - 0.1).abs() < 1e-6);
+        // The callback ran at time zero. The save records the absolute
+        // deadline, which must still be after the current world clock.
+        let deadline: f64 = waiting[0]["deadline"].as_str().unwrap().parse().unwrap();
+        assert!(deadline > a.world.now() && (deadline - 0.1).abs() < 1e-6);
     }
 }
 
@@ -8398,7 +11122,7 @@ mod runtime_stat_default_checks {
         ];
         let arrival = Arrival { no_name_from: 12, items: None, third_person_lists: None, exit_movement: None, kept_vars: vec![],
             gone: ["zedprobe".into(), "belstnd1".into()].into_iter().collect(),
-            corpse_skins: vec![],
+            corpse_shapes: vec![], corpse_skins: vec![],
             came_in: vec!["boardpx.kq".into()], object_copies: copies.clone(), states: Default::default(),
             prop_placements: Default::default(), kept_maps: Default::default() };
         let objects = load_objects(&game, &world, &ground.terrain, &mut log, Some(arrival), None);
@@ -8422,7 +11146,7 @@ mod regional_item_checks {
 
     fn arrival(no_name_from: usize, items: Option<ItemLoad>) -> Arrival {
         Arrival { no_name_from, items, third_person_lists: None, exit_movement: None, kept_vars: vec![],
-            gone: Default::default(), corpse_skins: vec![], came_in: vec![], object_copies: vec![],
+            gone: Default::default(), corpse_shapes: vec![], corpse_skins: vec![], came_in: vec![], object_copies: vec![],
             states: Default::default(), prop_placements: Default::default(), kept_maps: Default::default() }
     }
 
@@ -8662,3 +11386,186 @@ mod spirit_trap_checks {
 #[cfg(test)]
 #[path = "secondary_tile_data_tests.rs"]
 mod secondary_tile_data_tests;
+
+#[cfg(test)]
+mod building_sightline_probes {
+    use super::*;
+
+    #[test]
+    #[ignore = "read-only Barren geometry diagnostic; requires KQ8_GAME_DIR"]
+    fn original_barbridg_ray_grid() {
+        let game = GameDir::open(std::env::var_os("KQ8_GAME_DIR").expect("set KQ8_GAME_DIR")).unwrap();
+        let world = World::open(&game, "Barren").unwrap();
+        let mut log = Log::create("barren-pyrod5-sightline").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        let bridge = objects.buildings.iter().find(|b| b.name.eq_ignore_ascii_case("barbridg"))
+            .expect("installed barbridg collider");
+        println!("barbridg bounds {:?}..{:?}", bridge.world_min, bridge.world_max);
+        let target = [146906.53, 99937.81, 700.0];
+        let raised_eye = [141226.0, 97624.0, 2193.0];
+        assert!(bridge.line_hit(raised_eye, target).is_some());
+        assert!(first_building(&objects.buildings, raised_eye,
+            [target[0], target[1], 1300.0]).is_none());
+        for (name, from) in [
+            ("bypass50", [140041.0, 96398.0, 1921.0]),
+            ("raised55", [141226.0, 97624.0, 2193.0]),
+        ] {
+            println!("observed {name} ray: barbridg={:?}; nearest={:?}",
+                bridge.line_hit(from, target), first_building(&objects.buildings, from, target));
+            for z in [700.0, 1000.0, 1300.0, 1600.0, 1900.0, 2200.0] {
+                let aimed = [target[0], target[1], z];
+                println!("observed {name} to target z={z:.0}: nearest={:?}",
+                    first_building(&objects.buildings, from, aimed));
+            }
+        }
+        for y in (96000..=108000).step_by(1000) {
+            let row: Vec<_> = (138000..=150000).step_by(1000).map(|x| {
+                let (x, y) = (x as f32, y as f32);
+                let floor = ground.terrain.floor_at(x, y).map(|sample| sample.height).unwrap_or(0.0);
+                let flags = ground.terrain.flags_at(x, y);
+                let eye = [x - 1200.0, y - 2100.0, floor + 1400.0];
+                let hit = first_building(&objects.buildings, eye, target);
+                format!("{x:.0}:{floor:.0}/{flags:#x}/{}", hit.as_ref().map_or(".", |(n, _)| n.as_str()))
+            }).collect();
+            println!("y={y} {}", row.join(" "));
+        }
+    }
+
+    #[test]
+    #[ignore = "read-only Temple 2 sightline diagnostic; requires KQ8_GAME_DIR"]
+    fn temple2_starthench1_pre_alert_sightlines() {
+        let game = GameDir::open(std::env::var_os("KQ8_GAME_DIR").expect("set KQ8_GAME_DIR")).unwrap();
+        let world = World::open(&game, "temple2").unwrap();
+        let mut log = Log::create("temple2-starthench1-sightline").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        let entry = [102494.0_f32, 80849.0];
+        let star = [103958.0_f32, 92659.0];
+        let entry_camera = [106239.0, 77538.0, 7450.0];
+        assert!(first_building(&objects.buildings, entry_camera,
+            [star[0], star[1], 7000.0]).is_some());
+        let mut supported = 0;
+        let mut in_range = 0;
+        let mut candidates = Vec::new();
+        for y in (76000..=99000).step_by(500) {
+            for x in (92000..=113000).step_by(500) {
+                let (x, y) = (x as f32, y as f32);
+                let distance = ((x - star[0]).powi(2) + (y - star[1]).powi(2)).sqrt();
+                if !(9300.0..=11700.0).contains(&distance) { continue; }
+                let floor = objects.buildings.iter().filter_map(|b| {
+                    b.line_hit([x, y, 8000.0], [x, y, 4500.0]).map(|p| p[2])
+                }).max_by(f32::total_cmp);
+                let Some(floor) = floor.filter(|z| (5900.0..=6200.0).contains(z)) else { continue; };
+                supported += 1;
+                let camera = [x + 3745.0, y - 3311.0, floor + 1400.0];
+                let clear = [6700.0, 7000.0, 7300.0].iter().any(|z| {
+                    first_building(&objects.buildings, camera, [star[0], star[1], *z]).is_none()
+                });
+                if !clear { continue; }
+                in_range += 1;
+                let from_entry = ((x - entry[0]).powi(2) + (y - entry[1]).powi(2)).sqrt();
+                candidates.push((from_entry, [x, y, floor], distance));
+            }
+        }
+        candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+        println!("Temple 2 Starthench1: supported pre-alert samples {supported}, clear rays {in_range}");
+        for (from_entry, at, from_star) in candidates.iter().take(20) {
+            println!("candidate at ({:.0},{:.0},{:.0}), from entry {:.0}, from Starthench1 {:.0}",
+                at[0], at[1], at[2], from_entry, from_star);
+        }
+        assert!(supported > 0, "Temple 2 search found no supported floor samples");
+    }
+
+    #[test]
+    #[ignore = "read-only Temple 2 bow sightline diagnostic; requires KQ8_GAME_DIR"]
+    fn temple2_henchbow1_separated_pre_alert_sightlines() {
+        let game = GameDir::open(std::env::var_os("KQ8_GAME_DIR").expect("set KQ8_GAME_DIR")).unwrap();
+        let world = World::open(&game, "temple2").unwrap();
+        let mut log = Log::create("temple2-henchbow1-sightline").unwrap();
+        let ground = load_ground(&game, &world, &mut log).unwrap();
+        let objects = load_objects(&game, &world, &ground.terrain, &mut log, None, None);
+        let entry = [102494.0_f32, 80849.0];
+        let bow = [96355.0_f32, 92153.0];
+        let star1 = [103958.0_f32, 92659.0];
+        let star2 = [90758.0_f32, 92262.0];
+        let mut supported = 0;
+        let mut separated = 0;
+        let mut candidates = Vec::new();
+        for y in (76000..=100000).step_by(500) {
+            for x in (90000..=113000).step_by(500) {
+                let (x, y) = (x as f32, y as f32);
+                let distance = |to: [f32; 2]| ((x - to[0]).powi(2) + (y - to[1]).powi(2)).sqrt();
+                let from_bow = distance(bow);
+                if !(8500.0..=11700.0).contains(&from_bow) { continue; }
+                let floor = objects.buildings.iter().filter_map(|b| {
+                    b.line_hit([x, y, 8000.0], [x, y, 4500.0]).map(|p| p[2])
+                }).max_by(f32::total_cmp);
+                let Some(floor) = floor.filter(|z| (5900.0..=6200.0).contains(z)) else { continue; };
+                supported += 1;
+                if distance(star1) <= 9300.0 || distance(star2) <= 9300.0 { continue; }
+                separated += 1;
+                let camera = [x + 3745.0, y - 3311.0, floor + 1400.0];
+                let target = [bow[0], bow[1], 7000.0];
+                if first_building(&objects.buildings, camera, target).is_some() ||
+                    first_building(&objects.buildings, [x, y, floor + 1000.0], target).is_some() {
+                    continue;
+                }
+                let from_entry = distance(entry);
+                candidates.push((from_entry, [x, y, floor], from_bow));
+            }
+        }
+        candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+        println!("Temple 2 henchbow1: supported samples {supported}, separated from both Starthench guards {separated}, clear camera and projectile rays {}", candidates.len());
+        for (from_entry, at, from_bow) in candidates.iter().take(20) {
+            println!("candidate at ({:.0},{:.0},{:.0}), from entry {:.0}, from henchbow1 {:.0}",
+                at[0], at[1], at[2], from_entry, from_bow);
+        }
+        assert!(supported > 0, "Temple 2 bow search found no supported floor samples");
+    }
+
+    fn first_building(
+        buildings: &[kq8_core::collide::BuildingCollider],
+        from: [f32; 3],
+        to: [f32; 3],
+    ) -> Option<(String, [f32; 3])> {
+        buildings.iter().filter_map(|b| {
+            let p = b.line_hit(from, to)?;
+            let dist = (0..3).map(|k| (p[k] - from[k]).powi(2)).sum::<f32>();
+            Some((b.name.clone(), p, dist))
+        }).min_by(|a, b| a.2.total_cmp(&b.2)).map(|(n, p, _)| (n, p))
+    }
+}
+
+#[cfg(test)]
+mod original_snowmane_supply_audit {
+    use super::*;
+
+    #[test]
+    #[ignore = "read-only original inventory/script audit; requires KQ8_GAME_DIR"]
+    fn original_clarity_and_invisible_sources() {
+        let game = GameDir::open(std::env::var_os("KQ8_GAME_DIR").expect("set KQ8_GAME_DIR")).unwrap();
+        for name in WORLDS {
+            let world = World::open(&game, name).unwrap();
+            for file in ["WorldInv.cs", "newWorld.cs"] {
+                let Some(Ok((source, bytes))) = world.load(file) else { continue };
+                for (line_number, line) in String::from_utf8_lossy(&bytes).lines().enumerate() {
+                    let lower = line.to_ascii_lowercase();
+                    if lower.contains("clarity") || lower.contains("invisible") {
+                        println!("{name}/{file} {source}:{}: {line}", line_number + 1);
+                    }
+                }
+            }
+        }
+        let ice = World::open(&game, "IceWorld").unwrap();
+        for (file, source, result) in ice.entries_ending(".cs") {
+            let bytes = result.unwrap();
+            for (line_number, line) in String::from_utf8_lossy(&bytes).lines().enumerate() {
+                let lower = line.to_ascii_lowercase();
+                if lower.contains("clarity") || lower.contains("invisible") {
+                    println!("IceWorld/{file} {source}:{}: {line}", line_number + 1);
+                }
+            }
+        }
+    }
+}

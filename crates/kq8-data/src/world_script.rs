@@ -7,6 +7,7 @@
 //! `kq/newworld.cs`, `kq/permwrld.cs`, Barren and IceWorld `newWorld.cs`):
 //!
 //! - Each line runs in order. `#` starts a comment.
+//!   Semicolons outside double quotes and parentheses separate commands.
 //! - A `$name` word that is not the first word of a line is replaced by
 //!   the variable's text, split into words again. A word in double quotes
 //!   stays one word. `$1`, `$2`... are the arguments of the running script.
@@ -230,6 +231,29 @@ fn split_words(line: &str) -> Vec<(String, bool)> {
     words
 }
 
+/// The live script reader treats a semicolon as a command boundary,
+/// including one at the start of a line. Quoted text and `( … )` keep
+/// their contents together (`anim-scripts.md` rule 18).
+fn split_script_commands(line: &str) -> Vec<&str> {
+    let mut commands = Vec::new();
+    let mut start = 0;
+    let mut quoted = None;
+    for (index, ch) in line.char_indices() {
+        match (quoted, ch) {
+            (Some('"'), '"') | (Some(')'), ')') => quoted = None,
+            (None, '"') => quoted = Some('"'),
+            (None, '(') => quoted = Some(')'),
+            (None, ';') => {
+                commands.push(&line[start..index]);
+                start = index + ch.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    commands.push(&line[start..]);
+    commands
+}
+
 /// Replaces `$name` words after the first (Q20 b). Unknown variables are
 /// returned as `Err` with their names.
 fn expand(words: &[(String, bool)], args: &[String], vars: &Vars) -> Result<Vec<String>, Vec<String>> {
@@ -267,7 +291,9 @@ fn run_script(name: &str, args: &[String], host: &mut dyn Host, out: &mut Script
     let text: String = bytes.iter().map(|&b| b as char).collect();
     let mut if_depth = 0usize;
     for (n, raw) in text.lines().enumerate() {
-        let line = raw.split('#').next().unwrap_or("").trim();
+        let source = raw.split('#').next().unwrap_or("");
+        for line in split_script_commands(source) {
+        let line = line.trim();
         let raw_words = split_words(line);
         let Some((first, _)) = raw_words.first() else { continue };
         let command = first.to_ascii_lowercase();
@@ -331,18 +357,9 @@ fn run_script(name: &str, args: &[String], host: &mut dyn Host, out: &mut Script
                 Some(value) => host.activate_persist_manager(value != 0),
                 None => out.bad_lines.push(format!("{at}: activatePersistMgr needs a whole number")),
             },
-            "loadkq" => match parse_load(&words[1..]) {
-                Ok((file, name_arg, position, angles, ignored_numbers)) => {
-                    let load = LoadKq {
-                        file,
-                        name: name_arg,
-                        position,
-                        angles,
-                        ignored_numbers,
-                        from: name.to_string(),
-                        line: n + 1,
-                        inside_if: if_depth > 0,
-                    };
+            "loadkq" => match parse_load_command(&words, name, n + 1) {
+                Ok(mut load) => {
+                    load.inside_if = if_depth > 0;
                     host.load(&load, &out.vars);
                     out.loads.push(load);
                 }
@@ -404,10 +421,24 @@ fn run_script(name: &str, args: &[String], host: &mut dyn Host, out: &mut Script
             }
             _ => run_script(first, &words[1..], host, out, depth + 1),
         }
+        }
     }
 }
 
 type Parsed = (String, LoadName, Option<[f32; 3]>, Option<[f32; 3]>, usize);
+
+/// Parse one already-expanded script command. Both the data-only asset
+/// scanner and the live ordered loader use this argument boundary.
+pub fn parse_load_command(words: &[String], from: &str, line: usize) -> Result<LoadKq, String> {
+    if !words.first().is_some_and(|w| w.eq_ignore_ascii_case("loadKQ")) {
+        return Err("expected loadKQ command".into());
+    }
+    let (file, name, position, angles, ignored_numbers) = parse_load(&words[1..])?;
+    Ok(LoadKq {
+        file, name, position, angles, ignored_numbers,
+        from: from.into(), line, inside_if: false,
+    })
+}
 
 fn parse_load(args: &[String]) -> Result<Parsed, String> {
     let file = args.first().ok_or("loadKQ without a file")?.to_string();
@@ -483,6 +514,18 @@ mod tests {
         fn new(files: Vec<(&'static str, &'static str)>) -> Self {
             TestHost { files, placed: Vec::new(), moves: Vec::new(), kq_values: Vec::new(), hidden: Vec::new(), gravity: Vec::new(), items: Vec::new(), persist: true, persistent_loads: Vec::new() }
         }
+    }
+
+    #[test]
+    fn semicolon_commands_run_after_a_leading_separator() {
+        assert_eq!(split_script_commands(";set A one;echo \"kept; together\";set B two"),
+            ["", "set A one", "echo \"kept; together\"", "set B two"]);
+        let mut host = TestHost::new(vec![("newworld.cs",
+            ";KQMonster::inventory world Mushroom 1 100 200 300;set Found $NewInvItem\n")]);
+        let result = run("newworld.cs", &mut host);
+        assert_eq!(result.item_commands, 1);
+        assert_eq!(result.vars.get("Found"), Some("item.1"));
+        assert_eq!(host.items, ["KQMonster::inventory world Mushroom 1 100 200 300"]);
     }
 
     impl Host for TestHost {

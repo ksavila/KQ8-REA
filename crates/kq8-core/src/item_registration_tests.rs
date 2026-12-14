@@ -188,6 +188,44 @@ fn saved_item_name_reattaches_through_active_registration_without_an_on_callback
 }
 
 #[test]
+fn two_distant_reloads_keep_one_plate_item_until_silent_reactivation() {
+    let scripts = [("plate.cs", "if test $2 == On\n set Test::entered $3\nendif\nif test $2 == Off\n set Test::left $3\nendif\n")];
+    let mut active = world(&scripts);
+    plate(&mut active, "plate", [0.; 3], 20., 512, "plate.cs");
+    active.console_command("KQMonster::inventory world Crystal 1 0 0 0", "test");
+    let name = active.scripts.vars.get("NewInvItem").unwrap().to_owned();
+    let names = std::collections::BTreeSet::from([name.to_ascii_lowercase()]);
+    assert_eq!(active.world.traps[0].inside, [name.as_str()]);
+    assert_eq!(active.scripts.vars.get("Test::entered"), Some(name.as_str()));
+
+    for _ in 0..2 {
+        let bytes = serde_json::to_vec(&(
+            &active.world.items.objects,
+            SavedTraps::capture(&active.world.traps),
+        )).unwrap();
+        let (objects, traps): (Vec<ItemObject>, SavedTraps) = serde_json::from_slice(&bytes).unwrap();
+        active = world(&scripts);
+        active.sync_item_activity([50_000., 0., 0.], 12_000., std::iter::empty());
+        plate(&mut active, "plate", [0.; 3], 20., 512, "plate.cs");
+        assert!(traps.restore_before_registration(&mut active.world.traps[0]).unwrap());
+        active.world.items.restore_objects(objects, 1, 0);
+        active.world.known.extend(names.clone());
+        assert_eq!(active.register_saved_item_contacts(), 1);
+        traps.restore_after_item_registration(&mut active.world.traps, &active.world.known, &names).unwrap();
+        assert!(active.world.traps[0].inside.is_empty());
+        assert_eq!(active.world.traps[0].pending_occupants, [name.as_str()]);
+        assert_eq!(active.scripts.vars.get("Test::entered"), None);
+        assert_eq!(active.scripts.vars.get("Test::left"), None);
+    }
+
+    active.sync_item_activity([0.; 3], 12_000., std::iter::empty());
+    assert_eq!(active.world.traps[0].inside, [name.as_str()]);
+    assert!(active.world.traps[0].pending_occupants.is_empty());
+    assert_eq!(active.scripts.vars.get("Test::entered"), None);
+    assert_eq!(active.scripts.vars.get("Test::left"), None);
+}
+
+#[test]
 fn nested_fresh_rock_drops_keep_each_commands_post_callback_new_inv_item() {
     let mut a = world(&[
         ("outer_plate.cs", "if test $2 == On\n set Test::outerVisitor $3\n set Test::outerBefore $NewInvItem\n KQMonster::dropItem Connor Rock 1000 0 0 0 0 0\n set Test::childAfter $NewInvItem\nendif\n"),

@@ -117,6 +117,7 @@ impl ConnorSim {
     pub fn leave_secondary_tile(&mut self) {
         let Some(t)=self.secondary_tile.take() else {return;};
         self.mover.end_tile_jump();self.walker.controller_owned_input=false;self.walker.auto=None;
+        self.walker.lean_allowed=true;
         if matches!(t.stage,Stage::Throwing) {self.rock=None;self.hands_off=false;self.secondary_calls.push(Call::RestoreProjectile(t.saved_projectile));}
         if t.kind==Kind::Barren {
             self.secondary_calls.push(Call::Line("KQMusic::pop mlava.aud".into()));
@@ -194,6 +195,10 @@ impl ConnorSim {
             _=>{}
         }
         self.secondary_highlight(false);
+        if kind==Kind::Barren && choice.exit {
+            self.leave_secondary_tile();
+            self.log.detail(format!("secondary tile Barren: exit landing released controller on update {}; queued original exit script",self.updates));
+        }
     }
     pub fn start_secondary_rock(&mut self,file:String,aim:[f32;3],previous:Option<String>)->bool {
         if !self.secondary_tile.as_ref().is_some_and(|t|t.kind==Kind::Swamp && matches!(t.stage,Stage::Keys)) || self.hands_off {return false;}

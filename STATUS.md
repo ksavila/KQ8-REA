@@ -1,5 +1,16 @@
 # STATUS
 
+## 2026-12-14 — M6 main campaign verified
+
+An automated Normal run linked New Game through all 12 regions,
+Lucreto, the ending and all 25 credits cards. The save audit matched
+880 handoffs including the finale. The Temple 2 book and Temple 3
+exit also passed separate reload checks. Some optional routes and
+original Windows fidelity comparisons still need coverage.
+
+See the [campaign report](docs/m6-region-evidence.md) and
+[automated replay instructions](scripts/m6-temples/README.md).
+
 ## 2026-11-26 M6 estimate: ~97% in the local working copy
 
 Automated play earned the Ice Crossbow and Fire Gem in one continuing campaign state, completed Archon's scene, returned through solved Barren routes, and saved at bridge 3's south bank with both items. The latest local run reports `RESULT: PASS`. Ice World's remaining puzzles, later quests and the ending remain unfinished, so ~97% is a rough phase estimate, not overall game completion. These latest M6 implementation changes and test artifacts are local and have not been published to GitHub main. The M6 goal is paused at the user's request.

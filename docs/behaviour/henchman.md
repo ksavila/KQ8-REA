@@ -220,25 +220,65 @@ separate from Daventry's `cdhm5` in rule 4, which plays once and ends.
    `getEndLoop Henchman $1 1`. `hench.anm` movement 25 maps `stop` to
    `hm_stop.kqs` with repeat switches `1 1`; `hm_bod10` and `hm_ice11`
    are play-once (`0 0`).
-2. The Special parser (`Mask.exe` `0x49b700`) moves its list cursor to
-   null when it reads the last word (`0x49b755–0x49b75d`) and starts
-   that word's movement (`0x49bebe–0x49becd`). It does **not** request
-   Wait at that point. Its movement-end handler (`0x49bef0`) processes
-   the next word if the ended name matches the current movement; only
-   with no word left does it request state 2, Wait (`0x49bf16–0x49bf4b`).
-   A repeating movement never ends (`anim-scripts.md` rule 10), so the
-   terminal `stop` cannot trigger that automatic Wait request. Without
-   another state request, the Henchman stays in Special.
-3. Once the cursor is null, Special's acceptance check (`0x49b530`)
-   would allow an **explicit** Wait request despite the repeating
-   movement. No such request appears in `LRDCHEST.CS` or `HENCH.CS`.
-   Ordinary attack and activation belong to Wait/Move: Special's update
-   vtable points at the generic state update `0x43d190`, while Wait's
-   update points at `0x476fe0`, which extends that update with combat
-   decisions (`character-movement.md` rules 20 and 23; `fighting.md`
-   rule 7). Thus the alarm-radius change alone cannot make this
-   Special-state Henchman fight.
+2. Special has already used its last list word when it starts `stop`,
+   but starting that word does **not** request Wait. It requests Wait
+   automatically only after the last movement ends. A repeating
+   movement never ends (`anim-scripts.md` rule 10), so the terminal
+   `stop` cannot itself finish Special.
+3. After `stop` starts, Special accepts an **explicit** Wait request
+   despite the repeating movement. Neither `LRDCHEST.CS` nor `HENCH.CS`
+   contains that command, but completion of Henchman's final speech
+   supplies the request under `talking.md` rule 13a (Q225 below).
+   Ordinary activation and attack run in Wait/Move, not Special
+   (`character-movement.md` rules 20 and 23; `fighting.md` rule 7).
+   Changing the alarm radius alone cannot make him fight during Special.
 4. `getEndLoop` reports movement ends to the chest as Cue 300; it does
    not end or replace a movement. The chest's Cue 300 branches name only
    Connor's `cn_ims01`–`cn_ims11`, so even a notice for `hm_ice11` would
    not request Wait. Repeating `stop` supplies no end notice.
+
+## Ice World: final speech releases the guard (Q225)
+
+Static conclusion, 2026-11-26, from the installed GOG 1.03 Ice World
+script, animation and voice files together with the previously traced
+original-engine speech, Special and ordinary combat rules. A fresh
+Ghidra trace and original-runtime play/save comparison were **not
+available** for this follow-up.
+
+1. At Connor's `cn_ims10` end, the chest requests `speak Henchman
+   Connor 6000 17 0 34 1 2`. Both lines are in **Henchman's speech
+   queue**. Henchman voices sequence 1; Connor voices sequence 2. The
+   second voice does not turn this into Connor's queue. Finishing
+   sequence 2 therefore invokes the character-queue Wait rule in
+   `talking.md` 13a before any `TalkComplete` script.
+2. The authored timing puts the final line after the terminal `stop`
+   has started in the uninterrupted scene. `cn_ims10` and
+   Henchman's concurrent `hm_bod10` each have 99 frames. Their next
+   movements, `cn_ims11` and `hm_ice11`, each have 55 frames (about
+   3.7 seconds at 15 updates per second). The first voice alone lasts
+   about 5.38 seconds; the second lasts about 1.77 seconds. Thus the
+   final queue completion comes after `hm_ice11` has ended and Special
+   has entered its repeating `stop`. Any speech turn delay makes that
+   separation longer. The chest has already set the 8000 alarm radius
+   and returned control at `cn_ims11` end.
+3. On that last voice ending, the speech rule asks Henchman for `Stop`
+   and Wait. Special has no queued movement left, so it accepts Wait;
+   the repeating `stop` is no obstacle. This is the route out of
+   Special. He then follows the ordinary stationary guard rules. The
+   Wait request does not itself add him to the active list or force an
+   attack.
+4. On an eligible Wait update, he joins Ice World's active list if he
+   sees Connor and a place is available (maximum 10). While active he
+   acquires Connor only under the ordinary sight and distance checks,
+   now using the 8000 alarm radius. Sight is sampled every 15 updates;
+   a new alarm can add a random 0–1 second reaction. The first attack
+   can start only after Wait, active membership and targeting, with
+   Connor visible and inside his attack reach and the current movement
+   replaceable. The attack deadline starts due, so final speech adds
+   no special first-attack grace period. Static rules establish this
+   ordering, **not an absolute first-attack update**.
+5. An original GOG save/reload during these lines was **not tested**.
+   The Rust earned-scene reload reported final speech completion and
+   Wait, but does not establish how the original preserves an in-flight
+   speech queue or its timing. Do not use that reload to assert native
+   save parity.

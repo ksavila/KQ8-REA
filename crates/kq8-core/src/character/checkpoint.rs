@@ -13,6 +13,8 @@ pub(crate) struct SpecialActor {
     animation: Playback,
     playing: String,
     remaining: VecDeque<String>,
+    #[serde(default)]
+    list_file: Option<String>,
     rng: Rng,
     first_update_seen: bool,
     random_pending: bool,
@@ -106,6 +108,8 @@ pub(crate) struct SpawnedCharacter {
     random_pending: bool,
     special: VecDeque<String>,
     special_playing: Option<String>,
+    #[serde(default)]
+    special_list_file: Option<String>,
     rng: Rng,
     turn_to: Option<[f32; 2]>,
     mouth: u16,
@@ -149,6 +153,17 @@ struct SpawnedFight {
 
 fn relative(t: f64, now: f64) -> f64 { if t == 0.0 { 0.0 } else { t - now } }
 fn absolute(t: f64, now: f64) -> f64 { if t == 0.0 { 0.0 } else { t + now } }
+
+impl Character {
+    /// Ordinary deaths finish on departure. The Dragon's two heads
+    /// remain until the body explicitly removes them, and the body
+    /// itself stays as a scripted object. Linked roots can grow back.
+    pub(crate) fn removed_on_departure(&self) -> bool {
+        self.fight.as_ref().is_some_and(|f| f.dying.is_some())
+            && self.dragon_head.is_none() && !self.dragon_body
+            && !self.mandragor_root.as_ref().is_some_and(|r| r.linked)
+    }
+}
 
 impl SpawnedCharacter {
     pub(crate) fn take(c: &Character, now: f64) -> Self {
@@ -196,7 +211,8 @@ impl SpawnedCharacter {
         Self {
             state: c.state, started: c.started, first_update_seen: c.first_update.is_some(),
             wait_due: c.wait_at.map(|t| relative(t, now)), random_pending: c.random_pending,
-            special: c.special.clone(), special_playing: c.special_playing.clone(), rng: c.rng.clone(),
+            special: c.special.clone(), special_playing: c.special_playing.clone(),
+            special_list_file: c.special_list_file.clone(), rng: c.rng.clone(),
             turn_to: c.turn_to, mouth: c.mouth, no_turn: c.no_turn, walk_slope: c.walk_slope, gravity: c.gravity,
             unborn: c.unborn, mover: c.mover.as_deref().map(Moving::take), walk, ai, fight,
             resume_move_due: c.resume_move_at.is_finite().then(|| relative(c.resume_move_at, now)), falling_from: c.falling_from,
@@ -215,6 +231,7 @@ impl SpawnedCharacter {
         c.random_pending = self.random_pending;
         c.special.clone_from(&self.special);
         c.special_playing.clone_from(&self.special_playing);
+        c.special_list_file.clone_from(&self.special_list_file);
         c.rng.clone_from(&self.rng);
         c.turn_to = self.turn_to;
         c.mouth = self.mouth;
@@ -243,6 +260,15 @@ impl SpawnedCharacter {
             f.last_ouch = saved.last_ouch.map_or(f64::NEG_INFINITY, |t| absolute(t, now));
             f.flinching.clone_from(&saved.flinching);
             f.dying.clone_from(&saved.dying);
+            // JSON null represents both an ordinary live actor and a
+            // death state with no pending death movement. The saved
+            // boss phase distinguishes these, including in older slots.
+            if self.dragon_head.as_ref().is_some_and(|h| matches!(h.phase,
+                super::DragonHeadPhase::Waiting(_) | super::DragonHeadPhase::Permanent))
+                || self.mandragor_root.as_ref().is_some_and(|r| matches!(r.phase, super::MandragorRootPhase::Waiting(_)))
+            {
+                f.dying = Some(None);
+            }
             f.combat_scaled = saved.combat_scaled;
             f.shoot_offset = saved.shoot_offset;
             f.kept_drop.clone_from(&saved.kept_drop);
@@ -321,6 +347,7 @@ impl SpecialActor {
                     animation: Playback::take(&a.player),
                     playing,
                     remaining: c.special.clone(),
+                    list_file: c.special_list_file.clone(),
                     rng: c.rng.clone(),
                     first_update_seen: c.first_update.is_some(),
                     random_pending: c.random_pending,
@@ -362,6 +389,7 @@ impl SpecialActor {
         c.state = State::Special;
         c.special.clone_from(&self.remaining);
         c.special_playing = Some(self.playing.clone());
+        c.special_list_file.clone_from(&self.list_file);
         c.rng.clone_from(&self.rng);
         c.started = true;
         c.first_update = self.first_update_seen.then_some(w.updates);

@@ -105,8 +105,8 @@ fn earn_shadow() -> PathBuf {
         &[
             "--key",
             "left:IDCTL_INVBAR_ROPE,8",
-            "--aim-point",
-            "201520,183184,11000,14",
+            "--aim-center",
+            "14",
             "--hold",
             "1,0,0,150,232",
         ],
@@ -140,8 +140,8 @@ fn earn_shadow() -> PathBuf {
         &[
             "--key",
             "left:IDCTL_INVBAR_ROPE,8",
-            "--aim-point",
-            "206337,186393,12500,14",
+            "--aim-center",
+            "14",
             "--hold",
             "-1,0,0,160,241",
         ],

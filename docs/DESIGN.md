@@ -1,9 +1,4558 @@
 # Design
 
+## Unattended M6 campaign checks (2026-12-13)
+
+Use a single PowerShell entry point to launch the existing automated
+New Game test through Dead City arrival and then the hall, central
+and key replays in order. Keep the game path, executables and output
+paths explicit or discover them from the build. Use an earned slot
+only when resuming a named stage. Never ask for a menu choice, save
+or visual judgment. Copy and check each input and record the last
+verified output for unattended resumption.
+
+A failing stage stops the run and keeps the logs. It cannot cause
+the next stage to load an unrelated fixture. Check death, health,
+difficulty, AI, god mode, quest state, changed options and the
+hash at each handoff. Count the connected stages separately from
+the earlier checks of the rest of the game. Test the stage list,
+invalid inputs, a short real handoff and failure reporting before
+relying on a longer unattended run. Extend the chain only with
+verified gameplay conditions. Manual play is never a completion gate.
+
+The Temple 2 hall check waits for the guard defeat before saving
+and uses the clear side of the ramp turn. Keep the earned Temple 4
+supplies through the altar introduction. Use Strength with the
+first shield, a Crystal in the second fight and the next shield
+in the third fight. Reserve an Elixir for the final battle.
+Walk into position on the north side of Lucreto before opening
+the last save menu. The last battle uses ordinary and heavy
+swings to push him into the vortex. Check two backward staggers,
+the ordered cutscene events, every film frame and credit card,
+the computed score and the return to Main.
+
+Continue from the Dead City bridge save through the Skeleton King
+introduction and the two bridge guards. Verify the scene returns
+control and camera follow, the guards disappear in order, and each
+kill awards experience. Require visible aiming and a recorded hit
+for the guard across the bridge. Keep the existing checks for the
+jail, bridge and Normal difficulty on these saves.
+
+Use an earned Round Key save for the separate supply and bridge
+arena replay. Keep one Crystal in the jail, collect the tower
+supplies with normal rope and mouse input, and take the same save
+back to the King. Check the rope state across the first reload,
+the inventory change and all six guard and archer rewards. Check
+that the King's remaining health survives a save and reload,
+then verify his defeat and the level-up reward. Collect the sword
+and other dropped items with visible clicks before leaving the arena.
+Each stage stops the replay if the save, actual position, combat
+state or expected reward differs. Keep the default launcher path
+available without the supply detour. Continue from the King loot
+save through the jail, using the earned shield and Potion of Reveal.
+Verify that the altar scene restores camera and input. The Hammer
+check requires a visible altar click, the quest flag, the inventory
+item and a living save after the spirits' hits.
+
+Give each integration test process a deadline. On timeout, stop the
+process and its descendants, keep the available output and fail the
+stage. Share the same process handling between the campaign launcher
+and the standalone route runner. Keep the existing gameplay checks
+and successful save handoffs. A configurable deadline allows longer
+runs on slower machines.
+
+Allow the launcher to resume from a prior run report. Confirm the
+recorded stages are consecutive, the saved labels match the plan,
+and the file hashes match the report and its handoffs. Use the
+last verified save and create a fresh output directory. This skips
+earlier checks without asking someone to find the save file.
+
+The ending check must stop as soon as the viewer confirms a death.
+Keep the logs and distinguish the death report from a movie or
+credits timeout. Retain the existing success checks for the last
+fight, movie, complete credits and return to Main.
+
+The menu palette check compares pixels that should stay fixed while
+settings change. Calculate the changing brightness percentage area
+from the same font and layout used to draw it. Exclude that area from
+the comparison in both layouts and keep testing the remaining
+palette pixels.
+
+### Continue the linked campaign through the temples
+
+Resume from the fourth Mask piece and defeat the Ice World Henchman.
+Verify his removal and experience after a fresh reload. Travel to the
+Ice Dragon using ordinary movement, a viewport rope click and a
+running jump. Check both heads, the portal and the Pyramid placement
+before accepting the ceremonial entrance save.
+
+Use the earned Temple 1 save to obtain Tablet 0, then replay the Hall
+of Truth, sword exchange and the existing temple puzzles. The campaign
+can arrive with a different inventory, health and generated object IDs
+from the original temple checks. Resolve the generated names using the
+entrance save and the recorded pickup order. Keep the existing strict
+reference checks and require each linked variant to prove the same
+quest outcomes, visible interactions, successful handoffs and ending.
+The linked variant must record the actual starting conditions and
+preserve the original inputs for the independent temple regressions.
+### Continue beyond the well
+
+Use the actual DC26 output to test the two healing Crystals and the
+Round Key door. Do not replay the old unrestricted target coordinates.
+Use camera-visible picks, confirm both pot breaks and Crystal drops, and
+resolve new object names from the actual saves. Confirm both pickups,
+then the four open panels, consumed key and single experience reward.
+Reach the switches using the same saved inventory. Keep the switch and
+retreat checks open until a living Normal save records their effects.
+
+## M6 timed campaign checks (2026-12-13)
+
+Continue the Normal run from the northern Dead City junction. Use
+the inventory bar to select the recovered mace after ranged combat.
+Check the equipped item, healing, the outer patrol and each transfer
+to the next menu save. Keep the west patrol checks for a single
+experience award, survival and persistence.
+
+Most time on long automated legs is spent drawing several frames
+between updates. Try Bevy's manual clock for explicitly selected,
+muted, frame-limited menu replays. Keep the same 15 Hz physics,
+two draws per update, ordinary controls, menu capture and reload.
+The first experiment with one draw per update delayed the draw
+key by a tick. A second frame lets Update sample the input before
+the next FixedUpdate.
+Compare with real-time saves and hit timing before relying on it.
+Leave ordinary play, movies, sound and presentation checks on the
+normal clock.
+
+The first ranged western patrol replay ran out of health while
+the opponent had 27 points left. Its input timer waited 12 updates
+between clicks even though the log recorded an earlier return to
+idle. Allow this replay to wait for the same readiness signal as
+`--aim-when-ready` and then aim through a visible gameplay pixel.
+Keep the default for older routes and leave firing, line of sight,
+damage and animation rules alone.
+
+Two ranged-only checks ended in death after the patrol caught up.
+Test a save while the guard approaches. Restore the pending attacks
+and switch to the carried mace through the HUD for the close fight.
+Verify that the guard remains wounded, awards experience only once
+and stays gone after a second reload.
+
+Run the existing Dead City integration tests in sequence from a
+matching save. Pass each test its own copy of the previous stage's
+output. Verify the stage name, difficulty, health, AI settings and
+file hashes. Preserve separate reload checks such as HallEquipment
+without feeding their extra elapsed time into the next stage.
+Retain failed attempts for investigation. Resume only from an
+earlier successful save and keep the GOG installation read-only.
+
+Audit the original replay commands as well as the final save flags.
+The Wizard and windmill logs contain six direct named selections.
+Replace those targets with the existing on-screen camera aiming
+path. Start the check from the same earned garden supplies. Verify
+the Wizard, both mushroom patches, the windmill door and the raised
+axe by inspecting the first hit and the outcome. Keep the old run
+as separate evidence until later saves are linked to this route.
+
+The new patrol and archer fights can leave different amounts of
+health. Record and check each actual starting value in the passage
+and well tests. Require a living player, the expected level, all
+other stats and experience, and no health gain during combat.
+Check the exact number of visible well clicks needed to recover.
+Retain full-health checks after drinking and all reload comparisons.
+
+The rope starts a climb on any world click. Six recordings aimed
+at fixed world positions with no viewport check. Exercise the same
+rule with a click in the middle of the current play area instead.
+Pass it through the ordinary pointer projection, panel checks and
+gameplay handler. Verify the rope is in hand and the climb starts.
+Keep existing point probes for separate diagnostics.
+
+A disk load at the well leaves the distant plate rock pending until
+its collider becomes active. At the plate require a live contact.
+After traveling require exactly one rock across both saved lists,
+with the same name, quantity and world placement. Reject missing,
+duplicate or moved occupants. Verify the crossing and later skull
+saves against this invariant. Check a second distant save and
+reactivation nearby without another On event in the core tests.
+
+After the Good Skull and potion, follow the high bank in
+[the recorded river return](skull-river-access.md#return-route-diagnostics).
+Use a running jump south and go around the east side of the portal
+pillar. Save and reload on the central side. Require unchanged
+inventory, health and experience, the original pressure plate rock
+and both defeated archers. Check portal six activates once and that
+the first-use award does not repeat. Never treat a central landing
+as entry into the metal room.
+
+## M6 central Dead City continuation (2026-12-13)
+
+Resume the first earned SkullReturnedReload, recover at the well
+and walk east to the central chamber. Verify inventory, full health,
+portal state, both defeated archers and the rock holding the western
+plate. Replay the earlier recorded walking directions and timed HUD
+controls from this new save. Use the existing isolated launcher and
+ordinary input path. Stop at a failed stage. Check the resulting
+location, save label, combat difficulty, AI, experience, inventory
+and puzzle outcomes at each transfer. Do not substitute an older
+save for a missing or unsuccessful leg. Keep the new visible-camera
+run separate until it reaches the same stage on its own.
+
+After portal four, check the skull exchange, visible pickup and
+reward, carry the rock from plate four to plate three, and enter
+the scales. Verify the live rock identity rather than assuming its
+generated name. Confirm that offering the feather and boarding the
+other dish produces exactly one Mold. Save during the scripted exit,
+then require a second reload to reach the central chamber without a
+duplicate award. Check that completed objects retain their state
+through repeated saves.
+
+Continue from the scales return with the same saved character. Verify
+that moving the rock back to plate four leaves plate three empty.
+Follow the ridge, check the Mold pickup and its reward, and present
+the two items to the Sylph separately. The first offer leaves the
+inventory intact. The second consumes one Mold and restores control.
+Follow the shield exchanges and check the spell and its effect on
+the character before using the existing key replay. Resolve dropped
+items in the active save and verify the visible click targets.
+
+At the key replay, look up the actual Round Key dropped by the
+fight-room guard. Require a unique world pickup and a visible click.
+Calculate the healing needed from the health that survived combat.
+Verify the exact number of well uses and full health at the end.
+Check both against the earlier key replay before using fresh saves.
+
+After the key well, use ordinary aimed shots to break the two pots
+with healing crystals. Check the actual drops and inventory before
+walking to the Round Key door. Verify key consumption, door panels,
+jail switches and gate completion, with the return walk beginning
+promptly after the last click. Determine when to use both crystals
+from the incoming hits. Preserve the existing combat rules and do
+not use a prior assisted jail save to bridge a failed section.
+
+## M6 resource hints during cutscenes (2026-12-13)
+
+The armored chest and altar scenes logged unknown purge requests
+even though they played to completion. Follow KQ8R's documented
+return value for resource cache hints. Record them separately from
+gameplay commands in the coverage report. Keep the Rust loader in
+charge of asset lifetime. Do not evict a live animation, hide unknown
+commands or change unrelated timing, progress or persistence calls.
+
+## M6 repeatable temple routes (2026-12-13)
+
+After the fifth placement the final battle has no post-credits save.
+Offer a separate finish check from the living final checkpoint. Use
+the inventory key and ordinary aimed actions. Check Lucreto's two
+backward reactions, the vortex, ending movie, 25 timed credits cards,
+score from the earned level and experience, then the return to Main.
+Stop the isolated process once the menu draws. Preserve both the
+user's supplied checkpoint and the last pre-finale output.
+
+Keep the verified movement routes and normal player inputs separate
+from machine-specific saves and installation paths. Replay each leg
+in an isolated directory. Load the previous output through the menu
+and check the next slot for survival, Normal combat, progress and
+persistence. Require a matching entrance checkpoint for partial runs.
+Stop on the first failed leg and retain its logs. A late checkpoint
+cannot establish that the player reached it unaided from New Game.
+
+## M6 first-visit frame identity (2026-12-13)
+
+Keep the bulk renderer active while auditing the ordered CPU handoff.
+Track the source file, recipe and live name for each animation. Compare
+every base and alternate frame in order before releasing the source
+cache. After release, verify that the owned data still identifies the
+correct recipe. Exercise Barren's Weirdling and Temple 3's nine tiles
+explicitly in the installed twelve-region test. A mesh shared by two
+tiles must not make their textures interchangeable.
+
+## M6 campaign completion from Temple 2 (2026-12-13)
+
+1. Reproduce the Hall of Light freeze using the installed scripts. Follow
+   Connor's animation file changes in script order, let each movement
+   finish and deliver its normal events. Check the key appears, control
+   returns, the key can be collected and the correct door opens after a
+   reload. Do not advance the quest by setting flags in production code.
+2. Keep Temple 3's current push movement and pose. Use KQ8R's completed
+   board behaviour to prevent later pushes. Check the final slide, door
+   cue, all nine cells and saved state, including a repeat reload.
+3. Compare our persistence checks to the failure cases reported by KQ8R.
+   Exercise repeated saves across worlds, removed objects, doors, Barren
+   tiles, the Ice Dragon and Snowexit. Fix confirmed losses of state.
+   Reuse KQ8R's finding about the Daventry save reminder. The installed
+   doorway script reads checkSave before requesting help message 143.
+   Mark a session saved only after writing a slot successfully. Keep
+   that information when changing regions or loading in the same game,
+   and leave it out of the disk format so a new session starts clean.
+4. Reproduce the optional Prophet Tree trap and check departure after
+   conversation and reload, preserving normal blocking on approach.
+5. Continue the earned Normal save through the remaining temples and
+   the ending. Verify inventory, quest progression, save continuity,
+   Lucreto, the movie and credits. Separate diagnostic checks from earned
+   progress and record any remaining gaps before revising M6 status.
+
+For the live Temple 3 check, aim at the Archon, then reproduce each
+push with regular forward movement from a known square. Approach the
+key only after the north door opens. Walk through the south entrance
+and check the key, the nine tiles and both doors again after reloading.
+Starting inside the room skips the Archon who opens that entrance.
+
+The Normal route from a save after the eleventh move exposed a
+collision error on move 13. Two adjacent tile boxes both reported a
+push in one movement, even though only one contact stopped Connor.
+For the Hall of Order, dispatch only the push belonging to that
+stopping contact. The chosen tile still moves its entire chain.
+Keep generic physical pushes and script triggers unchanged. Use the
+recorded approach to test for a single push and replay the same save.
+The original engine's tie handling at this seam is unverified.
+
+For the ending check, require the final movie to finish decoding and
+the credits to reach the team photo and return to the menu. A successful
+fight and an attempted movie launch alone do not establish this.
+
+For the remaining Temple routes, let the existing offline movement
+search take a pair of positions for Temple 2, 3 or 4. A supported
+terrain route is a lead only. Confirm each segment with the regular
+viewer controls, including real collisions, quest locks and enemies.
+Use the same earned save lineage for campaign progress. Keep the
+separate cutscene test through the second reload and tablet conversion.
+
+## Temple 3 diagnostic entrance and tile faces (2026-11-30)
+
+The Hall of Order manual test should place Connor at the south entrance
+door, facing the nine tiles, and let the camera settle from that approach.
+The previous start near the grid skipped the approach and confused the
+camera. A brief diagnostic lift is still needed because `--at` samples
+terrain at height zero under Temple 3's elevated floor. The test should
+state this clearly and log Connor's landing and camera position.
+
+The installed `order02.kq` through `order09.kq` assign distinct
+`alternateBmp` pictures to the shared box shape. Animated object loading
+should apply each tile's authored `originalBmp` to `alternateBmp` swap to
+all its movement frames, preserving the separate animation cache keys.
+An installed-data check must confirm all nine prepared tile animations
+reference their matching pictures. No extracted pictures enter the repo.
+
+The direct start also bypasses the earlier Archon encounter. The
+installed `archon.cs` normally clears `OrderDoor::Closed` and opens both
+south entrance leaves before Connor enters this hall. Seed those exact
+door-state effects in the diagnostic launcher so a completed puzzle run
+can leave through the entrance; keep the real campaign encounter
+untouched. Check the flag and both door states in an unattended run.
+
+## Center Camera control (2026-11-30)
+
+The configured C key translates to the installed Home key. Home's
+`ResetX` path currently restores only camera tilt, so the menu's
+"Center Camera" action appears inert when tilt is already level. On
+user request, make the third-person action place the camera behind
+Connor at its current viewing distance, aim it at him, and restore the
+default tilt. Keep the first-person action as a tilt reset. Ignore the
+recenter during a scripted camera scene or when Connor's input is
+locked. Check the C-to-Home binding, an off-axis third-person camera,
+and an already-centered camera in automated tests. This recenter is a
+user-requested control improvement beyond the original `ResetX`
+tilt-only behavior documented in `behaviour/camera.md`.
+
+## Manual M6 risk checks (2026-11-29)
+
+The user has requested focused manual checks before the full recreation is
+feature-complete. Add three independent Windows launch scripts under
+`manual-tests/`: the saved Prophet Tree exit, Temple 3's tile hall, and the
+earned Temple 2 continuation. Each script must build or use the current
+viewer, read the installed GOG game without changing it, keep save files and
+logs in a new ignored run directory, show the exact actions and observations
+to report, and record the user's result separately from the process exit.
+The first and third scripts copy an existing diagnostic checkpoint into that
+run directory; the Temple 3 script starts a diagnostic world near the hall
+because no earned Temple 3 campaign save exists. No scenario is marked
+passed merely because its window opens. Preserve any failing run's logs for
+repair, and keep the campaign check distinct from a full-game completion
+claim.
+
+## M6 music list across saves and world returns (2026-11-27)
+
+`sound.md` rule 57j saves the music object's tune names with its world.
+The current playable regional and disk checkpoints omit that list, so
+a return restarts the installed `music.kq` default even after a script
+has pushed or replaced a tune. Capture the bottom-to-top names from
+the live SoundSim in each kept world, including the current world in a
+disk slot. Before the first sound frame after a return or disk load,
+replace the freshly loaded music list with the saved names. Its top
+then begins from the start at full level through the existing `enter`
+rule; an empty list stays silent. Older slots without the field use
+the installed default. Validate saved names as bounded safe paths.
+Check list/JSON round trips, empty and legacy states, and the shared
+sound behavior; do not infer unfinished playback positions or fade
+phases, which the original rule saves as names only.
+
+## M6 unresolved event survives a repeated save (2026-11-27)
+
+`saved-world-events.md` rules 2, 3 and 7 select pending events by their
+persistent family, not by whether their target resolved on the last
+load. The shared Rust checkpoint currently drops a still-pending
+restored event whose receiver is unresolved. Remove that target filter
+while leaving delivery's one-time binding rule intact. Check a
+save–load–save cycle before the deadline: the event remains in the
+second snapshot, still does not bind to an object created later in
+that loaded world, and resolves normally when loaded into a fresh world
+where the target already exists. Deleting an object with that name
+must not remove the older unresolved event; deleting an object to
+which an event did bind must still remove it. Run the shared core event
+tests.
+
+## M6 generated return script from an ordered save manifest (2026-11-27)
+
+`world-change.md` rule 14 specifies the return `newWorld.cs` command
+order. Add a small builder that takes the saved clock, map name, and
+ordered object filenames with their saved loading-meter values. Reject
+invalid names, clocks and a missing or duplicate WorldInventory entry.
+Allow the dots present in saved object names such as Swamp's
+`chest2.1`, while rejecting path separators and `..` traversal.
+The builder must preserve the supplied object order and emit the
+original command sequence through WorldState and the final 100% mark.
+Exercise the script through the existing ordered-host return fixture,
+including saved inventory and event timing. This is one component of
+the return path; the playable save record does not yet retain the full
+ordered object manifest, so this step does not switch production loading.
+
+## M6 physical movement of noncharacter animations (2026-11-27)
+
+`objects.md` "Loops that move the whole object" rules 1–6a say every
+`.kqs` animated object adds the steps of entered frames to its current
+placement, including the special forward-wrap step. The current Rust
+player applies those steps to characters, but other animated objects
+keep their base fixed and draw the frame displacement instead. It also
+ignores an object's own relative `KQMoveEvent` cue as a stand-in. This
+breaks the shared movement mechanism used by Gnome's rolling rocks and
+Dead City's bobbing stones.
+
+1. Extend the shared animation player to report the entered-frame
+   translation for repeat and play-once movements without changing its
+   cue and transition order. Use the documented row-vector rotation to
+   turn each local step into world movement.
+2. Apply that movement through each object's live mover so its model,
+   click box, collision box and trap contacts follow the same base.
+   Cover doors, chests, scripted animated objects and ordinary animated
+   objects at the shared update boundary. Keep character movement's
+   existing collision path.
+3. Service a cue's `KQMoveEvent` after the frame step has moved the
+   object, then remove the own-cue suppression. This preserves the
+   documented small corrections and absolute reset of rolling rocks.
+4. Check one repeating path and one play-once path in core, then use
+   installed Gnome rocks and Dead City stones as two cross-region
+   examples. Run the active core/viewer suites and a saved-world
+   continuation check. This changes shared movement and collision
+   architecture, so it needs the `AGENTS.md` large-refactor review
+   before implementation. No manual game test is planned.
+
+## M6 saved item position in generated return (2026-11-27)
+
+`world-change.md` rules 12 and 14 rebuild permanent objects before the
+saved `WorldInventory.kq` object is loaded. The isolated host previously
+restored `RegionItems` immediately after world `Init`, which let
+permanent-object callbacks see them early. For a supplied generated
+`newWorld.cs`, defer item restoration to its `loadKQ WorldInventory.kq`
+line. Keep the earlier after-Init path only for the established
+first-visit replay bridge. Require world `Init` before Load and require
+the saved inventory command to execute once. Check the order with a
+shared fixture in which a permanent script cannot see a saved item,
+then the generated script and Load suffix can. Run the active viewer
+suite. This remains isolated from the playable bulk loader.
+
+The generated return fixture now loads `WorldInventory.kq` after the
+permanent script and sees the saved item only afterward (1/1). It also
+keeps the permanent item's event receiver when replacing transient
+inventory. The installed Daventry first-visit bridge and grouped
+eleven-region audit pass (1/1 each), as does the active viewer suite
+(94/94). Production cutover and the complete generated script builder
+remain separate.
+
+## M6 saved listener after scriptless object load (2026-11-27)
+
+`saved-world-events.md` rule 13 posts a saved animation-listener
+lookup after an object's ordinary Init, including when it has no Init
+script. The ordered return host currently posts it only from its
+callback-return hook. After registering a general animated object,
+door, chest or scripted animated object without an Init call, post the
+same due-now lookup immediately. Scripted objects continue to post
+after their callback returns. Check the queue in an installed
+scriptless animation, retain the installed scripted actor-order check,
+then run the active viewer suite. This fixes ordered return behavior;
+the production loader handoff is separate.
+
+The installed Daventry scriptless-animation lookup check passes 1/1.
+The scripted actor-order check passes 1/1, and the active viewer suite
+passes 94/94.
+
+## M6 ordered saved-event return sequence (2026-11-27)
+
+`saved-world-events.md` rules 9–13 place saved messages after the
+generated return script's object loads and before the authored world
+`Load` suffix. Split the existing core preparation so pending animation
+listener names can be installed at generated `newWorld.cs` entry without
+moving the clock early. Let the script's own `setCurrentTime` move the
+clock and shift any already-live work. After each loaded object's Init,
+post its saved listener lookup. Intercept the generated
+`loadKQ WorldState.kq` line to merge saved messages exactly there; fail
+if a saved-event return reaches the end of Load without that line.
+Check the order and absolute event deadline in one synthetic shared
+fixture, then run the active core/viewer suites. This remains in the
+isolated ordered host; production cutover is separate.
+
+## M6 ordered region-item return (2026-11-27)
+
+The original return path uses a generated `newWorld.cs` rather than
+the first-visit script (`world-change.md` rule 14). The current isolated
+item return audit replays first-visit startup with saved items inserted,
+so it checks item mechanics but does not establish full return parity.
+Allow the ordered host to read a supplied generated `newWorld.cs` at its
+normal script call. Verify that its commands run in place of the
+first-visit script while restored item names are already visible. A
+later step must build that script from the kept-world record and pass
+saved actor fields through the ordered loader.
+
+The kept-world record already stores `WorldVar.cs` values. Build its
+replacement from those pairs in saved order and let the interpreter
+read it at the generated script's normal `WorldVar.cs` call. Accept
+only names belonging to this world or `KQWorld`, and reject newlines or
+script separators in saved names and values before turning them into
+commands. Test one changed variable seen by the generated return script
+and an invalid stored value that must fail without executing anything.
+
+On return to a kept region, its saved `RegionItems` are already parsed
+by the Rust save system. Restore them after `world.cs Init`, before
+`world.cs Load`, so Load callbacks can see their names. While replaying
+startup scripts for that region, suppress item creation under the active
+persist manager; these are the saved region-owned objects. Keep item
+creation while it is off, because those permanent objects are rebuilt.
+Restore the saved `NoName` counter before the phases. Verify the rule
+using a small script with both persistence modes and a saved item whose
+name, placement and quantity changed. This prepares the ordered loader
+without switching the playable startup path.
+
+The isolated host now restores the counter after item-type preparation,
+because that preparation replaces the item table. It restores saved
+region items after Init, registers their names for Load callbacks, and
+skips saved-region startup item creation while persistence is active.
+The shared-rule test covers both a world item and a non-Connor carried
+item, including the supplied generated-script override. The installed
+Daventry and grouped eleven-region first-visit replay bridge checks
+pass. Dead City is excluded by its open
+`KQHazer` startup rule. This checks save-owned world items and their
+names. Installed carried-item routes and complete saved-world state
+remain unverified. The
+production handoff remains open.
+
+## M6 ordered item persistence classification (2026-11-27)
+
+`RegionItems::restore` retains items created while the persist manager
+was off, then adds saved region-owned items. The ordered interpreter
+currently creates the right item objects but leaves every one's
+`permanent_startup` flag false. Track the current persist-manager mode
+in the startup host and mark items created by `KQMonster::inventory` or
+`give` accordingly, including commands run by nested object `Init`.
+Compare final world-placed item persistence flags with the current bulk
+loader across eleven regions. This is a prerequisite for restoring a
+kept world's item list and does not switch production loading.
+
+The grouped comparison now passes for every world-placed item, including
+its persistence flag. Carried-item totals still differ between loaders,
+so this is not yet saved-world parity.
+
+## M6 bulk startup semicolon commands (2026-11-27)
+
+The installed Snow Exit `worldinv.cs` has eleven item commands after
+leading semicolons. The live script interpreter runs them because `;`
+separates commands (`anim-scripts.md` rule 18), while the production
+bulk scanner treats each entire line as one unknown word and misses the
+items. Split commands at semicolons outside quoted text in the shared
+bulk script reader, retaining their source line and original order.
+Use a small parser fixture, then the existing eleven-region item audit
+to verify that the production item path no longer omits those items.
+The parser fixture passes (1/1). The grouped installed audit passes
+(1/1): Snow Exit now has eleven matching world mushrooms in both
+loaders, and the other ten regions' world-item comparisons still pass.
+
+## M6 ordered camera and item startup parity (2026-11-27)
+
+Extend the eleven-region startup audit beyond actor positions. Compare
+the final camera placement produced by the two loaders, including any
+later scripted move. Log the counts and type/quantity/location tuples
+of placed and carried item objects. The first audit found zero ordered
+items in every region because the ordered host starts with an empty
+item-type table and no terrain-height service. Before `world.cs Init`,
+initialize those shared services from the installed item list, click
+boxes and terrain, then let the core interpreter create items at their
+authored script lines. The bulk scanner is an approximation
+for script callbacks, so inspect item differences before making them a
+strict gate; fix a common registration gap instead of copying bulk-only
+state. This checks shared startup mechanisms and does not require a
+route-specific campaign replay.
+The grouped installed audit now passes (1/1): camera placement matches
+in all eleven regions, every bulk world-placed item appears in ordered
+startup, and each region's `Connor.kq` start inventory is registered by
+name, type and quantity. Snow Exit initially had eleven additional
+ordered mushrooms from leading-semicolon lines; the shared bulk script
+reader now processes those lines too. Carried items made by
+`conStart.cs` belong to a later startup
+phase and are not equated with the ordered `Init`/`Load` result here.
+The production viewer still uses the bulk item path.
+
+## M6 ordered startup presentation handoff (2026-11-27)
+
+Every region's `world.cs Init` and `Load` issue sky, screen, palette and
+haze commands around `newWorld.cs`. The ordered host currently passes these
+commands to a core handler that does not own the viewer's presentation
+state. Record their typed requests in script order in the installed
+asset provider, without changing the production renderer yet. Include
+`blackOut`, `KQGame::selectScreen`, `loadPalette`, `newSky` and
+`resetHazeColor`; reject malformed numeric arguments rather than
+silently losing a request. One installed eleven-region check should
+compare the final sky, haze and palette requests with the shipped world
+script data, and check that the screen handoff follows the blackout.
+This prepares the production handoff and does not claim visible parity.
+The typed command fixture passes (1/1). The grouped installed audit
+passes (1/1) in eleven regions: it compares the scripted sky and haze
+values, the loading palette variable and the blackout-to-gameplay-screen
+order. Castle Daventry correctly has no haze reset. Production still
+uses its existing bulk presentation setup.
+
+## M6 production ordered-startup handoff (approved 2026-11-28)
+
+### Shared Hazer gate from Q229
+
+The original-engine study in `docs/behaviour/hazer.md` establishes a
+world haze controller loaded by Dead City. Implement its parsing and
+ordered registration as one step, retaining its location, radii,
+factor and collision mask in the CPU handoff. Then run the grouped
+twelve-region ordered startup audit. A separate step will update the
+world haze edge from Connor's position and restore the captured edge
+on exit; save and overlap ordering remain explicit open questions.
+The renderer must only receive an edge change, never rewritten
+textures. Keep the playable bulk startup until the ordered cutover
+gates below pass.
+
+The first twelve-region audit passed Dead City's `LITEHAZE.KQ` load,
+then exposed a separate missing ordered registrar for `RiverControl`
+at `newWorld.cs` line 312. Its click box and inventory rule are already
+implemented in the playable bulk path and described in
+`docs/behaviour/objects.md`. Reuse those parsed fields in the ordered
+CPU world and rerun the grouped audit before changing gameplay state.
+Both the twelve-region Init/Load audit and the expanded twelve-region
+ordered-versus-bulk identity and position audit now pass. This is a
+startup gate only; Hazer's per-update edge application and ordered
+renderer cutover are still open.
+The CPU controller's entry/movement/exit method is now implemented and
+unit checked; a viewer system still has to pass it Connor's position
+and apply its returned edge to the graphics environment.
+
+The viewer currently reads a world with `load_objects` and then makes
+its playable CPU actors in `door_view::spawn_doors` and
+`anim_view::spawn_animated`. The ordered host instead registers live
+actors while `world.cs Init` and `Load` run; its state is still isolated
+in installed tests. Moving that state into the playable viewer is a
+large refactor, so `AGENTS.md` requires approval before the cutover.
+
+1. Keep the bulk pass as an immutable model, animation and template
+   cache. In `world_build::read_world`, run the ordered phases using that
+   cache, installed terrain and the existing progress meter. Extract an
+   owned handoff containing `Active`, its `Scripts`, live actor names and
+   animation indices, plus ordered sound, light, emitter and ground
+   animator records. Do not store references into `WorldRead`.
+2. Split the viewer spawning functions so they can draw the ordered CPU
+   actors from their prepared frame indices without constructing a
+   second set of gameplay actors. Match each live actor by its stable
+   name and class; fail with a logged missing frame or collider instead
+   of silently using the bulk actor. Retain unused recipes for later
+   `loadKQ` copies, monster types and effect templates.
+
+   The first strict name-to-recipe gate found that Dead City's ordered
+   `Weirdling` actor has no bulk drawing recipe with the same name;
+   admitting unused recipes did not resolve it. The gate was reverted
+   after two attempts, while index bounds and CPU actor checks remain.
+   Resolve the shared `KQMonster::add` live-name versus prepared
+   template binding before activating this gate or switching production
+   gameplay state. See the 2026-11-28 STATUS handoff.
+3. Carry arrival and save fields through the ordered load before using
+   it for returns: kept script variables, object state, ordinary prop
+   placements, traps, inventory, events, character states, doors and
+   chests. Keep the current bulk path until this handoff and the saved
+   continuation checks pass.
+4. Run a grouped installed startup check over all twelve regions once
+   Q229's `KQHazer` behavior is available, then automated save/return
+   checks and the campaign route through Temple 4 and the ending. Turn
+   on ordered production startup only after those gates pass. No manual
+   gameplay test is part of this implementation plan.
+
+The eleven-region identity, position, variable-name and meter audits
+are prerequisites, not evidence that the production handoff is already
+complete. Temple 3's puzzle remains Q228 independently of startup.
+
+The user approved the staged refactor on 2026-11-28. Stage 1 now has an
+optional `--audit-ordered-startup` launch path: after bulk model/frame
+preparation, `read_world` runs installed `Init` and `Load` in order and
+retains an owned CPU handoff in the built world. The current playable
+bulk actors remain authoritative. A first-visit Daventry DX12 run
+retained 524 names and 142 animated actors, and an installed Daventry
+and Temple 3 check proved the handoff survives dropping the bulk read
+cache. It also keeps checked frame indices for ordered doors, chests
+and scripted animated objects, requiring a matching live CPU actor for
+each. Return/save arrivals are logged as pending and do not run the
+first-visit bridge. Stage 2 is to feed this handoff to the actor
+spawners, with exact name/class/frame checks before any switch of
+authoritative gameplay state.
+
+## M6 ordered loading meter command (2026-11-27)
+
+The eventual production ordered startup must update the same shared
+0–100 loading meter as the current bulk loader. Handle the documented
+`setLoadProgress <percent>` command in the ordered host, including the
+no-argument one-step advance, and pass its value to an optional atomic
+meter owned by installed assets. This changes no gameplay state. Check
+the shared command with a small interpreter fixture and verify that the
+eleven-region ordered startup audit still passes.
+The installed audit passes (1/1). Its ordered meter ends at each
+region's scripted value: 60–100% across the eleven regions; do not
+force 100% where the shipped `Load` script stops earlier. The shared
+command fixture also passes (1/1), including the no-number call.
+
+## M6 ordered startup variable parity (2026-11-27)
+
+Before any production handoff, compare the final script variables made
+by the ordered `Init`/`Load` interpreter with the current bulk loader
+across the same eleven installed regions. Compare the values for names
+both loaders produce and report missing names separately. This is a
+shared startup-state check, not a route-specific quest assertion. Fix
+common command or ordering gaps revealed by the comparison; do not
+copy bulk-only approximation values into ordered state.
+The first run showed that the bulk scanner omits conditional execution
+and nested object `Init` effects. Ordered state has extra variables and
+different Gnome, Barren and Ice World flag values, consistent with the
+documented `world.cs`/`loadKQ` order. Keep a numeric difference log and
+assert that the ordered interpreter retains every region-scoped name
+that the bulk scanner produces. Value equality with that scanner is not
+a valid gate for switching production startup.
+The installed audit passes (1/1) for the presence of all region-scoped
+names from the bulk scanner. The log records 0–7 differing shared
+values per region and 10–34 additional ordered values, depending on
+region; these differences must be carried through production handoff
+with the ordered interpreter rather than reconciled to the scanner.
+
+## M6 ordered-to-production state parity (2026-11-27)
+
+Before replacing the viewer's bulk startup, compare the isolated
+ordered host with the production loader for every region whose ordered
+`Init` and `Load` already finish. Use one generic grouped audit of live
+object identities across shared categories: characters, buildings,
+conversation records, ground animators, sound sources, music, and point
+lights. Report missing and extra names per category, rather than
+adding route-specific assertions. Keep Dead City out of this comparison
+until its undocumented `KQHazer` is understood. Use the differences to
+choose a shared registration or handoff fix; the check does not itself
+switch production startup.
+
+The first run reported prepared projectile, Dragon-attack and later
+script emitters as extra bulk names. After filtering those non-live
+resources, live identities matched across all eleven audited regions
+(1/1 grouped check). Extend that same comparison to final positions of
+characters, buildings, audible sources, point lights and live emitters.
+This can reveal a later startup move that the ordered handoff failed to
+carry, without adding per-world route tests.
+
+The position run found two shared gaps. IceWorld moves Henchman's
+animated body during startup, but the paired conversation record keeps
+its pre-move position. Keep that record synchronized for every scripted
+move of a registered character. Swamp roots retain the tree's center
+when the ordered loader registers them; apply the existing rotated
+Mandragor offset rule before constructing each root actor. Compare
+these final records to the bulk loader over all eleven regions again.
+The grouped installed check now passes identities and final positions
+in all eleven regions (1/1). It excludes prepared emitters that are
+not live at startup and still excludes Dead City until Q229 is answered.
+Next compare animated door, chest and ordinary-object identities and
+final placements in the same eleven-region audit. Use the existing bulk
+loader's class flags to separate these records and the ordered host's
+corresponding live actor lists. Fix only shared discrepancies exposed
+by the grouped comparison before switching production startup.
+The first extended run included dormant bulk actor recipes and therefore
+reported false missing names and placeholder positions. Filter by bulk
+live membership and each general animator's unused flag. A separate
+Swamp `KQAnimObject` at authored z = -2 still differs: resolve both -1
+and -2 heights with the same terrain rule used by the bulk loader.
+Portals and some Gnome objects use different actor categories in the
+two loaders, so compare their union as registered names before treating
+a category difference as a missing object. Keep category-specific final
+placement comparisons for actors present in both forms.
+The first union run differed only because the bulk `known` list includes
+objects prepared for later `loadKQ` (traps and sound), while the ordered
+host's `known` includes map and conversation registrations absent from
+bulk `known`. Exclude those named, separately audited categories from
+the union, retaining all other registered names.
+When a dormant recipe shares its name with a live placement (Ice World's
+`gwings`), retain the name in the bulk union. The dormant exclusion must
+apply only to names with no live placement.
+The corrected grouped audit passes (1/1) over eleven regions for live
+names and final placements of characters, doors, chests, scripted
+objects, other animated actors, buildings, sound sources, point lights
+and emitters. Some classes are represented differently by the two
+loaders, so actor-specific position comparison covers shared entries;
+the union check guards against a registration being lost entirely.
+
+## M6 ordered Temple 3 push-tile base (2026-11-27)
+
+The all-region audit now stops at `KQPushTile` in Temple 3. The
+installed files provide five named movements, a `tilepos` value,
+collider settings and a script; the class-specific push/puzzle response
+is still open as Q228. Register its ordinary animated actor, collider
+and script at each live load while retaining the resolved `tilepos` for
+the later class controller. Preserve its class on click targets. This
+only establishes startup state and must not be treated as Hall of Order
+completion. Check the installed nine-tile group once, then rerun the
+all-region startup audit.
+
+Implemented as base registration in the isolated host. One grouped
+nine-tile installed check passed (1/1). The all-region startup audit now
+passes Temple 3, reaching eleven of twelve regions. Q228's class-specific
+push/puzzle rules and production handoff remain open.
+
+## M6 ordered still movement fallback (2026-11-27)
+
+Ice World's `OpenDoor1` and Temple 1's `ivzbrdg.1` have authored
+movement lists but were prepared as still models by the existing bulk
+loader. The ordered registrar currently assumes every movement-list
+object has cached playback frames and fails before registration. Follow
+the shared bulk rule: a single current movement with speed zero is a
+still prop using that movement's shape. Keep its original class, script
+and collision settings. This fallback should be chosen by the data,
+not by region or filename. Check both installed examples together and
+rerun the all-region audit.
+
+Implemented in the isolated host. The grouped Ice World and Temple 1
+check passed (1/1). The all-region audit now passes both regions and
+reaches ten of twelve. Production adoption remains open.
+
+## M6 ordered Gnome boulder (2026-11-27)
+
+The all-region audit now stops at Gnome's `KQBoulder`. Its installed
+movement names the model, but the original displays the stone still
+until pushed. Resolve its still shape from that authored movement and
+register the ordinary physical prop and collider at the live load.
+Retain saved placement like the existing bulk loader. Do not start the
+rolling animation merely because its movement lists speed 1. Check one
+installed boulder load, then rerun the all-region audit. Class-specific
+push behavior remains an open study question.
+
+Implemented in the isolated host. The installed still and saved-place
+check passed (1/1); the all-region audit now passes Gnome, reaching
+eight of twelve regions. The boulder's class-specific push behavior
+and production handoff remain open.
+
+## M6 ordered secondary floor objects (2026-11-27)
+
+The all-region audit stops at `KQLavaTile` in Barren and
+`KQSwampTile` in Swamp. Reuse the ordinary live animated or still prop
+registration for each installed shape and collision box, retaining its
+original class on click targets. Before the optional Init, also register
+the existing class-specific CPU state (`LavaTile` or `SwampTile`) by the
+resolved object name. Preserve authored per-instance names, positions,
+hidden flags and scripts; do not make puzzle-specific copies. Check the
+installed class groups once, then rerun the all-region audit.
+
+Implemented in the isolated host. One grouped installed class check
+passed (1/1). The all-region audit now passes Barren and Swamp startup;
+seven of twelve regions pass in total. Production actor and graphics
+handoffs remain open.
+
+## M6 ordered point lights (2026-11-27)
+
+The all-region audit first exposes `KQPointLight` in Dead City. At each
+live load, parse the same point-light keys already used by the bulk
+loader, register the object's name and location, and retain its light
+for the production lighting handoff. A grouped installed light check
+should cover the start-loaded Dead City lights. Then rerun the all-region
+audit to determine whether this class clears the region or reveals the
+next shared loader gap.
+
+Implemented in the isolated host. The seven installed start-loaded Dead
+City lights passed one grouped check (1/1). The all-region audit now
+passes those lights and next stops at `LITEHAZE.KQ` (`KQHazer`) in Dead
+City. Production lighting handoff remains open.
+The installed `LITEHAZE.KQ` specifies inner/outer radii and a center
+haze factor, and generated coverage finds this class in Dead City,
+Swamp and Gnome. Q229 must establish its shared behavior before the
+ordered host registers it; numeric fields alone do not specify the
+falloff, screen effect, collision or save rule.
+
+## M6 ordered startup across regions (2026-11-27)
+
+Daventry's full ordered `Init` and `Load` phases now pass in the
+isolated host. Run that same host once for each of the twelve shipped
+regions using installed data and prepared immutable assets. Collect
+the first failure per region in one audit, so missing actor classes and
+shared script rules can be addressed by mechanism rather than by
+individual campaign route. Passing the audit is a prerequisite for
+production adoption, not proof of saved-world parity or campaign
+completion.
+
+The first grouped audit passed five regions and identified seven first
+failures: Dead City point lights, Barren lava tiles, Gnome boulders,
+Temple 3 push tiles, Swamp tiles, and prepared animation lookups in Ice
+World and Temple 1. This is a failure inventory, not a passing gate.
+
+## M6 ordered world music (2026-11-27)
+
+The Daventry audit now reaches `MUSIC.KQ`. At its live load, parse
+`nMusic` and each `musicN` name in file order, register the music
+object's name and position, and construct the existing `Music` state
+before subsequent script commands. Keep that state for the production
+sound handoff; the sound system starts the top tune at the first frame.
+Check the installed music records as one group across regions, then
+rerun the full Daventry audit.
+
+Implemented in the isolated host. The installed music check passed in
+all twelve regions (1/1 grouped check), and the full Daventry ordered
+`Init` and `Load` audit passed (1/1). Production sound handoff remains
+open.
+
+## M6 ordered world sound objects (2026-11-27)
+
+The Daventry audit next stops at `millsnd.kq`. At each live
+`KQAudibleObject` load, use the resolved object name and position plus
+the sound keys to create the existing CPU `Audible` state. Register the
+object's name and location before its optional Init; keep its source
+for the later production sound-system handoff. Use one installed-data
+check over the class's Daventry records, then advance the full ordered
+Daventry audit. Playing and stopping still belong to the existing
+sound system, not the startup host.
+
+Implemented in the isolated host. One grouped installed Daventry check
+passed (1/1), and the full Daventry audit passed the sound sources and
+next stopped at `MUSIC.KQ` (`KQMusic`) on `newWorld.cs` line 333.
+Production sound handoff remains open.
+
+## M6 ordered terrain animators (2026-11-27)
+
+The Daventry gate now stops at `wateran1.kq`. At each live
+`KQTerrainAnimator` load, parse its settings, choose squares from the
+installed terrain material grid, and create the existing CPU
+`GroundAnimator` before following commands. Keep its settings and state
+for the later viewer handoff; no mesh or texture content belongs in the
+core ordered host. Check the installed group of flowing-water animators
+once, then run the full Daventry audit to find the next shared gap.
+
+Implemented in the isolated host. The grouped installed animator check
+passed (1/1), comparing selected squares with the shared ground
+selection rule. The full Daventry audit passed `wateran1.kq` and next
+stopped at `millsnd.kq` (`KQAudibleObject`) on `newWorld.cs` line 203.
+Production ground animation handoff and subsequent classes remain open.
+
+## M6 ordered monster-list expansion (2026-11-27)
+
+The broad Daventry startup audit now stops at `MONSTERS.KQ`. Keep the
+manager's raw `monsterN` lines as a cursor. Resolve each line against the
+current script variables and `Monstats.mtl` only when its turn arrives;
+load its type's `.kq`, apply the line's name, position, movement, AI and
+fight fields, register the character, run its Init, then advance the
+cursor. Reuse the direct character registrar and existing immutable frame
+cache. `applyCombatLevel` must be carried into each registration, and a
+list character receives one entry scaling pass. Validate with the full
+Daventry audit and a grouped installed monster-list check; do not add a
+separate gameplay test for each type.
+
+Implemented in the isolated host. The installed Daventry list registered
+all 52 characters with live fight state in one check (1/1). The full
+Daventry audit passed the list and next stopped at `wateran1.kq`
+(`KQTerrainAnimator`) on `newWorld.cs` line 192. The list's row cursor
+resolves one row at a time after the previous Init; production adoption,
+saved-list restoration and later classes remain open.
+
+## M6 ordered direct characters (2026-11-27)
+
+The Daventry ordered audit now stops at `Girl.KQ` (`KQMonster`). Direct
+`KQMonster` and `KQGeometryTalker` files use the same character rules:
+read their live `.kq` values and `animFile` movement list, ground the
+resolved placement, create the character and animation controllers with
+the shared recipes, and register the speaker and actor before its Init.
+The existing bulk-prepared frames and mouth textures are immutable
+presentation inputs only; they must not supply the final live name,
+placement or script. Check more than one installed direct character, then
+rerun the broad Daventry audit. The `KQMonsterManager` list is a separate
+ordered cursor step and remains open until each row can run Init before
+the next row is resolved.
+
+The broad audit also exposes a trap-floor wiring bug after direct
+characters: the installed terrain is present, but ordered traps only
+consult an optional callback. Use the terrain's floor grid for `locZ=-1`
+when no callback is supplied, matching `traps.md` rule 2 and the existing
+bulk loader. Preserve the authored `-1` outside the grid, as the bulk
+loader does, and log that case.
+
+Implemented in the isolated host. Installed Girl, Wizard and Uglybeast
+registered as live actors and speakers in one check (1/1). The broad
+Daventry audit passed those direct loads and the trap floor lookup, then
+stopped at `MONSTERS.KQ` (`KQMonsterManager`) on `newWorld.cs` line 165.
+The core and active viewer suites passed 808 and 91 tests. Ordered list
+expansion, production adoption and saved-world parity remain open.
+
+## M6 ordered map registration (2026-11-27)
+
+The full ordered Daventry audit now reaches `newWorld.cs` and stops at
+`davmap.kq`. At that live `loadKQ`, parse `KQMap` with the existing map-key
+reader, apply the resolved name, and create the current core map with its
+installed blank/full pictures, icon reader, palettes and terrain haze.
+Register it before the next script command; a later map load replaces the
+current one. Check two installed regions with the same registrar, then run
+the Daventry audit to locate the next missing shared behavior. Keep this
+work in the isolated ordered host; production handoff remains a later step.
+
+Implemented in the isolated host. Installed Daventry and Swamp maps passed
+as one check (1/1), with real picture pixels and all 16 palette slots.
+The active viewer suite passed 91 tests. The full Daventry audit moved
+past `davmap.kq` and next stopped at `Girl.KQ` (`KQMonster`) on
+`newWorld.cs` line 78. Production ordered startup remains open.
+
+## M6 ordered conversation info (2026-11-27)
+
+The ordered Daventry gate stops at `KQConvInfo`. Reuse the existing
+conversation-info parser at the live `loadKQ` line, apply the resolved
+name, and register the spot, areas and cameras in the same core collection
+the current conversation system reads. Keep malformed entries' parser
+diagnostics in the startup log. Check both installed Daventry partners,
+then rerun the full gate. This class has no model or collision box; its
+conversation behavior is already shared by the core system.
+
+Implemented in the isolated host. The installed Wizard and Uglybeast
+records passed together (1/1), including the expected area and camera
+counts. The full Daventry gate now passes `permwrld.cs` and stops at
+`newWorld.cs` line 71, `davmap.kq` (`KQMap`). The viewer active suite passed
+91 tests. Production ordered startup remains open.
+
+
+## M6 ordered emitters (2026-11-27)
+
+The shared Daventry gate now stops at the first `KQEmitter`. Build one
+ordered emitter registrar from its live `.kq` settings and `loadKQ`
+placement. Use the prepared particle model only for its immutable frame
+index, register a noncolliding logical location, and create its CPU
+particle state at load time with the existing emitter implementation.
+Keep the ordered asset and particle state for later viewer adoption;
+catchers can resolve after the loading script. Check the installed
+stream and leaf emitters as a group, then rerun the full Daventry gate.
+Emitters that follow a missing object should remain inactive as in the
+existing viewer path. Saved emitter state and production effect handoff
+remain separate.
+
+Implemented in the isolated host. Installed cottage, leaf and stream data
+passed as one test: CPU particles were created at load, and the earlier
+cottage catcher resolved after its leaf emitter arrived (1/1). The full
+Daventry gate advanced from `strm1.kq` at line 79 to `wizinfo.kq`
+(`KQConvInfo`) at line 375. The viewer active suite passed 91 tests.
+Production particle entities, saved emitter state and later script changes
+remain open.
+
+
+## M6 ordered particle catchers (2026-11-27)
+
+The ordered Daventry load now stops at `KQParticleCatcher`. Register its
+name and `emitter`/`interior` settings at the authored `loadKQ` line, before
+any synchronous Init. Keep references unresolved until the loading script
+finishes: Daventry creates these catchers before their leaf emitters. Reuse
+the existing `CatcherSettings` parser and keep the ordered settings for
+the later presentation handoff. Check the three installed Daventry cottage
+catchers as a group, then rerun the full startup gate. The runtime effect
+still requires the emitter and building registrars and production adoption.
+
+Implemented in the isolated host. All three installed cottage catchers
+registered before their emitters, with references retained for later
+resolution (1/1). The full Daventry gate now reaches `permwrld.cs` line 79,
+`strm1.kq` (`KQEmitter`). Production effect handoff remains open.
+
+
+## M6 ordered ordinary animated objects (2026-11-27)
+
+The next Daventry load is a `KQAnimObject` whose movement is playing, so it
+cannot use the door-like interactive registrar. Add one ordered path for
+ordinary and playing `KQAnimObject` actors. Resolve their movement list and
+authored placement at the live `loadKQ` line; use the bulk preparation only
+for immutable frame data. Construct the existing core animation player with
+the same shared recipe as presentation, register its script and optional
+collision/click target before synchronous Init, and retain its animation
+indices for later GPU adoption. Keep random-start state in script order.
+Check more than one installed actor with different movement roles and rerun
+the full Daventry gate. Saved-world and production handoff remain separate.
+
+Implemented for the isolated host. One installed check selected both ordinary
+and playing Daventry `KQAnimObject` roles from game data and passed 1/1. The
+full Daventry audit advanced from `WINDPROP.KQ` at line 13 to
+`Cottage2.kq` (`KQParticleCatcher`) at line 43. Core and viewer active suites
+passed 808 and 91 tests. Random start now has an ordered-host stream, but
+parity with a complete world requires all actor classes to consume that stream
+in load order. Production GPU adoption remains open.
+
+
+## M6 ordered interior registration (2026-11-27)
+
+The ordered startup host stops at the first `KQInterior` because it has no
+building registrar. Add one shared registrar for every installed interior:
+resolve its authored `loadKQ` placement against terrain, read the named `.dig`
+from the current world, build its BSP collider, and register its click, script,
+lighting and footstep state before the next script line. Keep the collider in
+the host for the later viewer handoff; do not take final placement from the
+bulk loader. A saved collision type must apply at registration. Check the
+installed windmill and another region's building, then rerun the full ordered
+Daventry gate to locate the next missing class. Production adoption remains a
+separate step.
+
+Implemented in the isolated host. Installed Windmill and Swamp shack
+registrations passed, as did 808 active core and 91 active viewer tests. The
+full Daventry gate now stops at `permwrld.cs` line 13, `WINDPROP.KQ` (ordinary
+or playing `KQAnimObject`). Ordered building collider handoff to the production
+viewer, subsequent moves and saved-world parity remain open.
+
+## M6 verification scope (2026-11-27)
+
+### Restored-prop startup moves versus live callbacks (Q201)
+
+The bulk loader skips authored startup `move` lines for a prop whose
+saved final placement has already been applied. The ordered host must
+make that same distinction without suppressing a move made by the
+prop's Init or another synchronous callback. Add a callback-entry hook
+paired with the interpreter's existing return hook. Track the names
+restored from saved prop placements separately from props newly moved
+during startup. Suppress only an outer authored `move` of a restored
+name; let callback moves and fresh-prop moves reach the live world.
+Verify both paths with one small callback fixture and the installed
+Barren prop matrix, then run the core and viewer suites. This closes
+the restored-prop move replay gap in the isolated host; production
+ordered startup is still separate.
+
+Implemented in the isolated host. A callback-entry notification pairs
+with the interpreter's existing return notification; the ordered host
+uses it to preserve saved prop placement through outer authored moves
+while allowing a callback to move the same prop. A synthetic callback
+check passed 1/1, the installed Barren prop matrix passed 1/1, the
+release core suite passed 808 active and viewer 91 active. The first
+callback test reached the correct final position but expected the wrong
+move-log phrase; the corrected state-based assertion passed. Production
+ordered startup remains open.
+
+### Ordered still-prop persistence switch and saved placement (Q201)
+
+The ordered host must follow `activatePersistMgr` as the startup script
+executes. When it loads a still `KQObject` with persistence enabled,
+track the name in the core prop map and substitute any saved final
+placement before terrain grounding, registration and Init. A load with
+persistence disabled stays at its authored placement and is not tracked
+as a saved prop. Share the saved-placement substitution with the current
+bulk loader so both paths apply its final-position rule identically.
+Check both switch states and a later move with installed Barren prop
+data, then run broad core/viewer regressions. Skipping replayed startup
+`move` statements for restored props and production adoption remain
+separate gaps; do not claim saved-world parity from this step alone.
+
+Implemented in the isolated host: `activatePersistMgr` updates the
+current registration policy, persistent still props enter the core
+save map, and a saved final pose replaces file placement before
+grounding and Init. Permanent props ignore saved poses. The installed
+Barren prop matrix passed 1/1, including a later move; the existing
+Gnome saved-boulder regression passed 1/1 and the release viewer suite
+passed 90 active (123 ignored). Authored startup move suppression for
+restored props and production ordered startup remain open.
+
+### Ordered still `KQObject` props (Q201)
+
+Add a shared core registration boundary for ordinary still props: a
+resolved `loadKQ` introduces its name, final placement and collision
+shape, plus an optional scripted/clickable receiver and inline Init.
+Use the installed terrain and `BOUNDS.KQ` for the same grounding and box
+lookup as the current bulk loader. A prop without a box remains known
+and locatable but cannot collide; a scripted prop without a box still
+receives its script. The production constructor uses the same clickable
+registration method while retaining its grouped Init timing. Verify an
+installed prop's next-line name/position, the core suite and the viewer
+suite. This is one actor class in the isolated ordered host; presentation,
+other classes, contacts and production adoption remain open.
+
+Implemented for still `.kqs` `KQObject` files in the isolated provider.
+It grounds the installed placement, reads the installed collision box,
+registers the name and core prop collider, and returns an optional
+script Init. The installed Barren anvil check passed 1/1 for next-line
+identity and later `move`; the release core suite passed 808 active,
+viewer 90 active, and the installed animated-actor regression 1/1.
+The first anvil fixture lacked its authored seller-position variables;
+setting them in the fixture allowed the actual prop check to run.
+Production presentation and full prop persistence remain open.
+
+### Shared kept animated state before ordered Init (Q201)
+
+Move the current bulk loader's saved animated-field substitution into a
+CPU recipe shared with the ordered loader. On an authored `loadKQ`, look
+up saved state by the resolved object name; apply movement, waiting
+movement, phase, placement and optional collision type before choosing
+the actor role or constructing it. Preserve the saved placement without
+ground adjustment. Register the actor and run its Init only after these
+fields are applied. Keep this limited to the animated classes already
+supported by the isolated ordered host; remaining classes and production
+wiring stay explicit gaps. Verify the same installed Daventry actor
+family with a saved state plus the broad viewer suite.
+
+Implemented in the isolated provider: the bulk and ordered paths now
+share saved-field substitution. The installed Daventry saved scripted
+object passed 1/1 with a playing movement and saved zero collider;
+the earlier installed actor-order check and the bulk saved-keepgate
+regression each passed 1/1. The release viewer suite passed 90 active
+(122 ignored). Saved trap contacts, other saved actor classes and
+production ordered startup remain open.
+
+### Ordered scripted animated objects (Q201)
+
+The ordered actor path has a CPU recipe and registration method for
+scripted animated objects, but it does not yet dispatch their installed
+`KQAnimObject` files. Share the current bulk loader's role decision:
+an object with a script, clickable collision and a still movement at
+load is an interactive scripted object; a playing or non-clickable
+animation stays on the ordinary animation path. Register only the
+interactive role through the shared CPU recipe and inline Init, using
+the same immutable animation cache and collision-box lookup as doors.
+Leave the other role explicitly unhandled until its own registrar is
+ready. Verify an installed puzzle object and the door/chest/trap
+regressions. This is still an isolated ordered host.
+
+Implemented: the bulk loader and ordered provider use one role decision.
+An installed Daventry puzzle object registered after the door and chest
+in authored script order. The installed object and elevator checks each
+passed 1/1; release viewer tests passed 90 active (121 ignored). The
+ordinary and playing animation roles remain explicit ordered-loader
+gaps, as do saved actor fields, scene contacts and production adoption.
+
+### Ordered door and chest registration from installed data (Q201)
+
+Extend the installed startup provider beyond traps. At each authored
+door/chest `loadKQ`, resolve the file with current script variables,
+parse its movement list and gameplay fields, and construct the shared
+CPU actor before returning its optional Init call. Borrow only immutable
+animation timing/frame steps from the existing world asset preparation;
+do not use that bulk pass's final placement, variable or actor lists as
+the ordered outcome. Read the installed `BOUNDS.KQ` box by shape/name.
+Keep missing animation data explicit rather than inventing a clip.
+Use the shared `WorldState` registration methods so names and event
+receivers are live before Init. Check an installed door and chest and
+their next-line ordering. Production keeps its current loader until
+all classes, saved fields, contacts and GPU adoption are integrated.
+
+Implemented in `InstalledStartupAssets`. It reads each door/chest file
+at the authored call, uses the shared gameplay-field and registration
+recipes, matches only immutable animation data from the prepared world,
+and reads collision bounds from the installed global table. An
+installed Daventry door/chest script check passed 1/1: both actors were
+known on their next script lines, and the door's Init finished before
+the chest load. The earlier Barren/Ice World trap check still passed
+1/1; the release viewer suite passed 90 active tests (121 ignored).
+The first two attempts ran Daventry's real `start.cs` because the test
+fixture used that same filename; renaming the fixture resolved the
+source-precedence collision. This is an isolated ordered host, not yet
+the production startup path. Saved fields, contacts for these actors,
+other classes and GPU adoption remain open.
+
+### Shared animated actor registration for ordered startup (Q201)
+
+The field recipe alone does not make an actor visible to scripts.
+Extract the current door, chest and scripted-object registration effects
+into `WorldState`: retain list order, known identity, event receiver and
+the existing scripted-object start state. Return each actor's optional
+`Init` call without executing it, so the current bulk startup can keep
+its grouped call timing and the ordered host can call it inline. Make
+the production `Active::new`/`add_chests`/`add_objects` paths use these
+same methods. Preserve the current constructor's preloaded known names
+and music receiver. Verify one core registration/order matrix and the
+existing core/viewer suites. This does not yet construct these actors
+from installed `.kq` data inside the ordered host or change production
+startup sequencing.
+
+Implemented three `WorldState::register_loaded_*` methods and made the
+production `Active` constructor/adders use them. The methods return
+optional Init calls for an ordered caller while production retains its
+existing grouped `start()` calls. A grouped core case passed 1/1 for
+identity, receiver, order, scripted-object start state and Init return.
+The release core suite passed 808 active tests (31 ignored), the viewer
+suite 90 active (120 ignored), and installed Barren door and Daventry
+chest checks each passed 1/1. Actual ordered `.kq` construction, saved
+field application, contacts and production host adoption remain open.
+
+### Shared animated-door fields for ordered registration (Q201)
+
+The bulk loader currently reads door, chest and scripted animated-object
+CPU fields inside `place_door`, after loading render animations. Move
+that field interpretation to one CPU-only recipe that takes the
+resolved first `.kq` section, placement and already identified movement
+list. The bulk loader must consume that recipe without changing actor
+construction or draw resources. The ordered registrar can then consume
+the same recipe after resolving the current script variables and
+registration order. Keep missing/invalid field diagnostics visible to
+the caller. Check an installed door and chest through the existing
+loader and run the viewer suite. This is field sharing, not production
+ordered startup; animation data, saved fields and contacts still need
+to join it before that replacement.
+
+Implemented `animated_actor_fields` in the CPU recipe module and made
+the current bulk loader use it for doors, chests and scripted animated
+objects. The installed Barren door check passed 1/1. A new installed
+Daventry check passed 1/1 for chest item, quantity, bounds and an
+authored collision override. Its first two assertions incorrectly
+expected an unprefixed item name and quantity 1; the installed pub
+chest says `INVITEM_Crystal` and quantity 3. The release viewer suite
+passed 90 active tests (120 ignored). This does not register doors in
+the ordered host or change production startup order.
+
+### Refresh ordered trap contacts after callbacks (Q203, bounded step complete)
+
+The ordered registrar pauses for an On/Cue script between contacts, but
+its caller supplies a snapshot of each collider. Before each contact,
+refresh its position, orientation and collision type from the live
+world when available; reject a deleted, switched-off, carried or
+script-death-disabled collider. The trap's current mask is already read
+by the shared contact path. Keep the caller's actual bounds, detail and
+original registration order, since those are not derivable from a
+generic world name. A grouped core check should move or disable a
+second collider in a first-contact callback and confirm that the next
+registration reflects the changed world. Re-run the installed Barren
+elevator check and the shared core suite. This still needs production
+collection of actual colliders and all actor classes.
+
+`WorldState::register_trap_contact` now rejects current deletion,
+switched-off status, pending item deletion and carried items before
+checking a supplied contact. It refreshes the object's world placement,
+orientation and collision type where the core has them. A shared core
+test ran a real first-contact script that moved a later box away; that
+later contact did not attach until the box returned and was active.
+The focused core test passed 1/1, the core suite passed 807 active
+(31 ignored), the installed Barren/Ice World check passed 1/1, and the
+viewer suite passed 90 active (119 ignored). This does not apply viewer
+`Request::Move` to Connor during the callback; that request still needs
+to be consumed by the eventual production ordered-loader host before
+its next contact. The original game runtime was not compared.
+
+### Ordered trap registration contacts (Q201/Q203, bounded step complete)
+
+Give the ordered trap registrar an explicit list of already active
+colliders, each with its real bounds, shape, collision type and detail.
+After saved fields and trap registration, check each eligible stationary
+contact synchronously through the same core trap path used by movement.
+Run any resulting On/Cue script before the trap's inline Init and before
+the following Load command. A matching saved occupant attaches silently;
+an inactive, detail-1 or non-touching object remains pending. The
+registrar's caller must provide actual live colliders in production;
+the installed-data host test will use measured trap placements and
+explicit contact fixtures. Do not infer a contact from a saved name.
+Keep production startup on its current path until the ordered host can
+register all actor classes and supply actual collider inputs.
+
+The installed Barren elevator check now covers an active Connor contact,
+inactive and detail-1 colliders, a distant shape, and the saved-name
+case with the trap mask disabled. A fresh active contact ran the
+original `portalt6.cs` On before its Init and before the next Load line.
+The grouped installed-data test passed 1/1; core tests passed 806 active
+(31 ignored), viewer tests 90 active (119 ignored). The test needed
+the authored saved collision mask and a live Connor event receiver;
+an earlier assertion also searched for `runs` where the continuation
+log correctly said `resumes synchronous`. These fixture/assertion
+failures are recorded to avoid mistaking them for gameplay fixes.
+The provider still receives a prebuilt contact list from its caller;
+production must gather and refresh actual live collider state, and
+ordered loading must cover every actor class before replacing startup.
+
+### Ordered trap registration (Q201, bounded step complete)
+
+Extract the existing `.kq` trap-field reader into a CPU-only recipe so
+the bulk presenter and ordered registrar use one interpretation of box,
+mask, script, lookup and spirit fields. For an installed `KQTrap` or
+`KQSpiriTrap` load, register the resulting core trap and event receiver
+before its inline `Init`; apply optional saved fields before registration
+and retain occupant names as pending, not live. After Init, post only
+that trap's ordinary due-now lookup. Check both original elevator trap
+files in isolated world hosts, plus saved-field preparation and callback
+order; this does not assert synchronous Connor/item contacts until the
+shared collider registration path is attached. Production launch stays
+on its existing loader until every actor class and save path can use
+the ordered host.
+
+The CPU trap recipe is now shared with the current bulk loader. An
+installed-data host registered Barren `portalt6.01` and Ice World
+`portalt6` from their authored `loadKQ` calls before inline Init. The
+Barren save fixture restored a changed mask and held Connor as a pending
+name, with no live `inTrap` result. The original-file test passed 1/1.
+The first two fixture runs incorrectly omitted Barren's authored alias
+and then its coordinate override; reading installed `NEWWORLD.CS` fixed
+the test input. Core tests passed 806 active (31 ignored), viewer tests
+90 active (119 ignored), and the existing production Daventry–Castle–
+Daventry route passed 1/1 in 74.68 seconds. Synchronous contact
+registration was added in the later steps above; other actor classes,
+actual production collider collection and the saved-game production
+path remain unfinished.
+
+### Ordered startup installed-file resolution (Q201, bounded step complete)
+
+The live startup host needs to read the installed `.kq` source for each
+authored `loadKQ`, expand its fields with the current script variables,
+and retain the exact call name, alias and placement before registration.
+Expose the existing `loadKQ` argument parser as a shared data API, then
+add a viewer file resolver that uses the world's patch-first archive
+lookup and the existing loose `data/<world>/KQ/` fallback. Return the
+parsed sections and first-section placement without registering an
+actor or changing variables. Keep unresolved `$` fields visible for the
+later registration decision, rather than silently substituting a
+value. Check a small matrix of installed trap, animated object and
+Temple 3 tile files with alias/position overrides. This step feeds the
+real registrar; production startup still uses the bulk loader until
+the shared CPU actor and saved-field lifecycle is integrated.
+
+Implemented as `parse_load_command` in the data crate and
+`resolve_installed_load` in the viewer. The installed-file matrix passed
+1/1 against Daventry, Ice World and Temple 3; the shared data suite
+passed 160 active tests (9 ignored), and the viewer suite passed 90
+active tests (118 ignored). A separate shared field test verifies live
+variable expansion and visibility of an unresolved `$` field. No actor
+registration or original-runtime comparison is claimed by this step.
+
+### Ordered startup host foundation (Q201, bounded step complete)
+
+The final loader needs the core `Scripts` interpreter to execute world
+`Init`, full `Load` and nested `newWorld.cs` with one live `WorldState`.
+Add a viewer-owned script host that delegates ordinary commands and
+their variable/callback continuations to `WorldState`, but intercepts
+`loadKQ` for a caller-owned asset registrar. The registrar receives the
+current variables and must register its first object before returning
+the object's inline `Init` callback; a continuation registers each next
+object only after the previous `Init` returns. Remap continuation tokens
+inside the host so nested world and asset requests cannot collide.
+Check a grouped synthetic Init/Load, conditional branch, nested load,
+multi-object callback order and a world command after the nested load.
+World and asset continuation token spaces are remapped independently;
+the existing item-command suite covers the world's continuation itself,
+while full production integration must check both in one load sequence.
+This host is a foundation only: it must not be used for production
+loading until the asset registrar restores fields, creates the shared
+CPU actors and contacts, and adopts their presentation without replay.
+
+Implemented in `startup_world.rs` with one shared `Scripts` instance for
+world Init and Load, ordinary commands delegated to `WorldState`, and
+asset registration/Init callbacks retained in script order. The release
+viewer unit suite passed 89 active tests, 117 ignored. Its grouped host
+check covered an Init variable, a conditional Load branch, a nested
+multi-object `loadKQ` whose second object saw the first object's Init
+variable, and a live `allowShadows` command in the authored Load suffix.
+The registrar is still a test stand-in; no installed `.kq` fields or
+save data are yet registered through this host in production.
+
+### Regional pending events (Q208, bounded step)
+
+`KeptWorld` currently retains regional objects, traps and items but omits
+the world's pending script-event queue and simulation time. The current
+disk snapshot already uses `WorldState::saved_events` and the common
+restoration API. Add an optional regional event record from that same
+API, validate it with the other kept fields, and restore it after the
+region's actors have been rebuilt. Old Rust slots without this field
+continue to load. Check one shared queued-cue/time roundtrip through a
+region snapshot and a disk snapshot that contains a departed region;
+do not repeat per-world routes. This is a compatibility step, not proof
+of the original's ordered Init/Load restoration: Q201/Q208 still require
+that loader work before M6 can be closed.
+
+Implemented in the regional `KeptWorld` capture and return path. The
+release viewer test `regional_script_events_survive_departure_disk_and_return`
+passed 1/1 with a delayed cue, absent old field and invalid saved clock.
+The existing automated Daventry–Castle–Daventry route passed 1/1 with
+a long-delay cue pending in the departed region. The Castle disk slot
+and the returned Daventry slot recorded the same 10031.666992 deadline.
+The current viewer still restores the event record after its bulk actor
+build, so the original Init/Load ordering remains unverified.
+
+### Startup pending-event service (Q208, completed shared step)
+
+The core has a tested `service_startup_queue` that drains due persistent
+messages through the original 0.0667-second interval without advancing
+animation or player input. The viewer does not call it after building a
+world. Call it once after current-world disk restoration or departed-
+region restoration, and once after fresh-world setup, before the first
+`Begin` or playable frame. Treat a service failure as a load failure and
+log the number of deliveries and resulting simulation time. Verify the
+shared order with a due saved cue and the existing production travel
+route, then run broad viewer unit checks. The bulk loader still omits
+authored post-`newWorld.cs` Load effects and groups Init by class, so
+the later Q201 ordered-loader replacement must move this service after
+the full authored Load sequence rather than treating this step as full
+startup parity.
+
+Implemented for fresh worlds, disk-restored worlds and returned regions.
+The automated Daventry–Castle–Daventry route passed 1/1: a cue due at
+33.0503 seconds remained in the Castle save's Daventry record at clock
+33.000252, then fired during returned Daventry's startup service through
+33.066952, before `Begin`. A separate long-delay cue retained its
+deadline. The first test placement used a 0.04-second delay and fired
+before departure; the corrected 0.25-second delay covered the intended
+startup interval. The broad release viewer unit suite passed 88 active
+tests (117 ignored). This verifies shared event delivery in one real
+production travel path, not exact authored Init/Load ordering or the
+remaining campaign.
+
+### Temple 3 Hall of Order gap (Q228)
+
+The 2026-11-30 manual check of the contact stop found remaining arm
+overlap during the authored push animation. Measure the pose vertices
+from the user's installed `.kqs` files at load time. While Connor plays
+the Temple 3 `tempush` or `trypush` pose, compare the drawn pose with the
+current pushed tile face and shift only the drawing away by the minimum
+distance needed to keep it outside. Keep Connor's collision body, the
+tile's physical movement, and the grid script unchanged. Log the
+measured correction and check it with a focused automated geometry
+test. The user's manual comparison found the result very close to the
+original, with minor clipping remaining; puzzle completion and the
+door passage are still unverified by play.
+
+The 2026-11-30 manual retest confirms tile movement but exposes
+collision overlap. In the captured run, Connor's accepted push lets his
+whole horizontal step pass through the tile; for many following updates
+his ball starts inside its box. Make a class-specific contact stop for
+`KQPushTile` while retaining its push callback and authored animation.
+Keep the generic scripted-push path unchanged. Verify a successful and
+blocked tile push numerically at the contact, then ask for a manual
+comparison with the original game. This contact stop is an inference
+from the original visual comparison until the exact native mover point
+is established.
+
+The 2026-11-29 manual run confirmed the playable gap: Connor can enter
+the tile boxes while a push sound plays, and the blocks stay in place.
+The live push path currently treats `KQPushTile` as a generic scripted
+object, although the CPU grid rule is already present. The next scoped
+step is to register the nine live cells, route their contact-axis pushes
+through that rule, start each affected tile's authored movement, carry
+its final frame displacement into its base position, and send the solved
+cue. Check a chain, a blocked edge, and the final cue with automated
+tests before asking for another manual run. Save restoration is a
+separate step because the current checkpoint does not retain tile cells.
+
+The 2026-11-28 study in `docs/behaviour/push-tile.md` now establishes
+the 5×5 numbered grid, exact contact-vector direction, contiguous
+chain push, 780-unit cell spacing, and Cue 1 to `door03a` on the nine
+identity solution. Implement the grid transition as a pure shared CPU
+rule first, using the `tilepos` values from the installed `.kq` files.
+Then carry the push contact's axis vector through the existing Connor
+push path and animate all affected tiles from the same result. Queue
+the cue through the existing event system only when the solved state
+is first reached. Preserve the logical cells and solved latch in
+save/return state. The exact subframe collision pose and a save during
+movement remain open; do not infer those timing rules from the grid
+transition or a scripted movement.
+
+The follow-up study established that `tilepos` changes at push start,
+while each animation update advances the physical placement and
+collider by the authored frame displacement; there is no final snap.
+A hypothetical mid-slide record contains a destination cell, current
+physical placement and movement phase. Native Save availability and
+reload during a slide remain unverified. Implement this placement
+path through the shared animated-object owner, then check a full
+chain and a blocked push with logs before adding save integration.
+
+The pure CPU transition and ordered startup ownership are implemented.
+The playable route now carries the contact axis, drives tile animation,
+sends the solved cue, and saves the logical cells with ordinary animation
+playback. An installed-data check confirms a three-tile chain and one
+780-unit resting displacement. The original mid-animation save rule is
+still uncertain. The user's next manual Temple 3 run must establish the
+visible chain, blocked push, collision, solved door and reload behavior.
+
+The shared `.kq` object reader can preserve `tilepos` as an optional
+raw integer before the behavior study returns. The value is present in
+each installed `order01–09.kq` file but was discarded by the existing
+placement record. This data step assigns no movement or puzzle meaning;
+verify only that the reader retains the authored values.
+
+### Shared camera commands (Q227)
+
+The installed Swamp and Temple 1–4 scripts use `setFirstPerson`,
+`KQCamera::setHeight`, and `KQCamera::setHeight2`. Q227 established
+their immediate effects from the original engine. Implement them at
+the shared script and camera owners, checking the documented mode and
+height changes with installed script examples from more than one world
+and the broad regression suite. Preserve their state in Rust saves;
+original native save and world-change parity remains a separate study
+question.
+
+The Q227 static study established the pair and height rules. The shared
+script dispatcher, follow-camera target and perspective state now apply
+them. The command coverage report recognizes their uses across Swamp and
+Temples 1–4; automated viewer runs checked height selection in Temples 3
+and 4 and the paired view in Swamp. Original native save and world-change
+persistence remain unverified, so this does not close M6.
+
+Treat a route failure first as evidence about geometry, combat resources
+or a shared engine rule. Keep the earned campaign checkpoint, but stop
+replaying small waypoint variants after two measured failures. When a
+production rule is wrong, fix it at its shared owner and verify the rule
+with a focused unit test plus installed-data examples from at least two
+relevant worlds where the game uses it. Run the release workspace suite
+for broad regression after such a change. Use uninterrupted AI-on,
+god-off campaign saves to prove quest progress, not as a substitute for
+the shared-rule tests. The latest 2026-11-27 suite passed 1,060 active tests;
+155 intentionally ignored diagnostics still need selective use.
+
+The camera commands used in Swamp and Temples 1–4 now have established
+immediate rules and are implemented. Q227 still leaves original native
+save and world-change persistence open; Rust save persistence is covered
+by its own checkpoints.
+
+The Rust-specific risk of saving between a scripted camera pair was
+checked in a fresh process. The automated check saved Temple 3's
+alternate height and Swamp's paired first-person state (1605), inspected
+the saved fields, then confirmed the next command used that state after
+reload. Native original-game persistence and world-change behavior
+remain open under Q227.
+
+## M6 Temple 1 return and exit approach (2026-11-27)
+
+The bounded terrain-aware Connor mover search from the earned west-hall
+checkpoint found a supported east-and-north route to the northern corridor.
+Normal AI-on, god-off movement followed that route and saved at (77873,
+94540, 6050) with 300 health, the Temple Sword, MarbleTablet1 and one
+Crystal; a fresh process restored it (runs 1505–1506). A second search
+mapped the northwest corridor and descending ramp toward the exit. The
+AI-disabled viewer reached its approach (run 1509). These geometry probes
+are separate from the earned campaign.
+
+The live exit attempt died to four Hench4 hits while Connor walked the
+narrow turn (1510). A running turn at the first measured point struck a
+building; a longer running approach overshot its tight waypoint (1511–1512).
+Stop changing the running waypoint without a different measured method.
+Use the proven walking geometry with ordinary combat or carried healing to
+survive Hench4, then use the carried Tablet1 through the quest bar on the
+authored exit door. Save and fresh-load only an AI-on, god-off result.
+
+The carried Crystal made that exit approach survivable (1513), and an
+AI-on, god-off Tablet1 click opened the two original exit leaves (1516).
+Fresh-process reload completed both door animations (1517). Direct walking
+from the door to the portal struck the original building (1518). Search the
+short remaining passage with the bounded terrain-aware mover, replay it
+with normal controls, then accept the original portal prompt and save in
+Temple 2. The earlier isolated portal diagnostic teleported to the trigger
+and therefore did not establish a walkable corridor.
+
+The first direct walk from the restored door hit its opened `exitdr1b`
+leaf. The terrain search omitted live door collision and found a line that
+also failed in the viewer. Per-update collision identified the leaf; a
+route through the door center reached `portalt` by ordinary movement
+(AI-disabled diagnostic 1521). AI-on, god-off run 1522 repeated it,
+accepted the original portal prompt and saved in Temple 2 with 35 health.
+A fresh process restored that save (1523). Continue from it with a new
+Temple 2 route and original resources.
+
+For the Temple 2 entry with only 35 health, first use the installed
+terrain and buildings to search from the earned save toward the original
+armor and the one placed Elixir of Life. An AI-disabled viewer replay
+must confirm a grounded route and show any enemies or props that the
+terrain-only search omits. Only then attempt the normal AI-on route,
+using original items and an in-game save before the next encounter.
+
+The terrain-aware searches found routes toward the armor and placed
+Elixir (1524–1525). The armor route's broad upper-east turn met a wall;
+a precise walking turn passed it (1526–1527). The latter then stopped
+against `tmpl201` at (99226, 96245) on the rising ramp after route drift
+from its ideal x99494 line. No AI-on Temple 2 advance has been tried.
+Stop waypoint variants and map the live ramp collision or another
+authored route before using the earned 35-health checkpoint.
+The next bounded check should start at the measured stuck contact,
+(99226, 96245, 6481), and search for supported recovery toward the armor
+approach. Its result remains diagnostic until ordinary viewer movement
+replays it without enemy suppression.
+
+That bounded recovery search found an ideal north line (1528), but the
+AI-disabled viewer stopped against the same `tmpl201` ramp at (99178,
+96686, 6569) after following it farther (1529). The search omits part
+of the live ramp interaction. Do not tune another waypoint around this
+contact. Inspect the live collider and slope response, or find a
+different original passage, before another Temple 2 route replay.
+
+The detailed viewer log resolves the obstruction: the slide pass hits
+closed `door01a` at update 233. The ramp itself permits the approach;
+the terrain-only search omitted the door. The installed `door01.cs`
+requires `INVITEM_LightKey` to open both leaves. Scan the installed
+Temple 2 scripts and placements for the authored key source, then map
+that quest route before returning to the armor. Keep any key obtained
+with diagnostic item injection out of the earned campaign.
+
+The script scan found `litekey.cs`; `pushbk2.cs` places its clickable key
+after the original book animation. `booktrap.cs` starts that animation
+when Connor reaches the placed `pushbook` near (122730, 70510).
+Search from the earned Temple 2 entry toward this book trigger using
+the installed terrain, then replay the route with normal controls and
+verify the key is picked up. Enemy AI stays on for earned progress.
+
+The direct terrain search toward the book did not find a supported route
+within its bounds (1531). The installed `archon.cs` supplies the earlier
+gate: a normal click on Archon opens `door02a/b` and moves Connor into
+the light-room approach. Archon stands at (123145, 79200, 6562) and
+accepts the carried MarbleTablet1. Search and replay a route to Archon
+first, rather than treating the failed direct book search as proof the
+book room is inaccessible.
+
+The first Archon search also stopped near x109000 while bounded to
+y100000 (1535). Temple 2's installed placement data reaches y128337,
+so expand the search to the northern half before concluding the entry
+and light room are disconnected. Do not move the earned save.
+
+The expanded search found a supported detour toward Archon (1536):
+west through the entry hall, north around the central block, east and
+south through the second hall, then north and east through the upper
+passage before returning south to Archon. The first viewer diagnostic
+will check the long, eight-turn approach to (108161, 94099); keep enemy
+AI off for geometry only and retain the earned save separately.
+
+That AI-disabled replay reached (107962, 90232) and stopped against
+`Hallhench1`, whose original placement is (108611, 90738) and whose
+solid cylinder plus Connor's ball spans about 810 units. He has 1500
+health and the earned Connor has 35. Before attempting combat, check
+the building-bounded east side at least 1000 units from the guard with
+AI disabled. Do not promote such a run or edit the earned inventory.
+
+The east-side diagnostic passed the guard's stationary collider after a
+more precise target (1538–1539). With full health now earned, first
+replay only the five measured entry turns to (104911, 91099) under
+normal AI, save there if Connor survives, and fresh-load it. This keeps
+the next guard approach separate from the already-earned Temple 2
+entry and measures whether Hallhench1 becomes active early.
+
+That first AI-on hall run took three Ice arrows from `henchbow1` and a
+Starthench1 melee hit, then died after a low-health save (1544–1545).
+Do not promote that save. The bow guard is stationary at (96355, 92153),
+has 1800 health and fires within 8000 units. A waypoint on the earlier
+safe entry leg at (100744, 81349) is about 11660 units away. Test a
+normal Ice Crossbow sightline from there with AI disabled; if clear,
+try the original ranged attack outside the guard's own attack distance
+before repeating the dangerous hall crossing. Keep the full-health
+Temple 2 entry as the earned checkpoint.
+
+Both normal camera sightline probes outside the bow's 8000-unit attack
+range hit `tmpl201` scenery first (1546–1547). Before another live run,
+search the full Temple 2 terrain-and-building map with a 9000-unit
+avoidance radius around stationary `henchbow1` and a 3000-unit radius
+around `Hallhench1`. A search result is only a geometry hypothesis;
+live enemy activation and other placed actors still require validation.
+
+That safe-radius search found no route (1548); the geometry funnels
+Connor through the bow guard's area. Try a normal Temple Sword fight
+from the measured north corridor: draw the carried sword before
+entering the guard's 8000-unit range, approach the original 2350-unit
+hand reach, use quick ordinary attacks, and save only if the guard is
+defeated and Connor is alive. The 300-health Temple 2 entry is the
+rollback checkpoint; no item or stat injection is permitted.
+
+The east-side AI-disabled route got beyond the guard (1539), but the
+35-health live branch still needs healing. The earned Temple 1 exit save
+has an original Elixir of Life `NoName425` at (61056, 110498, 7060),
+within horizontal click range of Connor's post-door position (62290,
+113100, 5538). Check normal reach and visibility without enemy AI, then
+try a normal AI-on pickup and healing from that same earned save. If
+reachable, re-enter Temple 2 with the resource; do not inject an item.
+
+The normal click and health-slot use succeeded (1541): Connor entered
+Temple 2 at 300 health through the original portal, and a fresh process
+restored the save (1542–1543). The first Temple Sword stand against
+`henchbow1` landed three hits but drew Starthench1 into melee; combined
+damage killed Connor (1549). Do not repeat this stationary fight. Replay
+the already-measured east-side passage as one uninterrupted AI-on run,
+keeping the original 300-health save as rollback. The route may evade the
+bow and melee guards if Connor keeps moving; save and fresh-load only if
+he reaches the far side alive. If that fails, audit the level's authored
+supplies and attack geometry before another combat attempt.
+
+The continuous sprint failed at the same east turn (1550). The installed
+Temple 2 `potcr.cs` gives three Crystals per pot; its three pots and the
+placed Elixir lie west of the entry hall. The terrain-and-building search
+from the earned entry reaches the Elixir in 192 small steps (1551), but
+101 steps fall within 10000 units of `henchbow1`. Validate this west route
+with AI disabled only for collision, then measure an AI-on attempt if the
+live route holds. Do not count a route-search or AI-disabled item as
+earned; preserve the 300-health entry save as rollback.
+
+The first western replay met the placed `Roomhench1` in a narrow passage
+near (79510,98664) (1552). A search excluding his solid cylinder found
+a west-side detour, and an AI-disabled viewer replay reached normal
+Elixir click range (1553–1554). The first AI-on replay hit `tmpl201` much
+earlier at (97749,83984) because its 260-unit waypoint radius let the
+walker hold a line along the wall (1555). Use the measured clear
+AI-disabled position near x97703 to tighten the early western lane;
+then recheck collision before evaluating the live enemies. The route
+and its supply are still unearned.
+
+The tightened lane cleared the wall with AI disabled (1556), but the
+AI-on western run died at (91626,91719): three bow hits left 40 health,
+then Starthench2's normal melee hit killed Connor (1557). Stop trying
+Temple 2 entry routes with only the 300-health inventory. The earlier
+earned Temple 1 sword save retains two original world Elixirs near
+(100000,89563) and (100000,94330). Search for a grounded, ordinary
+route from that save to one Elixir and validate its normal pickup before
+replaying the already-earned exit sequence. A new Temple 2 branch can
+count only if the Elixir was carried through normal play, not injected.
+
+The installed closer Elixir was reachable from the earned Temple Sword
+save: AI-disabled geometry check 1559 picked it up by normal click, then
+AI-on, god-off run 1560 repeated the path and saved at full health with
+one carried Elixir. Fresh-process run 1561 restored it. Before reversing
+the long proven Temple 1 exit route, check whether the second original
+Elixir at (100000,94330) is reachable nearby. Preserve run 1560 as the
+new earned resource checkpoint if that branch fails.
+
+The earned branch returned through Temple 1, opened the authored exit
+door, consumed its separate exit Elixir, and entered Temple 2 at full
+health with one earlier Elixir still carried (1564–1573). A broad turn
+at the west hall hit `temple_g`; tightening that existing turn restored
+the proven route (1565–1566). The first portal replay paused before its
+accept key; scheduling the key at the popup's actual update 99 worked
+(1571–1572). The new Temple 2 entry save is the rollback checkpoint.
+
+Using that spare Elixir at health 18 kept Connor alive through the bow
+and Starthench1 attacks and produced an earned east-hall save at 116
+health (1574). A fresh continuation reached the east crossing, then
+Hallhench1's 150-point hit killed him (1575). This closes the current
+one-Elixir sprint strategy. The direct Temple 1 line to the second
+Elixir hit `t1niche0.06` (1562); search the installed collision for a
+real detour before replaying the long campaign chain. If no route is
+available, study the shared combat/resource mechanics instead of
+tuning another guard waypoint.
+
+The first bounded search for that second Elixir did not enter its
+1000-unit goal radius, but its nearest supported point was about 1062
+units away (1576), well inside Connor's original 4700-unit click reach.
+Repeat the search with a click-range goal and verify actual live
+collision and pickup. This is a change to the destination criterion,
+not a waypoint adjustment or a claim of access.
+
+The click-range search found an eastern detour and the AI-disabled
+viewer picked the second original Elixir normally (1577–1578). An
+AI-on, god-off run earned it, giving the carried stack quantity two
+(1579). Reversing the measured detour and the first Elixir route,
+then following the established west, north, exit door and portal
+sequence produced a Temple 2 entry at 300 health with **two** spare
+Elixirs (1580–1586). Run 1586 is the new rollback checkpoint.
+
+The first two-heal hall attempt was pinned between Starthench1's
+solid cylinder and `tmpl201` near (100479,90987) after the first heal;
+the next melee hit killed Connor before the second heal's scheduled
+update (1587). Earlier run 1574 on the one-Elixir lineage crossed
+that pinch and saved at 116 health, but its continuation died to
+Hallhench1 (1575). The placements and combat timing varied between
+these earned lineages; do not claim an engine bug from that difference
+or retry identical routes hoping for different random outcomes.
+Investigate a shared combat or enemy-collision rule only with evidence
+from multiple encounters; otherwise plan an authored supply/combat
+sequence that survives both guards.
+
+An entry crossbow preclear was checked once against the earned Temple 2
+save. The normal camera aim toward Starthench1 hit `tmpl201` first at
+5,117 units (run 1604), so that starting position cannot fire at him.
+Runs 1602–1603 never loaded the save because the diagnostic lacked an
+explicit `KQ8_SAVE_DIR`; they are setup failures, not combat attempts.
+Do not repeat the entry shot. A new firing position must be supported
+by the original collision and normal aim mask, or use a different
+authored resource/combat sequence.
+
+Before another hall combat run, make one bounded read-only search of
+Temple 2's installed terrain and building collision. Sample positions
+outside Starthench1's 9,000-unit alarm radius, estimate the normal
+third-person camera from the measured entry offset, and keep only lines
+that reach the enemy's body without striking a building first. Report
+counts and the nearest candidates to the earned entry; a clear geometric
+line is a lead, not proof that Connor can walk there or that a live
+crossbow shot will land. If no reachable lead remains, stop this ranged
+preclear and investigate the authored combat/resource sequence.
+
+The Starthench1 grid found only three western clear rays, each far from
+the entry and near Starthench2. Before closing ranged preparation
+entirely, apply the same bounded check to the first bow guard. His
+8,000-unit alert radius and 12,000-unit Ice Crossbow range may leave a
+different approach that separates him from Starthench1. Require both
+a clear estimated camera ray and an unobstructed projectile line, then
+verify any candidate with the normal viewer controls. This is one
+remaining ranged tactic, not a reason to vary the blocked entry shot.
+
+The bow grid found no separated position with both clear rays. Use the
+existing ordinary-key fight route as one bounded melee test from a copy
+of the earned two-Elixir entry save: take the measured west approach,
+fight `henchbow1` with the Temple Sword, and let the route press the
+normal Elixir slot whenever health falls to 160 or below. Leave AI on
+and god mode off, and attempt an ordinary save only if Connor survives.
+Compare enemy health, consumed Elixirs and whether the Invisible drop
+appears. If this fight cannot finish before the nearby Starthench
+attacks consume the reserves, do not tune heal ticks or rerun it; move
+to another supported route or resource source.
+
+The bounded fight (1608) spent both Elixirs and dealt 781 of the bow
+guard's 1,800 health before Starthench1 killed Connor. Do not reuse
+this melee route with small heal-timing changes. A materially different
+resource or route is required for the first hall.
+
+The installed Temple 1 `MONSTERS.KQ` offers a distinct authored resource:
+`spearchucker5` at (89269,99817) drops an Invulnerable potion. The earned
+pre-portal save 1579 still has both Elixirs and the Temple Sword at
+(101483,95434). First map a supported approach to that guard and estimate
+whether defeating it costs fewer resources than its protection returns;
+only then replay from the earned save with ordinary controls. Do not
+inject the potion into the Temple 2 save or treat the drop as earned
+until its normal fight and pickup succeed.
+
+The live AI-disabled route from save 1579 reached the west hall but
+stopped at (92994,93400): `Cntrwatdemon1`'s solid cylinder plus the
+`temple_b` wall blocked the passage. Its partner stands immediately
+south. Before an AI-on attempt, run one bounded movement search that
+excludes both original water-demon cylinders plus Connor's clearance.
+If that search cannot reach the guard, close this potion branch: fighting
+two extra 1,300-health demons to reach one protection item is not an
+evidenced improvement over the existing two-Elixir Temple 2 checkpoint.
+
+The guard-aware search found no route after 3,101 explored cells (1611).
+No AI-on potion attempt is justified from this lineage. Return to the
+M6 shared-rule checklist and fix independently evidenced engine gaps;
+leave the earned Temple 2 entry unchanged.
+
+## M6 earned Temple Sword branch (2026-11-27)
+
+The first fixed-height collision search reached the sword room but not the
+click point because the live floor descends there. A bounded diagnostic over
+the installed terrain and buildings then found a normal walkable rise from
+(105251, 76280, 5927) to (106251, 76280, 6050). An AI-disabled viewer run
+approached at walking speed, clicked `tsword` within the original 4,700-unit
+reach, and completed `swordget.cs`'s Temple Sword and MarbleTablet1 sequence.
+That isolated run did not advance the campaign.
+
+Run 1490 repeated the full route from the earned Tablet0 save with AI on and
+god mode off. Two original Crystals healed Connor before Hench9's three
+hits. Connor reached and clicked the sword, the original scene returned
+control after converting Tablet0 to Tablet1, and an in-game save retained the
+Temple Sword, Tablet1, one Crystal and 300 health at (105834, 76295).
+Run 1491 fresh-loaded that save. Continue from it to the authored Temple 1
+Truth Door and exit, then through the actual Temple 2–4 campaign and ending.
+Keep AI-disabled route and script probes separate from earned progress. No
+manual gameplay test occurred.
+
+A fixed-height building search from the sword save (1492) stopped at the
+south edge of its local room near y84,045 for both the Truth Door and exit.
+Because the inbound viewer route changed floor height, this is a limitation
+of the fixed-z search, not evidence of an impossible return. First reverse
+the measured inbound turns or use a height-aware search to a known upstream
+point; validate the return with AI on before promoting another checkpoint.
+
+The reverse turns did work through the sword room and east hall. AI-on runs
+1494 and 1496 returned to the west hall and saved at (74043, 79088), still
+holding Sword and Tablet1 with 300 health and one Crystal; fresh-process
+run 1499 restored it. The next straight north return to the earlier plate
+crossing failed at `temple_h` near y81,160 on two distinct x lanes (1497,
+1498, AI disabled). Stop varying these direct lanes. Map the exit passage
+with terrain-aware collision or other authored routes before another live
+campaign push; the possibility of a one-way jump remains unproven.
+For the next focused check, reuse the bounded Connor-mover search with the
+earned west-hall save as start and the known northern corridor near
+(78201, 94446) as target. Report the closest supported position if no
+grounded path exists. Only then turn its points into viewer movement input;
+this avoids further guesses at the blocked y81,160 wall.
+
+The original `archon.cs` opens the Truth Door only while Connor has Tablet0.
+The earned sword save has Tablet1, so keep the earlier run 1476 Tablet0 save
+for an authored Archon-first branch. An isolated run 1502 with diagnostic
+Tablet0, correct floor height and a normal Archon click opened both original
+Truth Door leaves. That checks implementation only; it is not earned travel
+from run 1476. Its two setup predecessors failed because `--at` does not move
+a loaded save, and an unlifted fresh `--at` starts at z0. The continuous
+campaign still needs the real route to Archon before the tablet conversion
+if every authored gate is to be visited on one lineage.
+
+## M6 earned Temple 1 tablet branch (2026-11-27)
+
+The original `trap12` accepts dropped inventory items. In the old Hench3
+victory a Crystal dropped onto it, spawning a shadow enemy. The new normal
+fight drew Hench3 east before killing it, so its three Crystal drops landed
+clear of the plate. AI-on run 1450 saved at 135 health with three Crystals;
+run 1451 reloaded it. A narrow south-side turn then took normal AI-on run
+1459 into the south room without either shadow plate firing. Broad turns
+previously hit a wall.
+
+The next plate (`trap11`) touches Connor at y≈87127. Standing or running
+jumps from the nearby y≈87313 save still touched it while low. A run jump
+starts with two flat forward steps; backing north to y≈88037 left room for
+those steps. Run 1471 crossed it airborne without firing the trap. Run 1472
+saved beyond the plate, and run 1473 reloaded it. The established east
+perimeter route then took Connor to the tablet room with AI on. `trap09`
+summoned Hench9, which hit Connor once; he survived. In run 1476, the
+ordinary world-item click picked up MarbleTablet0 and an in-game save
+retained it at 75 health, three Crystals, AI on and god mode off. Run 1477
+restored the earned save in a fresh process. The next connected campaign
+task is the Truth Door and Temple Sword conversion, followed by the actual
+Temple 1–4 exits and ending. Isolated earlier quest-script probes do not
+count as earned progression. No manual gameplay test occurred.
+
+Route diagnostics 1478–1480 found solid `temple_h` across three direct east
+lanes from the tablet room: y≈59,800 and y≈68,000 stopped at x≈72,400;
+y≈75,000, reached by reversing the known perimeter, stopped at x≈74,370.
+Stop adjusting those straight waypoints. The next step is to map a connected
+passage from the earned tablet save toward the Truth Door using the original
+world's numeric collision data, then repeat that passage with AI on and save
+the authored quest result. No diagnostic AI-off state is a campaign save.
+
+The existing building-collision route test found a passage via y≈79,000 and
+the old guard room toward the Temple Sword. AI-disabled run 1483 followed its
+turns in the actual viewer, but the last turn stopped at `temple_d` near
+(105323, 76629). Run 1484 stopped earlier at (105251, 76280) and clicked
+`tsword`; the sword's box was 4,989 units away, 289 beyond normal reach.
+The next step is a local collision search from that measured point, followed
+by an ordinary click if a traversable approach exists. This diagnostic path
+still needs a full AI-on traversal from the earned tablet save.
+That local search (1485) found no eastward passage at Connor's measured
+z≈5927. The broader search held z6106 constant, but the live route descends
+near the sword; its final segment was therefore invalid. Follow with a
+height-aware search using both the installed terrain and buildings, then
+validate any climb or alternate passage with ordinary movement and AI on.
+
+## M6 Temple portal handoffs and guard resources (2026-11-27)
+
+The combat route can defeat spearchucker4 with four earned Crystals but leaves
+one spear already in flight. A scheduled `--hold` could express a normal
+post-victory dodge, yet its current test-input handler clears route movement
+before the hold's start update. Make a scheduled hold affect Connor only while
+its range is active, release its turn key when that range ends, and preserve
+normal route input outside that range. Verify the existing no-route timed hold
+still releases movement. This changes diagnostic input scheduling, not game
+movement or enemy rules. This was implemented in `connor_view.rs`; release build
+passed, run 1412 dodged the last spear and saved a surviving spearchucker4
+victory, and run 1429 verified a timed hold still releases without a route.
+
+The continuing earned branch picked up the guard's Invulnerable potion and two
+Crystals (1414), then three more from `pot.09` (1420). A shielded normal-sword
+fight killed Hench3 in run 1425, but a later shadow-enemy hit invalidated that
+save. Run 1427 picked up its three Crystal drops and saved alive; run 1428
+retreated to the east corridor with 25 health, AI on and god mode off. That save
+is the current campaign branch. The next route must resolve `hench12` or safely
+reach MarbleTablet0 from this position, then continue the already-diagnosed
+tablet conversion and Temple exits. Earlier AI-disabled checks remain isolated.
+
+Run 1431 preserved a second valid branch after Hench3 with 170 health, but an
+incoming `hench12` bolt. Continuous AI-on runs 1432 and 1433 reached the west
+room and south spine respectively; both died to the shadow enemy's third fire
+bolt. Further copies of that sprint are not a useful M6 check. Identify an
+authored healing pickup, line-of-sight break or different passage before another
+live attempt. The stable run 1428 checkpoint remains the primary branch.
+The distinct AI-on crossbow attempt in run 1434 also failed: two landed Ice
+Crossbow hits reduced `hench12` from 1050 to 845 health, but its fourth fire
+bolt killed Connor at update 98. Do not retry this stationary fight with the
+same inventory. `trap11.cs` and `trap12.cs` make these one-time shadow spawns;
+the world still contains three placed Elixirs and three unbroken Crystal pots,
+but their route from the earned checkpoint is unproven. The next step is a
+numeric collision/map route to one of those supplies or a bypass outside the
+shadows' sightline, followed by normal AI-on travel and a fresh-load save.
+The northern route from the older run 1420 save reached `pot.10` without a
+collision (1435–1436). Run 1437 failed because the Flame Sword was not yet
+drawn when `hench4` closed. With the original Invulnerable potion, run 1439
+broke the pot, run 1440 collected its three Crystals, and run 1441 spent three
+Crystals to flee east and save alive. Run 1442 reloaded this branch and
+survived another hit. It remains under `hench4` pursuit and is before the
+Hench3 victory, so it does not replace run 1428 as the advanced campaign
+checkpoint. Continue by finding a route that connects these earned supplies
+to the tablet passage; do not count the diagnostic AI-off run as campaign.
+Run 1443 died returning to the west crossing after the shield expired; the
+measured second `hench4` hit dealt 134. Run 1444 used two normal Crystal heals
+and reached that crossing alive, saving at 46 health with one Crystal. Hench4
+still pursues and Hench3 remains alive. The detour therefore offers no clear
+survival improvement for the remaining west encounter. Do not vary it again
+without a new route or combat resource; work from the advanced run 1428 branch.
+
+The installed Temple portal files identify the transition traps just beyond the completed-tablet exits. Isolated runs 1395, 1393 and 1394 opened the original exit doors, entered the Temple 1→2, 2→3 and 3→4 traps respectively, accepted the original prompt, and restored control after `walkend` in the destination. These prove the transition mechanisms with diagnostic inventory; they do not replace the earned campaign route.
+
+The Temple 1 run 1385 position lies within normal Flame Sword reach of `pot.08` at (80166, 94600), before spearchucker4's alert range. Run 1399 broke that authored pot, waited for its three Crystal drops, put the sword away, used visible normal pickup clicks, and saved alive with all three Crystals at (78583, 95419), health 176, AI on and god mode off. This was an intermediate continuous checkpoint. Run 1401's first guard projectile dealt 181 damage and killed Connor before an automatic health-item press could react. The later earned resource route and victory are recorded above. Do not change combat rules or count a diagnostic transition as earned.
+
+## M6 later Temple quest gates (2026-11-27)
+
+The installed scripts define a repeated tablet sequence: Temple 2's
+armor converts MarbleTablet1 to MarbleTablet2, and Temple 3's grail
+converts MarbleTablet2 to MarbleTablet3. Focused AI-disabled diagnostics
+1388–1389 completed those sequences with each world's authored start
+inventory, removed the incoming tablet and returned control. Separate
+completed-tablet probes 1390–1391 opened both exit leaves in each
+world and returned control. These checks cover the shared script and
+item lifecycle, not earned chapter progression or world transitions.
+Run 1385 was the live checkpoint for these focused checks; the current earned
+branch is recorded above. After the tablet and sword are earned, continue
+through actual Temple 1–4 transitions and the ending without diagnostic items.
+
+## M6 Temple continuation (2026-11-27)
+
+The installed `permwrld.cs` places lights and marble arches across the
+sanctuary room. Collision logs distinguish those props from the room's DIG
+floor. The AI-disabled route through (72200, 68000) and (72200, 60000)
+reached the tablet from the east and picked up the original world item
+`NoName422` normally (run 1370). This remains a route diagnostic, not an
+earned campaign state.
+
+Hench3 is the remaining live gate. At the west crossing, the Ice Crossbow
+can see and defeat it when AI is disabled (run 1371). With AI enabled it
+closes to 2000 attack range before enough shots land; runs 1372 and 1373
+failed. Holding Back still permits its attack. Stop varying this fight
+until a specific survivable approach is established from original data,
+behavior notes and logs. The latest valid earned save remains run 1349.
+
+The installed `MONSTERS.KQ` places spearchucker4 at (78967, 103926)
+and gives it an Invulnerable potion as a drop. Before another Hench3
+fight, check whether the existing earned Temple 1 position can reach
+that guard through normal movement; use an AI-disabled route only to
+map geometry, then earn any pickup with AI on. Do not use diagnostic
+items or AI-disabled saves as campaign resources.
+Straight-line diagnostics from runs 1349 and 1339 met `temple_i` walls
+before reaching that guard (runs 1375–1376). Any further attempt needs
+a map-derived corridor or collision geometry; do not repeat direct
+route variations.
+The authored BSP gave a corridor via (72947, 88890), (72947, 94390),
+and (78447, 94390). Run 1377 followed it without AI. Run 1382 shot
+spearchucker4 from 8279 units only in an AI-disabled diagnostic; run
+1383 lost the AI-on fight to its projectiles, and run 1384 did not
+conserve a potion through Hench2. Run 1385 saved the normal AI-on
+campaign at (78456, 95491), HP176, four Pieces, outside the guard's
+alert range. That save is the latest earned approach, with no guard
+drop. Investigate normal cover, movement or an authored resource path
+before another guard fight; keep AI and god-mode state unchanged.
+
+After the tablet pickup, the installed `archon.cs` opens the Truth Door
+for MarbleTablet0. `swordget.cs` then gives the Temple Sword, removes
+MarbleTablet0 and gives MarbleTablet1. Focused AI-disabled probe 1374
+verified the conversion and control return at updates 264–265; it did
+not earn either item in the campaign. `exitdr1.cs` accepts the completed
+tablet at the Temple 1 exit.
+
+Route diagnostics after run 1349: the Temple 1 bitmap's floor colours
+locate the west crossing around (72000, 91100). The AI-on run 1359
+crossed it but stopping allowed Hench3 two melee hits; a continuous
+run 1360 died on the next turn. Separate AI-disabled runs 1365–1367
+mapped the connected route via (64500, 91100), (64500, 87000),
+(62500, 87000), (62500, 81500), (64500, 81500), (64500, 75100) and
+(69000, 68000). Neither AI-disabled state is an earned checkpoint.
+The centre and west attempts appeared to hit `temple_h`, but a later
+collision log identified a placed light on the west side. The centre
+obstruction is at the placed marble-arch row; its precise contact was
+not logged. The east-perimeter route above reaches the tablet.
+
+Focused exit-script probes 1362 and 1364 used the installed
+`exitdr1.cs` with diagnostic held tablet items and enemy AI disabled.
+MarbleTablet0 kept the exit shut and returned control; MarbleTablet1
+opened both leaves and returned control. This checks the exit branch,
+not how the earned campaign obtains MarbleTablet1.
+
+Runs 1336–1339 used the Ice Crossbow's authored 12000-unit range from
+outside spearchucker3's 8000-unit guard radius. A normal shot sequence
+defeated it without Connor taking damage; an in-game save and three
+ordinary item pickups verified the result. Runs 1347–1349 drew the Flame
+Sword before turning into Hench2, used its earned Invulnerable potion
+and Crystal heals, and saved after its three Crystal drops at HP176.
+Latest valid checkpoint: `target/m6-barren-chest/1349-temple-hench2-drops/slots/slot-2.json`,
+four Pieces, both west guards gone, AI on and god mode off.
+
+The direct south route toward MarbleTablet0 blocks near (72000, 85500).
+The west corridor near (70900, 92000) exposes Hench3, which killed Connor
+in run 1354; a prior ranged attempt had no line of sight. Trace the
+actual maze passage or a safe combat approach using logged positions and
+original data before advancing this checkpoint. The tablet, Truth Door,
+exit and later Temple regions remain unfinished.
+
+The unattended ranged route currently clicks only every 12 updates. In the
+live spearchucker3 run this leaves long gaps between accepted Ice Crossbow
+shots while the enemy can fire again. Change the replay input cadence to
+eight updates (ordinary repeated player clicks; do not alter weapon rate or
+damage), then compare the same earned save, enemy death, and Connor survival.
+Retain the existing cadence if the live comparison has no benefit.
+Run 1335 showed no survival benefit and Connor died before the enemy.
+The replay cadence was therefore restored to 12 updates; the spear
+encounter remains open on the earned campaign branch.
+
+Runs 1326–1327 established an alternate earned save after the west
+water demon with HP180 and one Crystal conserved. In the north corridor,
+spearchucker3's ranged attack is the next survival gate. The Ice Crossbow
+can kill it, but the final incoming projectile has so far killed Connor
+before a healthy save. Preserve both branches and test ordinary combat or
+resource routes; do not count the enemy's death on a failed run as progress.
+
+Runs 1295–1296 confirmed three pot Crystals and normal collection after
+the script-event placement fix. Runs 1302–1306 defeated both hall water
+demons with AI on and god mode off. Latest healthy save:
+`target/m6-barren-chest/1306-temple-hall-cleared/slots/slot-2.json`,
+at (83967, 73215), HP230, four Pieces. Continue via the west maze to
+MarbleTablet0, Truth Door, tablet conversion and exit.
+
+Temple 1's installed `potcr.cs` first deletes its pot, then calls
+`KQObject::tossItems` on that same name. The current Rust command loses
+the deleted pot's location and makes no Crystals, despite the script's
+explicit three-Crystal list. Preserve a deleted object's last placement
+only through its current script event so `tossItems` can create the
+authored drops; keep later events and unrelated commands unable to
+address the deleted object. Add a core regression for this command
+sequence, then repeat the live pot route and collect its drops. This
+script-intent inference still needs original-engine confirmation.
+
+Run 1257 placed the earned four-piece Crystal Pyramid, accepted Archon's
+portal, played the original movie and saved a healthy Temple 1 arrival.
+The installed Temple 1 map and scripts locate the first west corridor,
+pillar room, MarbleTablet0 at (69257, 59806), the Truth Door at
+(100000, 99808), and the exit at (63128, 114512). The exit script
+requires MarbleTablet1, so reaching its portal without the authored
+tablet conversion is not a valid campaign completion.
+
+Runs 1264–1276 traced the entrance bends by normal movement and
+defeated spearchucker1, hench1 and spearchucker2 with enemy AI on and
+god mode off. Their original crystal and Invulnerable drops were
+collected. The latest healthy save is
+`target/m6-barren-chest/1276-temple-second-drops/slots/slot-2.json`,
+Temple 1 at (84190, 66412), 119 health, one Invulnerable potion.
+Continue through the west Temple 1 halls to earn MarbleTablet0, resolve
+the Truth Door and tablet conversion, then enter Temple 2. Preserve
+each healthy checkpoint and verify quest state, not just viewer exit.
+
+## M6 earned Ice World boss continuation (2026-11-27)
+
+Continue the normal, AI-on, god-off branch from the earned Barren Piece 3
+and Fire Gem. Runs 1172–1179 collected original tower barrel supplies;
+1186–1193 used them and Clarity to land all three Rock throws on the
+pond. Run 1194 melted the ice with the Fire Gem, and 1195 picked up the
+Flame Sword. The direct south castle route in 1208 entered WLGuard3's
+firing lane and failed. Run 1209 instead turned east at y≈480450 and
+reached the gate without taking damage. Runs 1215–1217 collected the
+placed Sacred Water and defeated WLGuard1B for a second Water. The
+Mask Door scene then awarded Piece 4 on that same branch. Run 1220
+defeated Ice World's Henchman with ordinary sword combat, Strength,
+Invulnerable and the two earned Waters. Its save is the current live
+checkpoint: Connor has 103 health, all four Pieces, AI on, god mode off.
+
+Next, follow the measured post-Henchman route through Ice Cave, defeat
+the Dragon and reach SnowExit on this lineage. Place the completed
+Crystal Pyramid, then continue through Temple 1 and the ending. Treat
+each save as evidence only after checking its actual quest and health
+state; a viewer `PASS` alone proves only that the window closed.
+
+## M6 Snowmane supply audit (2026-11-27)
+
+The earned Rock/FireGem/IceLever branch has reached Snowmane's western
+alarm boundary with 222 health. The pond requires three Rock impacts,
+so the measured sprint to the shore is too short to solve it before
+Snowmane's repeated attacks. Read the installed world inventories and
+authored scripts for available Clarity or Invisible supplies. Use only
+an item Connor can earn by normal play, then test a saved continuation
+with AI enabled and god mode off. Record the checkpoint and failed
+attempts in STATUS; do not alter the save or original game files.
+
+The audit found no IceWorld potion source. A normal sprint and Rock
+throw from this branch earned one pond hit; Connor recovered the Rock
+while kiting Snowmane east, but a second throw from the depleted
+branch ended in death before impact. Preserve run 1076 as the healthy
+checkpoint and run 1079 as proof of one live puzzle hit. The installed
+Barren inventory places Clarity at (10417,35872,7774), near the
+already earned Dragon Key. Its authored Reveal effect reduces
+Snowmane's hand damage by 150 for 60 seconds. Branch from run 952 at
+the IceWorld portal, collect this original item through ordinary
+movement and pickup, return through the normal portal, and replay the
+earned IceWorld path. Compare saved AI-on pond hits with Clarity
+active. Do not iterate arbitrary throw schedules from run 1082's
+17-health save.
+
+The earned Clarity branch has reached the tower exit with 219 health.
+An exploratory run crossed Snowmane without using Clarity but had only
+92 health at its save and died on continuation. The safer continuation
+uses the tower-exit save to take the corrected castle margin and lower
+landing, earn the original Rock and Ice Lever, and return to the pond
+with Clarity unused. Runs 1151 and 1153 earned both items in the
+Clarity lineage, and run 1157 saved alive on the west return pass.
+Preserve each normal in-game save and verify carried items separately
+from world items.
+
+Run 1162 activated Clarity at the Snowmane boundary and verified the
+Reveal callback and 60-second timer. Runs 1163–1165 reached the pond
+throw position, but normal Snowmane hits left Connor at only 56
+health before any Rock impact. Do not tune throws on that depleted
+save. Return from the healthy, pre-potion run 1161 save along the
+measured trail, collect the tower's original healing and protection
+items through ordinary barrel and pickup interactions, then retry the
+three-hit pond with Clarity and a replenished health supply.
+
+## M6 earned Piece3 plus FireGem IceWorld return (2026-11-26)
+
+The grounded long ridge diagonal reached the third bridge without
+touching the Fire lip. Runs 940–947 then followed the previously
+measured bridge and lift corridor. Run 951 saved Connor within the
+normal reach of `eleswtch.01`, and run 952 clicked that switch, accepted
+the authored portal prompt, and saved in IceWorld at
+(308600,306850,17265). Run 953 fresh-loaded the save. Continue this
+single earned branch through IceWorld using existing route evidence,
+then verify the ending. Keep AI enabled and god mode off; no game data
+or save-file edits.
+
+The east-ramp crest route from the earned middle-ramp save reached the
+crest but exposed Connor to three arrows from ToddTower2, leaving 69
+health. Preserve that result. An attempted replay of older route 461
+from the middle-ramp save blocked at (294899,442379): its actual source
+was an earlier crest save, not the middle ramp. Continue from the earned
+crest state only after accounting for the alerted tower enemy or finding
+an authored healing source; do not use the old route's 239-health save
+as a substitute for the current earned lineage.
+
+After ToddTower2 died, the earned route reached the east tower's rope
+top and dropped through its authored open hole. The old lower-exterior
+route then stopped at (320267,438102,29608): the `tower3` wall at
+y438127 blocked movement toward waypoint 8 at y438121. The current
+save remains alive at the wall. Continue east on the accessible side
+using waypoints at y437900 (north of that wall) before rejoining the
+old exterior waypoints. Do not change collision or save data.
+
+At the pond, run 980 from the earned 69-health save died from
+Snowmane's normal melee hit at update 252. The installed Snowmane starts
+at (362147,489918), with an 8000-unit alarm radius and a 2000-unit
+attack reach. The old trail crosses that radius. Before trying another
+route, probe installed IceWorld terrain and collision for a western
+detour around the 8000-unit alarm circle from (348074,478450) to the
+frozen pond south of y498514. Use ordinary movement with AI on if the
+path is supported; preserve the death log and original enemy rules.
+
+The west detour's static mover was pushed away by installed terrain,
+so it does not establish a bypass. A better earned recovery is the
+Crystal dropped by ToddTower2: the current saved item ledger places it
+at (317093,440430,28815), close to the tower-foot save from run 971.
+Use a normal visible click there, then its original health-slot action
+to heal before resuming the tower-to-pond path. Do not give or inject
+an item; the drop already exists in this lineage.
+
+The original Crystal and Sacred Water were picked up and used through
+health slots 2 and 3; the earned tower-foot save now has 219 health.
+Runs 986–993 replayed the tower and pond approach with that health.
+The remaining Snowmane route should stay outside its 8000-unit alarm
+radius if the installed terrain permits a southern arc. Probe a line
+from the current pond approach through (353257,483514),
+(353257,492514), and (361257,502514), checking support and minimum
+distance to its recorded home. If blocked, fight or run through the
+authored encounter with the earned 219-health save.
+
+The southern arc collision probe was pushed east to (357335,488340),
+only about 5064 units from Snowmane's home, so it does not stay outside
+the alarm radius. Test the original pond trail joined to its frozen
+pond continuation with Run held. This is ordinary movement and leaves
+Snowmane active. Save only if Connor reaches the far pond alive.
+
+Running the joined trail took two Snowmane melee hits and killed the
+219-health Connor before the frozen pond. A normal crossbow shot from
+the prior save hit Snowmane at 16,334 units of travel, but it closed
+about 18,000 units and struck Connor roughly 62 updates later. Static
+shooting is not a safe solution. Probe an eastern arc via
+(370000,478000) and (370000,498514), then west to the frozen pond,
+outside the 8000-unit alarm circle if terrain supports it.
+
+The eastern arc also slid against installed walls into the alarm area.
+After two live failures and several simple detour probes, stop changing
+waypoints by guess. Search a bounded grid of original IceWorld
+collision with the normal mover, rejecting contacts inside an
+8300-unit Snowmane home radius, dangerous falls, and blocked moves.
+Report the reachable frontier and only replay a path if the search
+actually connects the earned approach to the far frozen pond.
+
+The 1000- and 500-unit safe-grid searches both found no bypass; the
+closest reachable cells remain over 13,000 units from the far pond.
+Use the same search to find a reachable west-side vantage around
+(342500,494500). The static mover reached that area while remaining
+roughly 20,000 units from Snowmane. From there, test a normal Ice
+Crossbow line of sight and bolt range. A successful ranged position
+could let Connor fight while the terrain blocks the enemy's approach.
+
+Run 996 reached the west ledge alive at (342172,494720,26863).
+Run 997's normal Ice Crossbow aim selected Snowmane, but its bolt met
+the raised ground at (346248,493406,27815) after 3333 units. The
+coarse search also reached a higher western frontier near
+(348000,499000,28007), still outside Snowmane's alarm radius. Search a
+supported path from the earned ledge to that higher point, then test
+the ordinary shot there. Preserve the no-damage checkpoint at run 996.
+
+Run 998 reached the higher frontier alive at (348124,498708,27925).
+Run 999's normal aimed bolt met an even higher floor at
+(349334,497516,30846), after 667 units. Search the bounded reachable
+safe grid for a firing position whose entire sampled bolt trajectory
+clears the floor grid. Replay the path and verify a normal shot before
+attempting repeated combat. If no clear position exists, record the
+frontier and investigate the authored Snowmane encounter route.
+
+The full safe grid contains 2831 reachable cells but cannot connect
+the pond approach to the far pond while preserving the 8300-unit
+alarm margin. A clear terrain firing line exists at the earlier
+approach, consistent with run 995's actual hit. The two west positions
+failed because raised ground blocks their bolts. Search the same
+installed collision without the alarm exclusion to find the shortest
+supported route and measure its minimum distance to Snowmane. This
+will show whether a fast transit can reduce exposure without guessing
+new waypoints; do not treat the static search as a successful live run.
+
+The original Ice World loader places three intact supply barrels at
+(316535,437549), (316303,435267), and (317899,437937), all near the
+earned run 987 open-hole checkpoint (318480,436641,29608). Their
+click scripts are `icebrlms.cs`, `icebrlcr.cs`, and `icebrlcr.cs`.
+These award protection and healing when broken. The nearby original
+chest `icechst1` at (318715,439265) holds Strength x4. Use the run 987
+checkpoint, AI enabled and god mode off, to reach, break and visibly
+collect these objects through ordinary controls. Return with the same
+Piece3 and Fire Gem lineage to the pond passage and spend protection
+against Snowmane. Do not grant inventory items by test command.
+
+Runs 1001–1011 opened the chest, broke all three tower barrels, and
+collected Strength x5, Invulnerable x3, Crystal x4, Sacred Water x1,
+and Elixir x2. Runs 1012–1016 carried them down the original tower
+exit and pond trail without health loss. Run 1017 used one shield,
+one Sacred Water, and one Elixir through normal health keys, reached
+the far pond at (361301,498510,26025), and saved with 173 health.
+Snowmane remained active 1856 units behind Connor, and its hits after
+the save prove this is not a stable safe point. Test whether ordinary
+Strength-buffed War Hammer hits can repeatedly interrupt Snowmane's
+attack and eventually defeat it. Preserve the run 1016 approach and
+run 1017 far-pond slots separately; inspect live damage before claiming
+the encounter resolved.
+
+Run 1018's first three Strength-buffed War Hammer hits lowered
+Snowmane to 2460 health, but Connor died after the protection expired.
+The second Invulnerable use at update 75 did nothing because the first
+effect was still active; it ended at update 80, just before the next
+hit. Do not repeat this timing. Check an original-terrain escape away
+from Snowmane and then test an earned run with the second shield after
+the first actually expires. If terrain prevents escape, resume combat
+with timed protection/healing or return for the uncollected third
+Elixir. A live saved enemy death is required to count a victory.
+
+Run 1025 brought the recovered third Elixir through the same tower
+and pond route, saving with 270 health, two Elixirs, two Invulnerable
+potions, four Crystals and five Strength potions. Run 1026's guarded
+normal-key fight saved at 106 health with Snowmane at 2135 health,
+then Connor died. Stop repeating the melee timing. The older
+AI-disabled castle route passes (308440,447846) west of the tower.
+Search original ground and building collision from the earned tower
+exit (322395,437719) to that western corridor, with AI left enabled
+in any subsequent live run. A valid west route could earn the Ice
+World Rock and further supplies before another Snowmane encounter.
+
+The first static route reached the western corridor but live run 1027
+fell off a steep edge after waypoint 15 near (315380,445320). The
+static check had accepted a candidate that was on ground at its end
+even though intermediate steps could be airborne; the live route also
+coasted while turning at the corner. Reject any airborne intermediate
+step and search for a wider ground-only corridor before replaying.
+The run 1023 tower-exit save remains intact.
+
+The cliff-margin search cannot reach the exact old waypoint
+(308440,447846), but its grounded frontier reaches about
+(308395,450219) on the same western side. Search directly for that
+supported point and inspect the resulting path before a second live
+attempt. Do not force the earlier cliff edge to match the static
+path's corner.
+
+Run 1028 followed the safer margin to (315877,450817), but run 1029
+fell during the next westward turn and its later waypoint blocked.
+That normal fall landed on the lower castle side. Run 1030 repeated
+only the measured first waypoint, let Connor land, and saved at
+(311654,451702) with 219 health. A re-anchored original-collision
+search guided runs 1031–1035 west to (286657,438535), where the
+previously mapped castle route begins. These normal saves retain AI
+on and god mode off. Continue the old route in short segments; verify
+hazards and enemy health in each live save before treating that route
+as earned by the current Piece3 plus FireGem branch.
+
+The live replay reached the keep's south gate. The original
+`WLGuard3` can fire into the dry approach from roughly 18,000 units;
+do not wait exposed there. Runs 1044–1045 used earned protection and
+healing while moving around the south wall. Runs 1047–1049 completed
+the installed Ice Water melt, freeze and lever pickup through normal
+inventory selection and visible clicks, preserving the Fire Gem. Runs
+1050–1053 returned to the dry western path with AI on. The
+earned run 1053 save at (254330,454257) has 222 health and IceLever.
+Continue the old return route toward the pond; Snowmane is still
+alive, so the old AI-off pond result is only a route reference, not a
+completion claim for this branch.
+
+Run 1061 saved at (354255,484692), 9465 units from Snowmane's home;
+its 8000-unit alarm has not started. Before entering the pond, search
+installed Ice World ground and building collision from this earned
+western side for a route to the rock-throw shore that stays at least
+8300 units from Snowmane throughout. If one exists, replay it with
+normal movement and active AI after earning the Rock, then solve the
+pond with it and the Fire Gem. If none exists, preserve this route
+checkpoint and plan the authored encounter using measured enemy movement and the
+remaining earned supplies.
+
+The bounded search visited 2831 supported cells and found no route
+that stays 8300 units from Snowmane while reaching the shore. The
+closest reached point was still 13,257 units from the shore, blocked
+by the western land boundary. Preserve run 1061 as route evidence.
+Use original Snowmane movement and combat data plus the current
+inventory to plan one measurable AI-on approach; do not tune the old
+AI-off pond route or edit a save to bypass the encounter.
+
+The same installed collision search reaches the pond only when its
+minimum Snowmane-home distance is allowed down to 2284 units; even a
+3000-unit exclusion cannot pass. Runs 1062–1064 measured the west
+sprint and reached the pond shore, but the 1061 branch lacked a
+carried Rock. The Rock count was taken from all saved world items,
+not Connor's inventory. From the earned run 1049 castle save, run
+1068 followed the Rock hall route, holstered the Ice Crossbow,
+visibly clicked the Rock at (273991,490884), and saved Rock, FireGem
+and IceLever together at full health. Use run 1068 as the active
+branch. The later route and enemy logs may guide replay, but their
+item states cannot be merged into it.
+
+The normal long-weapon slot on the 69-health crest save readies the
+earned Ice Crossbow. A line-of-sight shot from this crest hit the
+installed ToddTower2 character at about 20,243 units of bolt travel,
+while Connor stood roughly 22,787 units from the tower. Repeat normal
+visible aim clicks from that saved location and log every hit, enemy
+movement, and health change. Save only if the actual enemy dies and
+Connor remains alive; do not set AI or god switches or modify stats.
+
+## M6 west-ridge Fire boundary after bridge 1 (2026-11-26)
+
+Run 936 saved the earned Piece3 plus FireGem branch west of bridge 1 at
+(36365,42913,2590), AI on and god mode off. Reusing the old ridge route
+from this nearer starting point reached its waypoint 9 at
+(34064,46111) but Fire killed Connor five updates later (run 937).
+The older successful run 432 passed waypoint 9 at (34013,46111), then
+waypoint 10 at (33524,46201). The 51-unit difference at the corner can
+change the walking line over the Fire surface. Repeat from the saved
+west bank with a narrow waypoint at the previously safe corner and a
+following waypoint matching the previously safe westward line. Save
+only if ordinary movement completes without Fire; do not alter health,
+terrain, hazard flags, or the save file.
+
+Diagnostic replay of run 937 identified the actual cause: waypoint 9
+triggered a stop and turn at (34008,46162,2586); momentum then carried
+Connor south to (33856,46701), off `sublayer` and into the original
+`ONTOP` Fire surface. The narrow waypoint run 938 did not reach its
+35-unit radius. Replace the turn near x34000 with a single diagonal
+from the earlier safe ridge (around 35000,45150) to the west landing
+(33000,46150). Probe that line against installed collision first, then
+run it live from the same earned save. The grid that sampled only z2590
+missed the fall; no collision or hazard rule change is indicated.
+
+Run 939 proved the diagonal stays grounded through x33102, but its
+terminal waypoint stopped Connor there. Stopping momentum crossed the
+lip at (32678,46305,2536) and the land on the original Fire terrain
+killed him. Use the same measured diagonal with the target at the
+established bridge-three approach (31167,46150), followed immediately
+by its northbound bridge waypoint. This keeps forward movement over
+the x33000 lip rather than placing a stop command there.
+
+## M6 earned Fire Gem return over Barren bridge 1 (2026-11-26)
+
+The current Piece3 plus FireGem branch has returned to the east bank
+at (43000, 43123, 2590) with AI on and 270 health. The older westbound
+routes at y43154 failed twice: Connor drifted into a lowered `sublayer`
+lip and touched Fire. The read-only installed BSP probe in run 429
+found a supported plateau through (42700,43100), then x42500–37000 at
+y42950, with no hazard in its normal mover simulation. Reproduce that
+measured north-of-lip line from the earned east-bank save using narrow
+ordinary walking waypoints. Keep the prior failures and do not edit
+the bridge, terrain or hazard rules. Save on the west bank only after
+the live route passes.
+
+## M6 earned Piece3 return across solved Tile3 (2026-11-26)
+
+The first current-lineage tile entry run reached the original `tiletps`
+trap at update 141. Its script then moved Connor to the south controller
+entry at (92640, 149940) on update 158. The route's remaining ground
+waypoint still pointed behind that scripted move, so it timed out. The
+installed save already has `Barren::Tile::Complete=True` and the south
+bridge On. Replay from the earned south-approach save using the four
+ground waypoints through the bridge edge, then switch directly to the
+post-script arrival marker at (92640, 149940), then the existing
+solved-center bound-key jumps. The marker is needed because the route
+checks the next tile jump before the trap enters its controller.
+Save on the north side through the game menu and fresh-load it before
+continuing to the Fire Gem. Do not change Tile3 rules or save state.
+
+The diagnostic run with that marker reached the controller, but Connor
+entered with the Ice Crossbow drawn. Its ordinary `away` Special reached
+its final frame and repeatedly requested Wait while the tile controller
+still held external state requests. Extend the existing internal
+Tile2/Tile3 landing completion exception to admit this completed,
+empty-list Special as Wait too, as already done for the Scales owner.
+Keep the external state gate intact. Rebuild and replay the same earned
+route; acceptance of the first bound-key jump is the key regression
+check.
+
+The fixed transition did return Connor to Free, but the automated
+route had already held Jump throughout the put-away Special, when the
+controller ignored its press edge. Keep route keys released while
+Connor is outside Free, then send a fresh bound Jump once the Special
+ends. This changes only unattended input timing and preserves the
+original gameplay gate.
+
+## M6 visible upper-body aim on the Pyrod bridge (2026-11-26)
+
+The read-only installed Barren collider probe (runs 879–880) found
+`barbridg` spanning x141347–145809, y95875–105028 and z32–1600.
+Both failed camera-to-`pyrod5` center rays cross that building. From
+the observed raised-lava point 55 camera (141226,97624,2193), a ray
+to the enemy's center at z700 hits `barbridg`, while a ray to z1300
+does not. Pyrod's live character box is 1400 high. Extend only the
+unattended route's named-target aim helper: try the center first, then
+an upper point inside the character's original click box. Accept the
+upper ray only when the ordinary `AIM_PICK` collision query returns
+that same enemy; otherwise keep turning or fail. Do not change a
+player's mouse aim, projectile collision, enemy AI or damage. Verify
+the geometry assertion and then replay the earned Pyrod5 checkpoint
+with the normal Ice Crossbow.
+
+Run 882 confirmed that the upper-body ray reaches `pyrod5` through
+the normal aim mask, but the route's fixed positive camera drag spent
+about 127 updates turning nearly a full circle before that pixel came
+onscreen. The Pyrod killed Connor during that delay. For an offscreen
+named target, choose the short drag direction from its projected X
+coordinate: a target right of the viewport center needs the opposite
+drag from one on the left. Keep the same mouse-drag amount, viewport,
+occlusion and 150-update timeout. Rebuild and replay run 882's route;
+the expected evidence is an upper-box hit and a normal Pyrod death
+before Connor's health runs out.
+
+## M6 Pyrod5 sightline after earned Crystal replay (2026-11-26)
+
+Run 863 rewound to the earned two-Ant victory and normally collected
+both dropped Crystals at (80526,114846) and (80536,115921). Run 865
+defeated `ant14`; run 867 collected its dropped Crystal and saved
+while `ant13` approached. Run 869 defeated and saved `ant13`.
+The later `NoName375` Crystal is a drop, so its position follows the
+enemy and is not fixed: on this replay it lay near (89641,107837),
+not the earlier (97016,107557). Run 873 collected it beside the
+Ant13 checkpoint. Run 874 used one Crystal, defeated `pyrod18`, and
+saved with 53 health and two Crystals. Runs 875–876 replayed the safe
+west-21 and first eastern bypass, retaining those two Crystals.
+
+Run 877 followed the established bypass to point 50 and requested
+ordinary ranged combat with `pyrod5`. Its gameplay ray hit building
+`barbridg` first; the route controller turned the camera without
+obtaining a visible shot, so the Pyrod attacked repeatedly. Run 878
+continued to the raised-lava point 55 at (142418,99771), used one
+Crystal normally (53 to 103 health), and attempted the fight there.
+The controller still could not see `pyrod5`; five Fire hits killed
+Connor while the second Crystal remained unused. The automatic
+in-fight healing action is not reached while aim acquisition is
+stalled. Stop further waypoint or healing variations on this gate.
+
+Before another combat replay, inspect the existing Barren collision
+geometry for `barbridg` and the current camera/click ray against the
+live Pyrod position. Determine a reachable, safe ordinary-walking
+point with an unobstructed gameplay ray, or a route outside the
+Pyrod's activation and firing range. Verify that geometry with a
+read-only probe before another live attempt. Preserve the earned
+run 876 checkpoint and original combat/damage rules.
+
+## M6 Pyrod5 gate on the earned Piece3 route (2026-11-26)
+
+After the saved Ant victories, run 842 defeated and saved `ant14`, run
+845 defeated and saved `ant13`, and run 847 defeated and saved `pyrod18`.
+Connor had 35 health after the Pyrod. Runs 850 and 854 reached the
+west-21 junction and the first eastern bypass without damage; run 852
+also proved the old west-0 ridge is safe, though it is not the Fire Gem
+route. Run 855 reached eastern-bypass point 50, where `pyrod5` killed
+Connor. A dropped original Crystal (`NoName375`) at (97016,107557)
+was visible and within normal click reach from the safe (96615,103999)
+approach. Run 857 saved that pickup, and runs 858–859 replayed the
+west-21 and bypass route with the Crystal. Run 860 consumed it through
+the normal inventory control, raising health from 35 to 85, then
+saved near bypass point 46 just before `pyrod5`'s shot. Run 861 tried
+ordinary ranged combat from that save; two more Fire hits killed
+Connor before the Pyrod died. Stop variations on this checkpoint.
+
+The original defeated Ant cluster left two uncollected Crystals,
+`NoName372` at (80526,114846) and `NoName373` at (80536,115921).
+Both are within ordinary click reach of the earned run 836 save at
+(80626,115317). Rewind to that save, holster the Ice Crossbow, collect
+both visible items and save. Replay the measured, AI-on Ant14, Ant13,
+Pyrod18 and west-plain route from this single lineage; the later
+`NoName374` and `NoName375` drops can be collected along the way.
+Carry enough original healing into the Pyrod5 encounter and engage
+before its projectile sequence. Do not merge saves or modify health.
+
+## M6 Barren west-plain continuation after earned Crystal (2026-11-26)
+
+Run 831 collected the original `NoName371` Crystal from the safe edge of
+the Fire tile. Run 832 saved it, and run 833 carried it back along the
+measured safe strip to west-66 with Piece3. Run 834 confirmed ordinary
+Crystal use raised Connor's health from 72 to 122. Run 835 then used
+that Crystal and the Ice Crossbow to defeat `ant15` and `ant16` in one
+continuous ranged sequence with AI on and god mode off. Run 836 saved
+the victory at (80626,115317), health 85, and run 837 fresh-loaded it.
+
+Continue from run 836 through the old west-plain landmarks, but treat
+the old AI-off route as terrain guidance only. Split the passage into
+short segments, inspect live enemy activation and health, and engage
+threats with ordinary carried equipment. Save each earned victory
+through the menu before reaching the Fire Gem branch. Do not merge
+states from the older AI-off campaign.
+
+## M6 Barren Pyrod lane on the Piece3 branch (2026-11-26)
+
+The earned Piece3/Henchman victory returned to Barren's east ridge in
+run 817 and followed the measured ground path to (29872,86433) in
+run 818. Run 819 continued along the earlier AI-off path with AI on;
+`pyrod20` and `pyrod19` activated and Connor died from Fire. Run 820
+used the earned Ice Crossbow in a normal ranged fight to kill
+`pyrod20`; run 821 saved that victory at (33971,91255) with 142 health
+and Piece3 still carried. There is no uncollected healing item within
+20,000 units in the saved region inventory. For `pyrod19`, approach
+through the existing measured waypoints, ready the Ice Crossbow before
+its birth radius, and begin ranged combat as soon as it becomes live.
+Save and fresh-load its death before continuing west. Do not reuse the
+old AI-off route as combat validation.
+
+Run 823 saved the `pyrod19` death and run 825 saved the nearby
+`ant17` death with 72 health. Run 826 then followed the old plain
+route at y≈98400 and died from original world Fire (loss 217).
+A read-only scan of the installed Barren terrain found Fire flags for
+most x41500–49500 cells at y98000, while the same strip at y98500 and
+above is safe. Move north to y99500 before crossing x42000–49000,
+then rejoin the old path near (49831,99398). Verify live movement and
+save without changing the terrain or damage rule.
+Run 827 used this strip and reached the west plain; run 828 saved at
+(74018,115246) with 72 health and Piece3. In runs 829–830, `ant15`
+approached while Connor targeted the more distant `ant14`. Targeting
+`ant15` killed it, but `ant16` struck immediately afterward. Stop
+single-target variations. From the saved west-66 checkpoint, use a
+measured two-target route: fire at `ant15` before it reaches Connor,
+retain the ranged weapon, and immediately switch to `ant16` when
+`ant15` enters Die. Verify both deaths and Connor's survival before
+another menu save. Nearby healing inventory is absent; the closest
+placed Crystals in this save are more than 36,000 units away.
+An earlier earned ancestor (run 825, after `ant17`) is only about
+6,000 units from `NoName371`, a Crystal dropped into a Fire-flagged
+tile at (38861,104128). The installed Barren terrain scan shows a
+safe strip at x≈38861/y101500, about 2,600 units from the item and
+inside the normal 4,700-unit click reach. Rewind to run 825, walk to
+that safe edge, collect the visible original item without stepping
+into Fire, and save it. Then replay the measured safe west-plain
+route and use the earned Crystal during the Ant cluster. The earlier
+run 828 remains a valid checkpoint; no inventory is merged into it.
+
+## M6 saved corpse models after boss victories (2026-11-26)
+
+Run 813 defeated the Barren Henchman and saved the earned Piece3
+state. Run 814 fresh-loaded the save with the corpse record present,
+but the renderer reported `hm_bded.kqs` was not loaded. The world
+loader prepares corpse models while loading living monsters; a dead
+monster omitted by the saved `gone` set no longer supplies its model.
+The loader now takes validated saved corpse shape names and loads their
+original models before mesh construction. Corpse placement, skin pairs
+and save validation are unchanged. Run 815 drew `hm_bded.kqs` at its
+saved location; the targeted save test passed.
+
+## M6 earned Piece 3 and remaining Barren fight (2026-11-26)
+
+Opened bridge 2 supports a normal crossing. Runs 784–785 reached the
+north bank and saved beside Chest1. In run 793, the ordinary Alt action
+holstered the Ice Crossbow; a visible click then triggered `chest1.cs`
+and awarded Piece3 at update 165. Run 796 saved through the menu; run
+797 fresh-loaded the carried piece with enemy AI on. The Henchman is
+still alive at 2,050 health. The earlier direct clicks were ranged
+shots because the crossbow remained drawn, not a problem with the
+chest's click-box height.
+
+The first earned Piece3 save contained only fists and the
+projectile-immune Ice Crossbow. Run 798 died fighting with fists. A
+straight walk toward the War Hammer stopped at the raised wall at
+(24144,33362). Two escape routes from the Piece3 save also failed:
+the south line struck the Henchman and the east flank stopped near
+(28483,35742). Runs 805–807 then crossed the exact bridge 3 centerline
+from the south bank and collected the War Hammer. Run 810 returned via
+bridges 3 and 2; runs 812–813 opened Chest1 and defeated the Henchman
+with normal War Hammer attacks and AI on. Run 813 saved this earned
+victory; run 814 fresh-loaded Piece3, the death state and the corpse
+record. Continue from this one lineage through the later Fire Gem,
+IceWorld, Dragon and SnowExit stages. Do not merge it with a later save.
+
+## M6 missing Mask piece after the earned Dragon (2026-11-26)
+
+The first continuous earned branch defeated both Dragon heads and
+entered SnowExit, but Archon's original `archon.cs` refused Temple 1
+because Connor lacks `INVITEM_Piece3`. The original Barren `chest1.cs`
+awards this piece during the Henchman chest scene. Its `dead` quest
+flag is still false in the earned save. Runs 021–023 returned through
+SnowExit's `portal3` and fresh-loaded the IceWorld save. The straight
+route had hit the exit cave; an original-ground scan found the open
+western corridor at x112640. Continue to IceWorld's pad at
+(291457, 288929) and use the earned Barren teleport mark, or take the
+original elevator at (308600, 306850). Resolve the Barren chest and
+Henchman through normal inputs, return to SnowExit, and repeat the
+Pyramid/Archon scene on that same save lineage.
+The returned IceWorld save cannot simply walk east through the Ice
+Cave: the building stops Connor at x183348, y507779. A collider search
+found no fixed-height passage around that wall. Rewind instead to the
+earned Barren slot 352, before the Fire Gem and later Ice World branch,
+and earn Piece3 there; then replay the later route from that ancestor.
+The slot has 250 health, the Ice Crossbow and no Piece3. Its inherited
+AI-off test setting must be explicitly restored before combat; do not
+count a Henchman victory with AI off as normal combat validation.
+
+From slot 352, the first direct approach to Chest1 met the `sublayer`
+wall. A fixed-height collider search suggested a southern detour, but
+the live route fell off `dwfbrg3` into lethal fire at (23753,38536).
+Do not repeat the lower detour. Search for a path using the bridge's
+actual supporting surface and fire flags, then click the original
+Chest1 at (26800,33500) and resolve its Henchman scene and fight.
+A measured fixed-height route was misleading: the raised `sublayer`
+surface ends before the wall opens, and the bridge support does not
+continue into the southern detour. A first-person running corner jump
+in run 780 hit the wall and returned Connor to the bridge. Search a
+different original approach to Chest1 rather than repeating that jump.
+The original `newWorld.cs` places bridge 2's plate at (26907,48700).
+Run 782 shot it from the south bank with the carried Ice Crossbow,
+restored AI on with the test F4 switch, and saved the opened bridge.
+Run 783 fresh-loaded it. Continue from
+`target/m6-barren-chest/782-bridge2-open-save/slots/slot-2.json`;
+map the raised supports and approach Chest1 from the open bridge.
+A second fixed-height search that excluded the lethal southern gap
+also found no path across `sublayer` from the western bridge. This
+rules out another simple waypoint variant at that height; inspect the
+other authored entrances and supporting bridge geometry before
+another gameplay attempt.
+Do not give Piece3 with a test item command or merge separate saves.
+
+The earlier Ice Cave jump failure was a timing issue: a press while
+`stoprun` was playing was refused. First-person F2 followed by a jump
+at update 10 crossed the cave wall. The temporary jump diagnostic was
+removed after this was established.
+
+## M6 earned Dragon preparation from Ice World barrels (2026-11-26)
+
+The earned Ice Cave save has 30 health and no healing item, while a
+head's 200-strength fire kills Connor before melee. The installed
+Ice World `icebrlms.cs` and `icebrlcr.cs` use `tossItems` to drop
+Invulnerable, Elixir of Life and Sacred Water; every listed item is
+thrown, not one random choice. The intact tower-one barrels at
+(214274, 422515), (216362, 422475) and (216207, 419130) are near
+the earned pre-cave checkpoint at (204885, 417288). First measure a
+walkable, hazard-free route to a barrel from that checkpoint using the
+installed floor/collision data. Then use ordinary movement, attack
+and pickup with enemy AI on, save the acquired item, and rejoin the
+already proven western route to the Ice Cave. Carry the protection or
+healing item through the original rope/jump passage, equip Flame Sword
+and resolve the Dragon by its original combat and death script. Keep
+the existing earned saves intact as recovery points. An isolated
+barrel-drop check may diagnose a script or pickup defect but does not
+count as an earned item.
+
+The first floor scan found that the direct line from the run 681
+checkpoint to tower one crosses a 0.55-normal steep slope; a 54,000-unit
+walkable detour approaches from the south-east. Run 714 followed that
+route with AI on to within roughly 3,000 units of the barrel and
+Connor alive. Run 715 died at update 344 to `Hillguy2`'s Ice shot near
+(223299, 425520). The installed `monsters.kq` assigns this bow guard a
+15,000-unit guard range, much larger than the scan's initial 7,000-unit
+avoidance radius. Do not replay that approach unchanged. Instead,
+measure the earlier lookout-one barrels at (277296, 453821) and
+(279439, 453342) from the earned run 658 ridge checkpoint, where the
+live nearby actors and their ranges differ; pursue the route with the
+least enemy exposure. A fresh barrel item must still be earned by
+ordinary combat/pickup before rejoining the cave route.
+
+The lookout floor scan found a 45,000-unit traversable ridge from
+run 658. Run 716 followed it alive but its broad waypoint radius cut
+a steep corner. Tight waypoints through floor samples 48–64 let run
+717 pass that corner and approach the lookout. Run 719 saved alive at
+(275644, 453592, 30090); run 720 fresh-loaded and aimed normally at
+`icebarel.07` and `.08`, but both rays selected `icelook1` first.
+The building's fixed-height collision scan found no ground-level path
+from the west checkpoint to the barrel at z30090. Before another
+combat route, identify the authored entrance, alternate elevation or
+other original healing source; do not treat the intact barrel as
+collected. Keep run 719 slot 2 as the earned recovery point.
+
+A second height scan found a connected building passage at z30401.
+Run 721 walked south to a floor rising to that height, and run 722
+entered the passage. The original F2 first-person view makes the
+barrel reachable by a visible swing: run 724 broke `icebarel.07` and
+threw all four authored items. Run 728 holstered the sword with Alt,
+picked up Elixir and Invulnerable and saved them. Run 730 used Elixir
+through inventory slot 4 to raise health 30→270. Run 732 walked the
+reverse ridge path and saved at (256092, 429088, 18646) with the
+Invulnerable item unused, AI on and god mode off; run 733 fresh-loaded
+it. Use `target/m6-iceworld/732-lookout-return/slots/slot-2.json`
+as the new earned recovery point. Replay the already mapped 659–694
+Frosty, western corridor, rope and cave route on this branch. Keep
+Invulnerable until Dragon combat. Save and fresh-load intermediate
+victories so the earned item state is never synthesized into an old
+checkpoint.
+
+## M6 SnowExit pyramid animation event (2026-11-26)
+
+An isolated original-data run reached SnowExit's `shpyrmid` with the
+Crystal Pyramid. The ordinary item click ran its script and Connor's
+`conpyr.anm/pyron` movement. At update 203 its embedded `sendEvent
+shpyrmid KQCueEvent 1 0` fired, but the viewer logged "cue action not
+done for Connor"; Archon's authored `start` scene never ran. This is
+covered by `anim-scripts.md` rule 35. Forward Connor's sendEvent
+movement cues through the same `World::cue_event` queue already used
+by other actors. Keep the ordinary cue timestamp and `@` owner
+substitution. Replay the original SnowExit item flow without altering
+game assets and require Cue 1, Archon placement/start, his cue/speech
+branch, and release of `handsOff`. This is a scripted integration
+check; it does not count as an earned SnowExit arrival or M6 finish.
+
+## M6 Ice World Dragon gate (2026-11-26)
+
+Run 696 exposed a rendering and gameplay blocker before combat:
+`draglhed` and `dragrhed` load at their authored z32300/z32200 but
+the generic character mover drops both to the terrain z24990 through
+the cave floor. A normal visible aim at the left head hits `icecave`
+instead. The installed head files request no explicit gravity setting;
+the body's file alone says `monUseGravity=0`. Before changing this,
+establish whether the original DragonHead class keeps its authored
+height or how its mover rests on the cave's z30903 floor. A correction
+must preserve the original saved head state and make both heads
+reachable through ordinary input, then replay the earned Dragon fight.
+Do not declare the encounter complete from a synthetic actor position.
+
+The separate Q226 study found the DragonHead constructor turns off the
+inherited monster gravity before these installed head properties load;
+the shipped files do not override it. Give `KQDragonHead` a false
+gravity default in character-key parsing while retaining explicit
+`monUseGravity` overrides. Check the installed head keys, then rebuild
+and run from the earned Ice Cave save to verify both head heights and
+ordinary visible targeting. Save/reload must preserve the corrected
+head placement.
+Pre-fix Rust saves already contain heads fallen to the terrain with
+saved gravity on. When loading one of those saves, repair only an
+alive DragonHead whose installed default is gravity off, whose saved
+gravity is on, and whose saved x/y still match its authored home. Turn
+gravity off even if the save predates the fall; if its z is substantially
+below home, restore the authored height too. Leave other actors and
+legitimately modified positions alone. A new save should keep this
+corrected state.
+
+Run 694 is the latest earned AI-on checkpoint: Connor reached the Ice
+Cave interior at (182726, 487137, 30903) with 30 health and the Flame
+Sword. The route from Henchman's keep used ordinary crossbow combat
+against three southern Frosties and `yeti1`, then passed the western
+Frosty choke point without disabling AI. Run 688 climbed the original
+`ropeice1/2` connector; an early normal jump cleared the upper cave
+obstruction in run 694. The direct interior approach in run 695 hit
+`dragwall` and `dragbody` near y489234. The installed Dragon design
+requires permanently defeating both heads while the Flame Sword is
+equipped in melee mode. Next establish a safe approach and attack
+timing from the run 694 save, preserving its 30-health recovery point.
+Confirm the authored Dragon death sequence removes `dragwall`, then
+continue by ordinary movement to `portaltp` at y509193, verify
+SnowExit loading and fresh-load an earned save there. Subsequent
+regional quests and the ending remain part of M6.
+
+## M6 post-Henchman SnowExit route (2026-11-26)
+
+Run 647 is the earned Ice World victory: Henchman died, his death
+script removed `Clicker15` and `Clicker15b`, and Connor saved alive at
+30 health with AI on. Run 648 verified the save reload. The next
+authored exit is `portal2` to SnowExit, near (182320, 508749). First
+trace a traversable route using the installed terrain and collision
+data; use ordinary movement from the run 647 save and preserve it as
+the recovery point. Check for additional original healing items along
+the route because Connor's health is 30. Enter the portal through its
+original collider, verify the world change, and fresh-load the new
+SnowExit save. After that, continue the remaining regional quests and
+the ending; this boss victory alone does not complete M6.
+Runs 650–651 ruled out the direct south-west line and the southern
+`Clicker15b` path: both contact the keep wall. The death script also
+deletes northern `Clicker15` at (276706, 500370). Test the approach to
+that authored opening using only normal movement and the saved victory,
+then follow the outside route toward `portal2`. Record the contact
+owner if the north path also stops; do not move Connor by a debug
+coordinate to validate the campaign.
+Run 652 reached the deleted northern `Clicker15` but met a `Cstlkeep`
+wall at (276367, 500379). The two deleted blockers do not themselves
+show a traversable west opening. Next, query the installed
+`Cstlkeep.dig` BSP numerically at Connor's height with the existing
+Rust collision reader, scan its west-side openings and plan a short
+route through the first open corridor. Keep the scan outside tracked
+source and confirm its result by ordinary movement from run 647.
+
+The BSP scan found the narrow opening at y 497900–499900. Runs 653–655
+walked it and saved outside the keep. The installed floor grid showed
+that west shelf is surrounded by steep ground; SnowExit requires a long
+southward path. Run 656 died on an ice-hazard material. A temporary
+terrain-and-material scan produced a dry route, and runs 657–658 saved
+Connor alive at (255948, 428391), 30 health. Run 659 died from
+`fsboys4`'s 75-point melee hit near (254783, 418113). The next step is
+to get an earned defensive or healing option or defeat the Frosty group
+through ordinary combat before proceeding. Keep run 658 as the recovery
+point; do not claim a SnowExit transition yet.
+
+## M6 Henchman route healing diagnostic (2026-11-26)
+
+The Ice World boss route's existing `heal` landmark field is honored
+for ordinary stationary fights but is currently ignored while its
+`retreat` movement strategy runs. This makes fixed test-key schedules
+depend on the saved combat random sequence; run 646's two opening hits
+dealt 273 damage before its first scheduled Water. Let the retreat
+route press its specified inventory digit through the same normal key
+path when Connor's measured health is at or below the specified
+threshold. Use the existing 8-update spacing and original potion
+handling, with no change to production combat, item quantities or
+health rules. Run one automated fight from the earned run 645 save with
+four Sacred Waters and `at_health=170`; inspect the combat log, boss
+state and saved Connor state. If it still fails, use the measured
+sequence to choose a distinct defense or preparation, not more blind
+key timing changes.
+
+## M6 next Ice World preparation (2026-11-26)
+
+Use the earned run 624 three-water save as the active branch. Runs 626
+and 627 establish that three Waters and two Crystals let Connor land
+seven Strength/Flame Sword hits; Henchman remains at 265 health in the
+earlier-heal trial when Connor dies. Do not adjust the same heal timing
+again. The original `WLGuard3` at (258534, 495184) drops Sacred Water
+and an Ice Crossbow and is the nearest identified source of another
+Water. A new route must walk to that actor, defeat it through normal
+combat, collect its drop by visible interaction, and return to the
+Mask Door before another boss trial. Preserve run 624 separately and
+confirm inventory and enemy state in a fresh-loaded save. An alternate
+source-backed defense strategy is acceptable if encounter evidence
+shows it avoids an attack; do not manufacture equipment in save data.
+Runs 628–629 show that a straight west line crosses a keep wall and a
+south-west outside line reaches a steep terrain limit at
+(262172, 482476). Before another travel test, use the installed world
+geometry and height data to trace a passable contour to `WLGuard3`.
+Run 630 supplied that contour: x≈263500 passes from the south gate to
+y≈490700. The guard fires Ice bolts from range and killed Connor before
+any interaction. A follow-up must incorporate normal combat or cover
+before reaching the guard; do not treat the diagnostic window's PASS
+as a successful game-state result.
+Run 631 is a fresh-load-verified checkpoint at (263601, 485634). From
+there the original Ice Crossbow acquired the guard on screen and hit
+seven times by update 125, leaving 419 health. Connor had 46 health
+after the third guard hit at update 100. Two carried Crystals can add
+50 health each; schedule them after observed hits in a bounded test
+before consuming any Sacred Water. Run 634's farther-south checkpoint
+did not put the guard on screen, so it is not the firing position.
+The preselected Ice Crossbow in run 637 removed its initial equip delay.
+Run 638 killed the guard while Connor lived; run 641 earned its Sacred
+Water, and run 645 carried four Waters and full level-27 health into
+the Mask Door boss checkpoint. The old run 627 healing schedule cannot
+be reused unchanged: run 646 has a different saved combat RNG and its
+first two boss hits total 273 damage. Any next trial must consume a
+Water after the first hit. To avoid blind timing changes, derive the
+remaining schedule from run 646's measured damage and the original
+100-point potion cap. A separate movement/defense tactic may be needed
+to survive all exchanges; preserve run 645 for controlled comparisons.
+
 How this project works, in plain language. Updated when the architecture
 changes, not on every commit.
 
+## M6 active Henchman route with earned equipment (2026-11-26)
+
+The installed Ice World chest `icechst1` at (318715,439265,29607)
+contains four Strength potions. Earned saved run 464 is at the eastern
+tower foot about 1,250 horizontal units from it; the chest was still
+closed in run 465. Before changing combat tactics again, use run 464
+as a separate preparation branch: approach and open the chest with
+ordinary visible interaction, pick up its original loot, and save and
+fresh-load that result. If successful, carry this branch through the
+existing pond and castle route before a new active boss attempt.
+Do not insert items into the later saved checkpoint.
+Runs 543–548 completed that pickup and fresh-load. The chest's own
+box won the visible ray after it opened; as specified in `chests.md`,
+a second chest click collected the remembered item. Runs 549–556
+carried all four potions back through the eastern tower exterior to
+the frozen pond approach. To avoid replaying those quests merely for
+supplies, a normal return from run 539 was considered. Its mask-door
+scene has already loaded the solid `Clicker15b` guard and positioned
+the live Henchman on the westward exit; the earlier saved route from
+that scene needed a narrow bypass even with AI off. The earned
+pre-puzzle branch is therefore safer to continue. Runs 557–563
+replayed the known pond-to-castle path with all four potions still
+carried and Connor at 239 health. Runs 564–568 completed the Ice Water
+sequence and earned the Ice Lever. Run 569 picked up the Rock. Runs
+570–581 returned via the dry lake route to the frozen pond, with Rock,
+Fire Gem, Ice Lever and Strength x4 carried in the intact run 581 save.
+No item is copied between saves.
+
+Three normal Rock throws from the new approach missed the pond trap;
+the original `IceWorld::Flame::Rocks` counter stayed 0 in run 586.
+The old successful route stopped Connor farther east. Inspection of
+the GUI and movement logs found that the Rock slot had not populated
+at the earliest test input and the route was still entering its Stop
+animation at update 9. A focused correction used the populated bar at
+update 8 and a visible throw at update 9. Run 592's impact counted;
+runs 593–594 recovered and rethrew the Rock for a counter of 3. Run
+595 melted the pond and run 596 earned the Flame Sword. Runs 597–606
+carried Sword and Strength back through the dry lake route. Run 607
+opened the Mask Door and completed Lord's Chest, and run 608 saved the
+new active-AI checkpoint with Strength x4.
+
+The first new boss check, run 609, used one Strength potion. The hand
+stat increased 290 to 435 for 20 seconds, as described in
+`potions.md`. The current retreat replay nevertheless held Connor
+inside Henchman's 2,500-unit attack reach during the long sword
+animations. The enemy landed four hits while Connor landed two; Connor
+died at update 143 with Henchman at 1,561 health. The clean run 608
+save remains available. Before another attempt, derive a route from
+the observed 15-update attack and cue timings that keeps Connor out of
+reach at enemy Do, includes normal healing inputs, and never assumes
+Strength alone wins a stationary exchange. Do not adjust enemy stats,
+damage or scripted rewards.
+
+Run 610 used the original 15-update normal Flame Sword swings instead
+of the 42-update stronger swings. With Strength, one Sacred Water and
+two earned Crystals, Connor landed six hits and left Henchman at 400
+health; the fifth enemy hit made Connor's health -6. The route is still
+using walking speed for its retreat and return, despite its existing
+`run` field. Next, make that field control the ordinary Run toggle in
+the focused guard replay, preserving the current walking behavior when
+`run` is absent or false. Keep the normal swing and identical earned
+consumables. Check logged enemy Do misses, sword hit counts, health,
+death script and exit; stop after a measured failure instead of tuning
+random timings. This changes the automated route only, not combat or
+the original game rules.
+
+The route's `run` field now controls Connor's original Run toggle during
+the focused guard replay. The release build passed. Run 611, from the
+same clean checkpoint, began its first swing at update 24 instead of
+33, but an enemy hit interrupted its return and Connor died after the
+second sword hit. Running alone did not solve the encounter. Retain
+the earned run 608 checkpoint and stop speculative timing changes.
+The next combat study should identify a repeatable way to leave
+Henchman's reach between the sword's hit cue and his next Do, or an
+originally placed defensive resource that Connor can earn before the
+fight. Resume automated boss tests only with that new evidence.
+
+The installed Ice World item placement lists one additional
+`INVITEM_SacredWater` at (273329,480034,31365), `NoName362`. It is
+near the south gate and was not collected in the run 608 branch. A
+source-backed supply route can branch from the pre-door run 605 save,
+walk back to that world item, pick it up by a visible ray, then return
+to the Mask Door and save a new active-AI checkpoint. This may add 100
+earned health during the normal-swing fight; do not copy the item into
+an existing save or claim a victory before the full fight and door
+script are observed.
+
+The second Sacred Water was earned in run 613, returned to the castle
+and retained in the active-AI run 618 save. Run 619 used it and two
+Crystals; Connor dealt seven normal Strength-buffed Flame Sword hits,
+leaving Henchman at 77 health, then died at his next Do. The installed
+Ice World `WLGuard1B` near the south gate is still alive and carries an
+original death drop of Sacred Water. From the pre-door run 614 branch,
+test one ordinary AI-on fight against this guard with the earned Sword
+and Strength, using a Crystal only below a low-health threshold. If
+the drop can be earned, collect it by visible interaction and return
+through the door scene to a new checkpoint. The guard fight is a
+separate resource route; it does not justify another boss attempt until
+the extra healing is actually saved.
+
+The Flame Sword was brought back to the Ice World castle through the
+dry-side route. The original Mask Door and Lord's Chest scenes awarded
+Mask3B and Piece4 in saved run 538. Run 539 enabled enemy AI again and
+saved Connor alive beside Henchman. The first ordinary sword fight in
+run 540 failed: two plain hits damaged Henchman, but Connor died when
+his own swing held him within the next enemy attack. This failure is a
+route-timing problem, not evidence that the scripted boss is complete.
+
+Run 541 made the measured follow-up with the original Shift swing and
+the carried Sacred Water, while AI and damage stayed active. The
+Sword inflicted 866 and 404 damage, and the water healed Connor once,
+but Henchman's next two attacks killed him. Neither attempt saved a
+winning state. Stop route variants and research the intended boss
+approach or a faithful longer preparation route before trying again.
+The pond's visual command remains a separate fidelity gap.
+
+The saved scene has Henchman in Special while his final `stop` repeats.
+On reload, his queued final spoken line ends at update 3. The separate
+`talking.md` rule 13a then asks him for Wait, which is accepted because
+the last Special movement has begun. This explains why run 539 has an
+active guard without contradicting the terminal-`stop` finding in
+`henchman.md` Q220. A 20-update reload diagnostic reproduced the
+speech-to-Wait transition; no engine change is justified by it.
+
+## M6 frozen pond completion and visual command (2026-11-26)
+
+The earned Rock and Fire Gem returned to Ice World's pond in saved
+walking segments. The original `pond.cs` receives three distinct
+recoverable Rock identities but accepts repeated use of the one
+carried Rock: each throw creates a new world Rock, and an ordinary
+visible click picks it up. Saved run 523 records
+`IceWorld::Flame::Rocks=3`. A visible Fire Gem click on the ice edge
+(away from the sword model that occludes the ice center) ran Connor's
+`C_Drpgem` and `icesord1` melt. Original `icesword.cs` then deleted
+the ice and pond trap, and a visible click on `icesord0` gave the Flame
+Sword. Slot 526 fresh-loads with it; all steps used ordinary gameplay.
+
+The first Rock impact also exposed an unsupported engine event:
+`pond.cs` sends `KQPuzzleCommand 2` to `pond`, the installed
+`KQTerrainAnimator` with `startNow=0`, ten materials and a 0.3-second
+delay. The melt cue later sends command 0. The current script runtime
+rejects both, so the pond's crack animation does not run even though
+the quest state advances. Before implementing it, determine the
+original meaning of commands 2 and 0 from the project evidence, then
+route these events to the named terrain animator, persist any changed
+state in saves, and verify first impact, repeat impacts and the melt
+from earned saves. Do not infer a command's timing merely from its
+numeric value. Campaign continuation can proceed from slot 526 while
+this visual fidelity gap is studied.
+
+## M6 earned Fire Gem return to Ice World (2026-11-26)
+
+The collision-checked south Dragon approach was replayed by normal
+movement; the original Dragon crossing put the earned save on its north
+shore. The established eastern ridge, watchtower rope, open trapdoor,
+lower exit and pond trail then ran in saved segments. Slot
+`target/m6-iceworld/473-fire-gem-frozen-pond/slots/slot-2.json` is on
+the frozen pond's south approach with the Fire Gem and Ice Crossbow.
+The installed `pond.cs` still needs three ordinary Rock impacts before
+using the Fire Gem on `ice`. This save carries no Rock. The original
+Ice World inventory places one Rock at (273991,490884,31656), west of
+the pond. Locate and collect it through normal movement, then test
+whether a landed Rock can be recovered and thrown again. Do not set
+the pond counter or supply a Rock through a diagnostic command.
+The earned return reached (264282,490450,31365); a straight east
+approach stopped at x265179 against the original `Cstlkeep` exterior
+wall (bounds x264626..283058, y482257..505553). The Rock is inside
+that building at the lower-floor height. Approach the already opened
+south gate near (270785,484800,31641) by going around the wall's
+southern end below y482257, then use the normal door passage.
+That route succeeded. Slot 487 near (270710,485550,31656) completed
+the installed `icewater.cs` sequence from saved state 1: Fire Gem
+melt, Ice Crossbow freeze, then a normal click gave the Ice Lever and
+saved state 4. Slot 487 fresh-loaded in a separate process. The
+stronghold Rock at (273991,490884,31656) is the next pickup target;
+it may be reachable through the already opened lower interior.
+It was collected by a normal click with the Ice Crossbow put away;
+slot 491 carries the Rock, Fire Gem, Ice Crossbow and Ice Lever.
+The installed `ILMSKDOR.cs` next accepts Ice Lever on `leverbox` at
+(275407,496714,31639), plays Connor's lever animation and opens
+`ilmskdrl`. A straight north walk from the Rock stopped at
+(274051,491251,31656) against an interior wall. Add only a test-side
+bounded height-aware collision search from the earned Rock pickup
+position to the leverbox approach, then replay a measured path by
+normal movement and use the lever through a visible item click.
+The bounded search found a 27-point lower-floor passage. Two normal
+movement segments reached the Lever box, and a visible Ice Lever click
+ran `ILMSKDOR.cs`. Its original door event opened `ilmskdrl` and
+started `lrdchest.cs`. The full scene ended at update 862, awarded
+Mask3B and Piece4, and released controls; slot 498 saved afterward
+and fresh-loaded. The earned state retains one Rock and the Fire Gem.
+The frozen pond still needs its three Rock impacts and Fire Gem use.
+The installed `icesword.cs` puts the Flame Sword at the pond after
+melting; that hand weapon should be obtained before attempting the
+newly revealed, projectile-immune Henchman fight. This state inherited
+AI off, so active enemy combat remains a separate unverified gate.
+The post-scene save is beside Henchman. A westward exit stopped at
+(277638,497063,31656), at an interior wall before the Lever corridor.
+Use a bounded test-side collision search from slot 498 to the already
+open Lever approach, replay the route with ordinary movement, then
+return the earned Rock and Fire Gem to the frozen pond. Keep the
+Henchman fight open until the pond yields the Flame Sword.
+The first static corridor omitted two objects created by Lord's Chest.
+Its live replay stopped at (277368,497865) against Henchman's cylinder;
+the script had also loaded `Clicker15b` at (276718,497557). Do not
+repeat the unmodified path. Include both in the bounded collision
+scene, then replay only a new supported bypass. The original script
+and saved game state remain unchanged.
+The north bypass replay reached x277158,y499961 but slid against
+Henchman's north edge before its next corner. A wider waypoint at
+y500450 then struck the keep's north wall at y500745 while turning.
+The measured free band between these blockers is near y500100..500500;
+the next route should turn northwest within that band and use narrow
+acceptance radii, then rejoin the static path west of Henchman.
+Further live contact and the installed `click15.kq` showed why that
+band cannot cross: `Clicker15` at (276706,500370) blocks the northern
+gap, Henchman blocks the middle, and `Clicker15b` blocks the southern
+gap. `hench.cs` deletes both Clickers on Henchman's Die event. This is
+the authored boss barrier. Continue the primary earned campaign from
+slot 491, before the Lever was used, with its Rock and Fire Gem; leave
+by the open south gate, solve the pond and collect the Flame Sword,
+then return to open the Mask Door and fight Henchman with AI enabled.
+Slot 498 proves the Lever and Lord's Chest sequence as a separate
+branch but should not replace the pre-boss continuation save.
+
+The single earned campaign state returned from the Barren pyramid over
+the measured fire-strip and dwarf-bridge routes, reached the lift, and
+used its normal switch and portal. `IceGemReturn` slot 2 fresh-loads in
+Ice World with both the Fire Gem and Ice Crossbow. Ordinary walking
+reached the south-side Dragon trap via the established Queen ridge.
+Reversing the earlier south-to-trap line stopped on the steep ground at
+(335631, 303121). Do not repeat that line. A bounded installed-collision
+search from the saved Dragon-trap-side state to the south-shore Dragon
+box must find a different grounded passage, including the five boxes
+created by the original return scene and lethal liquid terrain. Replay
+only a supported route with normal movement, then use the Dragon's
+original crossing to reach the frozen pond.
+
+## M6 Ice Lord corridor scene callback (2026-11-26)
+
+The earned castle wall-top save reaches `iceLucTrap` before `jailTrap`.
+Its installed script locks Connor, starts his kneel and asks `icelord.cs`
+to fly the camera for four seconds. The flight ends in the Rust viewer,
+but the script remains locked because `icelord.cs` expects `Cue 201` to
+start the Ice Lord and Lucreto conversation. The installed `kneelstop`
+and Ice Lord idle movements have no cue that could send it; the script's
+own comment describes this callback as the completed camera flight.
+Attach the callback to this authored flight's completion, not a wall
+clock timer. Deliver it after the camera's last update, then run the
+original Ice Lord, Lucreto and Sentry scripts normally. Verify the
+full scene and an earned save/reload through automated slot-120 play;
+record any further missing callback before extending the corridor.
+
+The first automated guard-choice probe started its turn before Choice
+cleared held controls, and selected the authored return path. The
+second started after Choice but used positive turn, which moved Connor's
+heading from -0.150 to +0.667 and selected the right guard; that branch
+completed and saved. To verify the left branch deterministically, use
+the same timing with negative turn, which moves his heading toward the
+left point's -0.91-radian bearing. Record the selected script branch
+and its earned key before claiming left-branch completion.
+
+The corrected left branch completed; normal clicks collected the Jail
+Key and Sacred Water. A walk-only search to Gryphking's upper jail
+door reached its X/Y on the lower floor but could not ascend. The
+installed collision route instead led around the keep to the rear
+rope. A normal second Rope and Hook climb returned Connor to the upper
+floor with the key. `jaillock.cs` requires the key as the item argument;
+the lock's click box is 800–1,190 units above its placement origin.
+Selecting quest slot 7 and clicking that raised box ran both jail doors
+and Gryphking's escape. Slot 132 fresh-loaded with both rescue flags.
+Next trace the original Ice World quest dependencies from this earned
+state, including the frozen pond's Barren Fire Gem requirement.
+
+The linked Normal replay approaches with 84 health. Use the dry
+route and the bound Jump key to avoid the ice bolts at the south
+approach. Do not turn back for a waypoint passed in the air. Test
+the rear rope and the left choice from the actual saves. The replay
+input validator accepts a signed turn and the existing scene wait
+when it names only a trigger and its controller. The wait checks
+the scene's result and sends no requests to the game script.
+
+The linked run exposed a second stall at the upper corridor.
+`iceLucTp.cs` asks Connor to put away his weapon on line 21
+and kneel on line 23. The late weapon queue delivers line 21
+after line 23 and replaces the kneel before it can end. Carry
+`setDoMode` in the same ordered request stream as the animation.
+The existing SwapWeapons owner can then retain the kneel until
+the stow finishes. Preserve ordinary key and slot requests and
+the puzzle-controller refusals. Replay from the castle rope-top
+save with the crossbow drawn and require the actual kneel end,
+camera flight, dialogue and restored control.
+
+The later guard scene exposed a related state notification issue.
+After the last special movement, Connor reached Wait and the end
+cue requested that he draw his weapon again. The state observer
+merged both transitions into Special to SwapWeapons. The guard
+script registered for the end of the swap and instead received a
+late Special exit, which started another Choice. Record Connor's
+post-movement state before dispatching end cues, using the same
+notification code as the existing observer. Verify that the armed
+guard scene releases both input and camera, grants the key, and
+lets Connor walk away after a save and reload.
+
+The next replay saw the separate Special exit, but the guard was
+already subscribed because the event script had applied its watch
+before the queued weapon command. Keep a Connor watch that follows
+an outstanding weapon request in the same ordered stream. Observe
+the current owner before applying the subscription so it receives
+only later transitions. Verify the stowing and drawing callbacks
+on the armed route and the ordinary clear on the stowed route.
+
+The installed `icewater.cs` needs an Ice Shard, then a heat source
+(Fire Gem, Flame Sword or Flame Bow), then an Ice Crossbow to yield the
+Ice Lever. The rescue scene loads `orcJumpTrap`; ordinary walking into
+it plays `orcjump.cs` and `grate.cs`, which create the Ice Shard. Its
+authored click box is offset from its placement, requiring a short walk
+before pickup. Slot 133 fresh-loaded with the shard carried. The
+left-guard choice keeps `killOrcTrap` live, and its script offers a
+second choice against the surviving right guard; that authored branch
+grants the Ice Crossbow. Reenter that trap from the earned state before
+committing to the long return to Barren for the Fire Gem. The original
+`conStart.cs` gives test inventory only when explicitly run and is not
+an earned campaign source.
+
+From slot 133, two direct walking probes toward the rear rope ended
+against the lower wall near (270935, 502142, 32168). Reuse the
+original-collision route search with this exact earned start position,
+then replay its measured waypoints. The first search found a route, but
+live movement stopped against the closed `ildorlok` door at waypoint
+26; the search omitted that door. The normal action opened it and
+loaded Ice Water. Do not infer passage from the static map alone.
+
+The side-wall filter did not change the candidate path. A 25-unit
+static movement scan reported clearance near x=269900, yet normal
+15 Hz walking stopped at x=269914, y=485185. The full live log
+identified `ildorlok` as the head-on obstacle and `Cstlkeep` as the
+floor. Slot 134 saves the Ice Shard before that door. The normal door
+interaction opened it. Subsequent earned saves reached the upper
+wall with Ice Water state 1. A straight return over the now-open
+grate causes a fall, so the next route must avoid that opening.
+
+For the opened-grate return, measure the upper floor's collision edge
+and the grate placement from the installed Ice World data in a focused
+ignored diagnostic. Then use the existing ordinary walking and jump
+replay from the earned safe save. Accept only a landed upper-floor
+checkpoint and a fresh-process reload; retain failed route logs.
+
+The running jump and fresh reload passed. The surviving right-guard
+choice placed the Ice Crossbow; a normal visible click carried it in
+slot 147. Next return through an authored portal or earned teleporter
+to Barren, obtain its Fire Gem from `firegem.cs`, and return to finish
+Ice Water and the frozen pond. Keep this as one earned campaign state;
+do not insert items through a debug command or merge save branches.
+
+The reverse dry route from the stronghold reached point 18, but
+Connor entered the icy-liquid hazard before point 17. A shortened
+route ending at point 19 also died because the stop animation carried
+him into the water. Stop further live trials under the two-attempt
+workflow. The focused installed-terrain scan found the lethal depth
+boundary; extend the measured scan to the whole approach, then
+construct a west-side route from earned slot 148. Do not infer safety
+from waypoint centres alone: include the stopping distance and the
+full movement segment.
+
+The measured west-side detour now crosses the lake safely; slots 149,
+150, 151 and 152 fresh-load with the Ice Crossbow. An installed-collision
+search found the missing 49-point Frosty-bend connector. Ordinary
+movement reached the Dragon-side trail, and slot 153 fresh-loaded there
+with the Crossbow still carried. The original `DragQeen.cs` confirms
+the crossing works in both directions: interacting with the Dragon
+after it reaches the north ledge sends its `Cue 1` scene, and `Cue 2`
+switches `LakeShore` back to South. The Barren elevator and map pad
+are on that south shore. Map normal movement from slot 153 to the
+north ledge, use the Dragon's ordinary action, save and reload the
+south-shore arrival, then collect Fire Gem through its normal
+`ConnorAction`. Do not insert items or merge save branches.
+
+That return passed: the 34-point north-ledge path reached the Dragon,
+a visible ray clicked its scripted Box4, and the original dialogue and
+flight returned Connor to the south shore. The first scheduled save
+fell during the scene's input lock; scheduling it after control
+returned wrote slot 155. A fresh process loaded that slot with
+`LakeShore=South` and the Ice Crossbow. Continue through the earned
+elevator to Barren for Fire Gem.
+
+For the south-shore return, first search the installed terrain and
+building collision from slot 155 to the earlier `DragonTrap` approach
+near (333722, 301324). Reuse the earned Queen-to-Dragon and
+Queen-to-elevator waypoints in reverse where they connect. Accept
+only ordinary movement and the existing elevator/portal scripts;
+save and fresh-load before trying to collect the Fire Gem.
+
+The south-Dragon search initially omitted the five collider boxes
+created by the return scene. Live movement stopped at `Box4` before
+its first point. Adding those authored boxes to the test-only scene
+found a west-first pass. Ordinary movement followed it, saved along
+the pass and at DragonTrap, then reversed the proven Queen and
+Griffin approaches to the lift. The first lift replay stopped at the
+ordinary Portal question; the corrected input accepted Yes and
+reached Barren. Slot 160 fresh-loaded beside the Barren lift with
+the Ice Crossbow and `firegem::full=true`.
+
+Before a long Fire Gem walk, map the saved Barren lower-elevator
+approach to the previously earned open bridge corridor around
+(43002, 43654). Use installed collision and terrain hazards, and
+account for bridges already opened in slot 160. Replay any candidate
+with ordinary movement and save the next earned waypoint. The Barren
+map pad is at (183000, 95500); it cannot teleport Connor from the
+current lower-elevator position.
+
+The first static search expanded only the lift-pad start: that pad is
+an animated platform absent from its static collision scene, so the
+Mover fell into lava in every direction. Normal gameplay movement
+left the pad toward the previously proven north exit and saved a
+grounded `LiftNorthExit` checkpoint at (12839, 33299, 3038). Run the
+bounded bridge search from this earned checkpoint, and confirm its
+path through live movement before continuing west.
+
+The grounded search found a 21-point route toward bridge 3's north
+lip. Live walking reached its third point, then slid along the
+remaining original `eledwarf2` collider near (14513, 35051).
+Slot 2 preserved this earned position. Resolve the live guard through
+ordinary weapon combat, then replay the remaining route from that
+checkpoint. Do not treat the static path through the guard as proof
+of access.
+
+Normal ranged combat removed `eledwarf2`. The remaining north-lip
+route then passed, and ordinary movement crossed the already opened
+third bridge south. A measured east-bank line at y44750 reached a
+fresh-saveable point near (31279, 44736). Reversing the old westbound
+bridge approach cut across the raised `sublayer` edge: at (38313,
+43197) Connor left its floor, slid south and died from Fire. Measure
+the one-way slope with a finer grounded, hazard-aware search from the
+saved east-bank point toward the earlier (43002, 43654) corridor.
+Keep this failed live route as evidence; do not repeat it.
+
+The 250-unit north-ridge search found a path that ordinary movement
+followed past the fatal lip. Subsequent earned saves returned through
+the open Rock Key gate and reversed the old west route to (118918,
+90376, 487), still carrying the Ice Crossbow. The next reversal
+stopped at `west-16` near (122394, 90117): live terrain is too steep
+there to climb the outbound slope in reverse. Do not repeat the line.
+Find a grounded eastern bypass from this exact earned save toward
+the tradepost or next established eastbound landmark before continuing
+toward the Fire Gem.
+
+The tradepost bypass, west plain and solved Tile3 return now passed
+with ordinary movement and in-game saves. `TileNorthReturn` is at
+(92597, 166820, 0) with the Ice Crossbow and the north bridge On.
+The original `firegem.kq` places the clickable item at (133578,
+229616, 15351), far above this ground. Before walking toward its X/Y,
+inspect the installed terrain and nearby building floors, ropes and
+traps to establish a reachable elevated approach. Then use a bounded
+height-aware route search and live replay; do not collect from below.
+
+The installed `rpyramid` is the Fire Gem's raised approach, with a
+building top of 16100 and the gem at 15351. `Archtrap` overlaps the
+center. A 1000-unit height-aware collision search from `TileNorthReturn`
+found 70 ordinary walking waypoints to (133597, 226830, 14537) with
+no lava contact. The earned save replayed all of them. The next
+original pyramid face is too steep to walk up (`rpyramid` glance at
+y227380 in ignored 385), but the Fire Gem is visible and within the
+normal 4700-unit click reach from (133554, 228373, 14866). A visible
+`--aim firegem` fired the original `firegem.cs`, carried the Fire Gem,
+and began `archon.cs`'s original conversation (ignored 387–388).
+
+The conversation reached Archon's final `fade` movement at update
+1225, but did not send its `EndLoop fade` back to `archon.cs`; `handsOff`
+therefore stayed on and the in-game Save menu was blocked. The
+animated actor has `script=None` in its `AnimObject`, while the script
+is attached to the matching `Monster` record. `active.rs`'s finished
+movement path only checks the animated object and clickable scripts.
+Include the matching live monster script in that check, test that a
+monster's play-once movement sends `EndLoop`, then replay the earned
+Fire Gem pickup through Archon's cleanup and save normally. No
+inventory or quest-state injection is acceptable.
+
+That fix passed the focused test and all 803 core tests. The release
+viewer replayed the pickup; Archon's first fade sent `EndLoop fade`
+and began the second authored dialogue because Connor does not yet
+carry Piece3. The second fade sent cleanup, restored control at update
+1505, and an in-game `FireGemEarned` slot saved at (133849, 227865,
+14866). A separate process loaded that slot with the Fire Gem and Ice
+Crossbow and did not replay Archon. Return through the ordinary Barren
+paths to the Ice World portal, then use the gem and the three original
+rock hits at the frozen pond. Continue with only one earned campaign
+state; do not merge saves or grant items with test commands.
+
+The earned Fire Gem state then crossed solved Tile3 south and walked
+back through the tradepost and measured raised-lava bypass to the west
+plain. Reversing prior west waypoints reached (59346, 108876, 1470)
+with both Fire Gem and Ice Crossbow. The next reverse leg died in
+fire at (48336, 98297, 138). Its earlier eastbound traversal was safe
+near (48622, 98437, 134). The waypoint radius and turn let the
+reverse run drift south across a narrow hazard edge. That failed run
+was not saved. Measure `envInfo` and simulate the approach at small
+steps around x47k–50k, y98k–99k before another live replay. Keep a
+checkpoint before the edge, and route north of it with conservative
+waypoint radii and turn speed.
+
+The first focused GOG terrain scan confirms the edge: at x48k,
+y98300 the floor is fire-marked (`0xa80`), while y98400 and above
+is ordinary ground (`0x1`). A 25-unit Mover simulation from the
+observed safe approach to x46831 at y98700, 98800 or 98900 had no
+fire contact. A fresh in-game checkpoint at (49687, 99244, 214)
+retains both items. Extend the scan west to x39831 and simulate the
+whole northern bypass before replaying it from this checkpoint.
+
+## Live Draw FPS in the gameplay overlay (2026-11-21)
+
+Place a Draw FPS line below the existing God-mode line in the viewer's
+top-left gameplay overlay. Count actual viewer Update frames against a
+monotonic wall clock and refresh the shown average once per second;
+leave the original 15 Hz game simulation unchanged. Show a placeholder
+until the first full sample. Check the count with a deterministic clock
+test, verify the overlay text and placement from UI components, and
+build the Windows viewer.
+
+## Save and Load menu colours (2026-11-21)
+
+The user reports that Save and Load menu artwork and text have shifted
+colours, including yellow where black is expected, while saved game
+thumbnails look correct. Both screens currently draw their indexed GUI
+images with the Main menu's `Menus.ppl` palette. Their own palette is
+`GAME/Resource/Saveload.ppl`; the Save/Load PBMs contain no embedded
+palette. In the installed files, background index 25 is black in
+`Saveload.ppl` but yellow-brown in `Menus.ppl`, and index 10 is near
+black rather than pale yellow. Load the Save/Load palette for these
+screens and apply the same live brightness and output settings as the
+main menu. Keep thumbnails on their existing RGBA path. Check
+representative pixels at 640×480 and 800×600 for both screens,
+including after a brightness change.
+
+## M6 Barren Pipe Caps to Ice World (2026-11-21)
+
+The installed `worldinv.cs` places two Pipe Caps near (24600, 22900,
+2992) and (26600, 19289, 4030). The earned `MetBasilisk` save carries
+the Pike but neither cap. First use installed terrain and building
+collision to locate a walking approach from that save to the cap area;
+record a failed search rather than claiming that a gap proves the
+route is impossible. `newWorld.cs` places three dwarf bridges at y=37474
+and their southern approach plates at y=48700. Their authored `Die`
+events open the bridges, so search first for the southern plate of
+bridge 2 and replay that approach. Verify the original bridge response
+to normal combat before searching across its changed geometry. Continue
+with bound movement, pick up both original items through the normal
+visible interaction,
+and save and reload them in separate processes. Next use the caps on
+`ventpipe.01` and `.02`, activate the authored elevator switch, and
+verify that the normal portal reaches Ice World with its quest state
+and inventory intact. Do not use the `elevator` debug alias in
+`newWorld.cs`, inject flags or items, or teleport. Keep the Basilisk
+defeat as a separately open Barren requirement.
+
+At the third bridge north lip, compare a saved live mover against the
+same installed BSP in a static collision test before changing movement
+or route logic. Log the live building set and a non-mutating probe of
+the next step. If they differ, identify the added collider or state
+change and correct only that source; repeat the earned route afterward.
+The live collider was `eledwarf1`; ordinary combat cleared it. The
+author's intended path then capped both pipes, toggled the elevator
+lid down for a safe crossing, and reached Ice World through its portal.
+
+## M6 Ice World earned route (2026-11-25)
+
+The linked Normal continuation starts with the earned Barren
+elevator arrival. Put the Ice World route in replay fixtures
+that use the existing input checks and open a fresh viewer
+for each save. Check the region, carried quest items and
+authored quest flags at each save. Match every loaded file
+to the previous output and stop on a failed step. Preserve
+both cap flags on the first Ice World load, then verify the
+one-cap scepter trip and restored two-cap portal separately.
+
+The East Tower replay may aim at the upper part of a ranged
+target's visible box. Select that pixel through the existing
+camera ray and require the normal aim mask to hit the target.
+This lets the replay take the shot a player can use over the
+edge of a slope. Check the projectile contact and saved enemy
+state in the live run.
+
+Start from the fresh-loadable `IceWorldArrival` slot 72. The installed
+`newWorld.cs` places `grfnymtp` at (289300, 288100) with a trigger box
+extending east and north, and `grifnymp.cs` starts the Griffin and
+Nymph encounter when Connor enters it. Follow ordinary movement from
+the arrival lift to that trigger. Confirm its `Cue 20`, Connor's scene,
+the Griffin's `gry_ltgo` ending and restored control from logs, then
+save and fresh-load the earned result. Use the original Ice World
+scripts and placed objects to map the remaining quests after that
+checkpoint. No debug relocation, injected quest variable, or manual
+gameplay test substitutes for the route.
+
+The straight route from the lift stopped on a steep slope near
+(299267, 298770). A height-aware grid search from an earned ordinary
+walking save beyond the lift found a south-first ramp. The live route
+entered `grfnymtp` at update 239. The original scene took control,
+Connor spoke, `Grysword` finished `gry_ltgo`, and control returned at
+update 425. Save and fresh-load this earned scene before proceeding to
+the later Ice World quests.
+
+Next, use slot 74 `GriffinNymph` to reach the Nymph Queen at the
+original placed location near (317657, 270468). `snowQ.cs` starts her
+first conversation on a normal click and records `Queen::Met=1` after
+its last line. Find a height-aware walking route using the original
+terrain and colliders, replay it without relocation, then save and
+fresh-load the conversation result. Any live blocker or route failure
+must be explained from its contact log before changing the path.
+
+The first live Queen climb stopped at the `queen` wall near
+(314665, 286551). A BSP scan found a crossing at y287500; ordinary
+movement crossed it and saved slot 75 inside the building. A fresh
+load walked to within 40 units of the Queen approach marker, but the
+route's `until_var` waits for `Queen::Met` before dispatching its click.
+Remove that condition for the interaction attempt; the failed route
+did not test the Queen conversation itself.
+
+The corrected route dispatched a visible click at Nymphqueen on
+update 220 and started her original ten-line conversation. Slot 76
+saved during the first line; a fresh process resumed the second line
+and finished the rest. The last line fired TalkComplete, and slot 77
+saved `IceWorld::Queen::Met=1`; another process loaded it. The Queen
+describes her lost crystal scepter and the lake crossing. Installed
+`Barren/kq/WorldInv.cs` places the corresponding
+`INVITEM_DragonKey` at (14952, 35778, 7784). Next determine the
+normal route back to Barren, pick up that item, return to Ice World,
+and test its use on the Queen and crystal dragon.
+
+The original Ice World `teleport.kq` points back to Barren. Ordinary
+movement and a visible lift-switch click from slot 80 returned there;
+slot 81 saved the arrival with `Queen::Met=1`. The scepter is the still
+placed `NoName334` item. With both Pipe Caps fitted, Barren's
+`eleswtch.cs` selects the Ice World portal. `ventpipe.cs` permits a
+normal click to remove one cap and return it to inventory. Do that,
+then use the switch from the lift trigger to select `elevator.cs`
+Cue 20, ride to the upper floor, pick up the scepter by a visible
+click, return down, refit the cap, and take the portal to Ice World.
+Save and fresh-load each new quest state; do not edit the capped-pipe
+variables to choose the lift.
+
+This route passed. The west side of Ice World's `Lvator` blocked the
+first return approach; entering from the south reached its trigger.
+The one-cap lower switch was initially out of reach at the lift
+centre; from the trigger's north edge it started `c_goup`. On the
+upper floor, the scepter stayed below the camera view through a full
+horizontal turn. Holding the original Page Down key tilted the view
+and allowed a visible click on `NoName334`. The upper switch played
+`c_godown`, the quest-bar cap refitted `ventpipe.02`, and the two-cap
+portal returned to Ice World. Slot 87 fresh-loaded with the scepter,
+the Queen flag, and both capped pipes. Next return to the Queen with
+the carried scepter, use it through the normal inventory interaction,
+then verify the crystal dragon and lake crossing.
+
+That return passed. Slot 88 saved the Griffin approach, slot 89 saved
+inside the Queen's building, and the quest-bar scepter click invoked
+`snowQ.cs`'s three-line response. Slot 90 saved after the conversation
+and fresh-loaded with the scepter still carried. The next earned route
+is from this checkpoint toward the crystal dragon and lake; inspect
+their original scripts before choosing the visible interaction.
+
+`DragTrap.cs` reveals Dragon and the crystal doors when `Queen::Met=1`;
+`DragQeen.cs` wakes Dragon when the carried scepter is used on it;
+`cryslock.cs` opens the door on a close normal click after meeting the
+Queen. The measured route from slot 90 entered `DragonTrap`, and slot
+91 fresh-loaded with `Queen::Met=2`, the scepter carried, Dragon asleep,
+and the door closed. A direct route toward `cryslock` failed on a steep
+terrain lip near (333640, 303100). An eastern detour cleared that lip
+but stopped against the `Cdragon` building near (337732, 318498).
+Before another live route, scan the installed building collider and
+terrain for its entrance at Connor's earned height. Then replay only
+the measured opening to the lock, verify the normal click and save,
+and continue to Dragon and the lake without injected quest state.
+
+The scan found no south-wall crossing on the flat frontage. The
+height-aware search found a short opening near (336232, 317998), and
+normal walking passed it. Slot 92 fresh-loaded close to `cryslock`.
+The control is high above Connor: third-person aiming either places it
+above the screen or lets the outside camera ray hit `Cdragon`. F2 with
+stationary Page Up made the ray hit the control. The normal click was
+4766.6 units from its box, 66.6 past the viewer's 4700 reach. A normal
+closer walk saved slot 93 at (337618, 322499, 23189); the next
+first-person click was 4710.4 units, 10.4 past reach. The two failed
+diagnostic saves named `CrystalDoorOpen` both have `Door::Open=0`.
+Next use the measured box and movement drift to stop Connor nearer
+the control's center, then verify both the ordinary click and the
+original script's 2000-unit distance test before claiming the door
+open. Retain the failed attempts rather than inferring success from a
+viewer `RESULT: PASS` exit.
+
+That center-point stop succeeded. Slot 94 saved at (337175, 322194,
+23189) and its first-person visible click hit `cryslock` first at
+4698.0 of 4700 click-reach units. The original script then refused it:
+`checkDistance Connor cryslock 2000` measured 3149 in straight 3D
+because the lock is at z 26337. The next M6 step is to inspect the
+installed building and terrain collision near the lock for a walkable
+raised approach, then use ordinary movement to reach it and recheck
+`IceWorld::Door::Open`. Keep the failed click log as proof that the
+two reach gates are distinct.
+
+The installed standing jump rises 1697 units above the floor, enough
+to satisfy the script briefly. A bound-key jump from slot 94 and a
+timed diagnostic world ray hit `cryslock` at update 45. Its separate
+3D test measured 1870, set `IceWorld::Door::Open=1`, opened all six
+crystal doors and granted 30,000 experience. In-game slot 95 retained
+the open state and fresh-loaded. The next campaign step is Dragon's
+scepter interaction and the lake crossing. Before treating the lock
+as fully player-operable, verify an on-screen pointer ray during the
+jump: `--aim` is a diagnostic world ray and does not check viewport
+projection.
+
+The linked Normal replay now checks that visible jump click.
+A short backstep puts Connor under the lock. Page Up tilts
+the camera and F11 holds its distance during a standing jump.
+The ray through the viewport hits the lock at update 69 while
+the original script's reach check passes. All six doors remain
+open on a fresh save. The standalone replay repeated this leg.
+
+From slot 95, ordinary movement came within range of Dragon's crystal
+enclosure. The on-screen pointer ray toward Dragon hit `collider7`
+first; that collider also runs `DragQeen.cs`. Selecting the carried
+scepter in quest slot 6 and aiming at the visible collider (pixel
+242,162) set `UsedScepter=1`, woke Dragon and began his conversation.
+Because `Door::Open=1`, the linked scene carried Connor across the
+lake. The scene set `LakeShore=North`, released control at update
+1403, and left Connor at (286776, 391658, 7395). Slot 96 saved that
+earned state and fresh-loaded. Next inspect the installed northern
+Ice World quest scripts and move from this checkpoint without
+injected state.
+
+The first direct north-shore route toward Ice Lord's castle gate
+(270785,484800) climbed to (270401,409583,11482) and stopped against
+a steep terrain rise at update 524. Two height-aware searches using
+installed terrain and building collision did not reach the gate. The
+first detoured east to (299593,484641,26447); a second search around
+the northern ridge got no closer than (290871,496567,39924). Pause
+this route under the two-failure rule and inspect the authored Ice
+World entrances or a different earned path. Any eventual route must
+use Connor's normal movement keys and verify the castle door's
+authored script without moving Connor directly or granting a quest flag.
+
+The installed placement inventory identifies a distinct connector:
+`tower3` at (315144,434743) has `towrope1` and `towrope2` triggers at
+(318472,440120), at about z28975 and z33815. Their original scripts
+set the lower and upper Rope positions. Slot 96 carries the earned
+Rope and Hook. Investigate a normal walking route from Dragon's north
+shore to the lower rope, climb through the original inventory action,
+then follow the upper plateau through `icelook1` at (282850,450779)
+to the castle gate. Save and fresh-load after each earned transition.
+The direct terrain search toward the gate did not model rope climbing;
+it is not evidence that this authored connector is impassable.
+The first lower-rope search stopped at (302240,434333,17668). Expanding
+the north boundary from y470000 to y530000 returned the same 1,265
+states and stop point. This diagnostic retains only the first mover at
+a coarse position/height key, so a different arrival direction or
+height within that bin may be lost. Treat these two failures as a
+limit of the diagnostic, not proof of disconnected terrain. Inspect
+that pruning and the installed tower geometry before another route
+attempt; preserve the failed outputs for comparison.
+The diagnostic currently keeps only the first arrival at each 1000-unit
+horizontal and 500-unit vertical cell and never replaces it with a
+cheaper arrival. Because collision response depends on approach
+direction, correct this test-only search to retain incoming direction
+and the best cost for each state. Discard stale queue entries, retain
+the actual mover for the best state, and report when its expansion
+limit is reached. Recheck the lower rope's original z28975 trigger
+using the corrected search before deciding on a live movement replay.
+The corrected diagnostic expanded 8,831 direction-aware states and
+still stopped below `tower3`. A grid sample places the valley at
+roughly z17,000–20,000 and the lower tower rope at z28,815, confirming
+that a height transition is needed. The complete Ice World trigger
+inventory also shows a separate western rope pair, `towrope3/4` at
+(219828,420633), and `ropeice1/2` at (182600,480150). Inspect their
+authored scripts and surrounding terrain before choosing which
+connector belongs on the earned route to the castle.
+The `towrope3/4` scripts set a lower position at
+(219658,420633,25910) and an upper position at z30755, compatible
+with the castle plateau's z31641 door. The farther western
+`ropeice1/2` connects z25140 to z30120 near an ice cave and an
+authored second-Dragon remark. Make one direction-aware collision
+search from the earned north-shore approach to `towrope3`'s lower
+trigger. If it succeeds, replay with normal keys and the carried Rope
+and Hook; if it fails, record the exact reachable boundary before
+choosing another route.
+This route passed: the corrected search reached the lower trigger and
+normal movement from slot 96 fired `towrope3` On. Slot 97 saved at the
+foot and fresh-loaded with the HookUp icon. The carried Rope and Hook
+button plus a normal world click started the authored climb. Forward
+held through the climb reached `towrope4` On; Connor stood on the upper
+ledge at (219253,420633,30910). Slot 98 saved and fresh-loaded there
+with Rope status Top. A search from that ledge toward the castle door
+expanded only 170 states. Installed geometry shows the rope climbs
+`tower1`: its top is about 5,000 units above ground immediately east,
+so this is not an established walking connector to the castle.
+An external [game walkthrough](https://gamefaqs.gamespot.com/pc/88800-kings-quest-mask-of-eternity/faqs/2426)
+describes the first stronghold entry from Dragon's north shore as
+going around the cold lake to the back wall and climbing with the
+grappling hook. The installed `ropetrap1/2` pair at (270872,504422)
+and (270941,504180) is on that wall, below and above the climb. Return
+to earned slot 96, inspect the two authored rope scripts, and seek a
+normal walking route to `ropetrap1` at z31365. Keep slot 98 as an
+earned west-watchtower checkpoint rather than a castle approach.
+The fuller walkthrough gives the missing route order: from Dragon's
+northern shore, take the eastern mountain path to the East Watchtower,
+continue past the frozen pond, then loop back around the mountain lake
+to the stronghold's rear wall. Installed positions support this order:
+`tower3`/`towrope1/2` near (318472,440120), `pondtrap` near
+(361091,499737), and `ropetrap1/2` near (270872,504422). The direct
+search from the old north-shore stop to the rear rope expanded 18,937
+states without reaching it; it omitted the authored intermediate
+route. Return to slot 96 and establish the East Watchtower path and
+checkpoint first. Keep the frozen pond and rear-rope climb as later
+separate checks rather than assuming a straight terrain connection.
+An earlier installed-collision path from the north-shore slope turns
+east through (303593,434641,17706) and climbs a northern ramp to
+(307593,462641,25255). Its individual movement steps are valid in
+the static mover but have not been replayed live. Use only that
+measured segment as the next normal-key route from slot 96; log any
+live blocker before deciding whether the East Tower can be approached
+from the ramp's upper end.
+The live route reached the measured crest without a blocker. Slot 99
+`EastRampCrest` saved at (307665,461764,25177) just before the last
+route marker and fresh-loaded. Search the shorter upper-ramp segment
+to East Tower's lower `towrope1` trigger at about
+(318472,440120,28975) with finer collision spacing; replay only if
+the installed data finds a height-valid approach.
+The finer search found that approach, but its first live replay stopped
+against `ToddTower1`, an original tower guard excluded from static
+terrain collision. A second replay used ordinary ranged combat at the
+last reachable point; the guard died, the route crossed his former
+position, and `towrope1` set Rope to Bottom. Slot 100 `EastTowerFoot`
+saved at (318159,440739,28815) and fresh-loaded. The next step is to
+use the carried Rope and Hook with an ordinary inventory click and
+world click, climb to `towrope2`, and save and fresh-load its Top state.
+The climb did fire `towrope2`; Connor finished on the upper ledge at
+(318472,439715,33975). The game Save menu wrote slot 101 `EastTowerTop`
+with Rope status Top, and a separate viewer process loaded it. Resume
+from this earned point to map the frozen-pond path, then the rear
+stronghold rope, using installed collision and live route logs.
+The first static path to the pond descends from the tower's upper deck
+to lower ground near (318472,436715). A live replay accepted that
+waypoint while Connor was still on the deck, then crashed into the
+`tower3` wall at x320903. Let diagnostic route waypoints optionally
+require a matching height, and use a tight X/Y radius at the descent
+point. Replay the same measured segment before continuing toward the
+pond. This changes only unattended route acceptance, not movement or
+gameplay collision.
+The height-aware retry stopped on `trapdor` at
+(318472,436618,33936), still above the search's predicted 29608
+level. Both live descent attempts therefore stop here. Installed
+`trapdor.cs` gives the intended progression: Connor must approach
+the upper switch `trapswth` at (319642,434086,33771), click it within
+700 units, and let its original event open `trapdor`; `trapd.cs`
+then changes the door collision. Reach and activate that switch by
+ordinary movement and click, save the open state, and only then
+search and replay the route below. The diagnostic route's optional
+height check remains useful for later stacked floors.
+An installed-collision search found an upper-floor approach from slot
+101 to `trapswth`. A normal route and on-screen click opened it and
+`trapdor`; slot 102 `EastTrapdoorOpen` saved after the door animation,
+and a fresh process restored both in their opened state. Next retrace
+the verified upper-floor approach to the door opening, require a
+lower-floor waypoint after crossing it, then inspect any live blocker
+before extending the route toward the second tower door and pond.
+The first return crossed about 950 units east of the opening and
+stayed on `tower3`'s floor. A later timed Jump began another 1,000
+units away and landed back upstairs. The original static collision
+point at (318472,436715) identified the actual opening: walking over
+it with `trapdor` open caused Fall and a safe lower-floor landing.
+Slot 103 `EastTowerLower` saved at (318468,436634,29608) and
+fresh-loaded with the first door still open. Next use the second
+switch `trapswt2` near (321100,438081,29422) to open `trapdor2`,
+then leave the tower toward the frozen pond.
+The lower-floor route reached `trapswt2`; its ordinary on-screen click
+opened `trapdor2` at (321206,436435,29605). Slot 104
+`EastTowerExitOpen` fresh-loaded with both lower switch and door
+opened. Find a short height-valid exit route from this save through
+the second doorway to the outside at about (322472,437715,29096).
+Save and fresh-load that exterior point before extending the longer
+frozen-pond route.
+The first lower-exit search omitted the opened switch's collider and
+its live route stopped against `trapswt2` on the first step. For this
+saved-state diagnostic, include that switch's original bounding box
+in the static mover scene while leaving the already-open exit door
+nonblocking. Search a path around the switch, then replay it normally.
+The revised search found nine steps and the live route passed the
+switch, but `tower3` blocked step seven at y436975. Tightening the
+preceding waypoint did not cross that wall. Stop waypoint tuning and
+compare the search mover with the live building collision at the
+step-five-to-six crossing. Preserve slot 104 as the last earned save
+until the crossing is explained.
+The comparison found that twenty synthetic substeps per edge let the
+search mover slide through a blocked `tower3` corner. An exit-only
+search with five steps per edge, close to Connor's actual walking
+movement, and a wall-contact rejection found a path along the north
+side of that wall. A first live replay still turned into it; the
+wall-free route crossed normally. The Save menu wrote slot 105
+`EastTowerExterior` at (322419,437699,29096), and a fresh process
+restored it with both lower tower doors open. Continue from that save
+toward the frozen pond, using ordinary movement and quest events.
+An installed collision search from slot 105 found a 70-point route
+toward the pond. Six ordinary-movement segments reached its final
+approach, with fresh-loadable in-game saves at intermediate points.
+Slot 111 `FrozenPondApproach` is at (361244,498657,26025). Do not
+equate reaching this ground with completing the pond encounter: read
+`pond.cs` and the placed objects, then verify their intended event
+from this earned save before continuing toward the castle rear rope.
+The installed `pond.cs` requires three rock-hit events followed by
+using the Fire Gem on `ice`. Slot 111 has zero rocks counted and no
+Fire Gem. `Barren::firegem::full=true` in the save, and the installed
+Barren placement at (133578,229616,15351) gives that item on an
+ordinary click. First establish an earned return to Barren and collect
+it; also determine how the original game supplies three pond rocks.
+Do not inject the item or advance the puzzle variable to skip either
+step.
+The walkthrough also places the stronghold approach beyond the pond.
+Before the long Fire Gem return, search from earned slot 111 for the
+rear rope at (270872,504422,31365), then replay any found path with
+ordinary movement and a fresh-loadable in-game save. Run the large
+collision search in the optimized test profile so its result, rather
+than an unoptimized runtime timeout, decides whether this approach is
+viable. Keep the pond quest open even if the stronghold path succeeds.
+The optimized search exhausted 17,151 reachable states in its first
+box, ending at (291440,504846,39041), about 7,700 units above the
+rear rope's height. Its box began at x250000 and y460000. The next
+diagnostic widens those west and south limits to test the described
+way around the lake, and reports the closest reachable point at the
+rope's elevation. A path found this way still requires a normal live
+replay before it can be counted as reached.
+The wider search reached x273379 and y423755 without touching its
+new west or south boundary, but stopped at its 30,000-state diagnostic
+limit. It found no rope-height point closer than (316440,504846,32759).
+Raise only this diagnostic's state budget and retain its original
+collision checks; a limit stop is not evidence that the route is
+unreachable.
+At 43,312 states, the wider search found a height-valid 213-point
+route to the rear rope. Normal walking from slot 111 followed its
+first 120 points; in-game slots 112–115 saved and fresh-loaded along
+the south and west sides of the lake. The next segment reached point
+125, then stopped 685 units short of point 126 at
+(253832,425975,17331). Diagnose the original terrain and building
+contact at that turn, including the difference between the accepted
+300-unit waypoint radius and the search's exact point, before a
+second live attempt. Do not count the route beyond point 125 as earned.
+The live collision log identifies the blocker as `fsboys3`, a Frosty
+monster at (254630,426214,17650) with a 600-unit solid radius.
+The terrain-only reproduction can cross this turn because the static
+search omitted characters. Search a local detour from earned slot 115
+to the route beyond this monster with the original character cylinder
+included; then replay that detour with normal movement. Do not change
+gameplay collision to make the diagnostic route pass.
+The local search with the Frosty cylinder exhausted 4,423 reachable
+states without reaching the old path beyond it. That does not prove
+there is no longer detour, but this monster occupies the narrow route
+and is an authored fighter. Approach to outside its 1,500-unit attack
+range and try the normal ranged combat route; only a killed or avoided
+monster followed by an earned save advances this checkpoint.
+The normal ranged-click route killed `fsboys3` (health 28 to -9 on
+its last hit), and the in-game Save menu wrote slot 116
+`CastleFrostyCleared`. A fresh process loaded it with `fsboys3` in
+the kept gone list. Continue the measured route from point 125 using
+that earned save. The save carries the earlier campaign test switch
+that disables enemy AI; record that limitation when assessing full
+combat fidelity.
+Normal walking from slot 116 reached point 150; slot 117
+`CastleNorthAscent` saved and fresh-loaded. The next replay died just
+after point 159: at update 179, the terrain's icy liquid dealt 202
+damage, then 481 more on update 180. The static mover search checks
+solid ground but not the original post-move liquid hazard. From slot
+117, search a dry route toward the rear rope by rejecting any sampled
+cell whose surface flags and depth would attack Connor under the
+original terrain-hazard rule. Keep this exclusion in the diagnostic
+search only; the game must retain its real icy-water damage.
+The hazard-aware search found a 62-point route from slot 117 to the
+rear rope after 4,284 states. It goes west of the icy liquid through
+x254333 near y459000, then turns north at x264333. Replay it in
+ordinary walking segments and save/reload the checkpoints; this
+search result alone does not establish that the stronghold is reached.
+The dry route passed in two normal-walking segments. Slot 118 saved
+past the icy liquid, and slot 119 saved beside the rear rope after
+`ropetrap1` set status Bottom; each fresh-loaded. The normal Rope and
+Hook button and world click started the climb, Forward carried Connor
+through it, and `ropetrp2` set status Top. Slot 120
+`CastleRearWallTop` saved at (270925,503393,36776) and fresh-loaded.
+Next inspect the installed stronghold entry and quest scripts from
+this earned upper-wall position; the frozen pond and Fire Gem remain
+unresolved.
+On the stronghold's upper corridor, the next authored trigger is
+`jailTrap` at (270927,488965,36775). Its installed `jail.cs` swaps
+which left guard is visible, enlarges the Icelord scene trap if still
+present, then deletes itself. From earned slot 120, find and replay a
+height-valid walk to this trigger, verify those original events, and
+save/reload. The separate `killOrcTrap` farther south at
+(270815,482956,36775) starts a scripted guard-choice scene; inspect
+that transition only after the jail trigger is secured.
+
+The first live bridge-approach replay reached (41000, 69721, 1787)
+but stopped before waypoint (41016, 68402) after repeated fall/land
+transitions. The installed `rocklock.cs` also identifies a Rock Key
+gate at (41258, 66405); `deaddwrf.cs` creates that key only after a
+normal click on the dead dwarf near (131218, 36950). Obtain and
+fresh-load the key from the earned Basilisk save before revisiting
+the western door. The current log does not establish whether the
+earlier movement stop was the rock door itself.
+
+The direct collision search to the dwarf's key spawn stopped about
+4,500 units short. The installed `SYMBOL.CS` opens `tombdoor` only after
+the buttons are pushed in the order mim, triangle, circle, square.
+The later earned replay established that the dwarf is reached first
+through the exterior rope and roof hole; the symbol puzzle is a
+separate crypt task, not a prerequisite for picking up the key.
+
+The first tomb replay entered the live `bastrap3` twice: the collision
+search had omitted active traps. After forbidding that observed trap
+box, the diagnostic reached only (147859, 41350), about 17,900 units
+east of the mim button. Stop direct walking variants and resolve the
+authored Basilisk rope/upper ledge first. The installed boxes are:
+lower `basrope1` x114852–117252/y65987–69487/z400–3400; upper
+`basrope2` x116298–117798/y63918–70318/z5426–6426; upper
+`bastrap1` x118577–120077/y66622–68122/z5381–8381. The
+walking-only nearest point to the lower rope is about 2,600 units east
+of its box. A normal jump, fall or other authored connector remains
+unverified; do not replace it with a position move.
+
+The studied running-jump animation moves about 6,356 units forward
+over roughly 1.33 seconds. The trap-aware search found a reachable
+low ledge near (115842, 74425), directly south of `basrope1`'s box;
+the northward gap to that box is roughly 4,900 units. Find and replay
+a route to this takeoff point while avoiding `bastrap3`; then replay
+with the normal Run and Jump bindings, and verify the rope trap's
+actual `On` event and Connor's resulting state. Treat the jump as a
+hypothesis until those live events occur.
+
+The first live jump from (115994, 74557, 140) crashed into `basrocks`
+on its second update. Its original BSP collision shows a south-side
+opening around x119500–121500 at z500; the terrain there is about
+383 high at y76000 and 214 at y75000. Make one measured approach at
+x120000/y76000 and try a northward running jump through that opening.
+If the same building blocks it, stop jump-location variants and study
+the intended entrance instead.
+
+The second live jump did pass the south opening: Connor traveled from
+(120055, 76361, 444) to (119814, 72637, 2302) without a hit through
+update 93. He then struck an interior `basrocks` wall at y72340 and
+landed near (119812, 72741, 0). This establishes an entrance but not
+the rope. Search the installed collision at finer spacing from that
+actual landing point to `basrope1`, then replay any measured interior
+turns with normal movement. Do not infer rope contact from the jump.
+
+That finer walking search still stopped north of y72532. A published
+[Barren walkthrough](https://gamefaqs.gamespot.com/pc/88800-kings-quest-mask-of-eternity/faqs/2426)
+describes the intended sequence as the western slope behind the
+Basilisk, a southeast pass, several stone blocks in lava, a running
+jump from the highest block to the back cliff, then the rope and Pike
+drop. This is a navigation clue, not proof of implementation. Map the
+installed terrain heights and lava flags around the slope and blocks,
+then route to the first safe block and verify each normal jump. Stop
+trying to cross `basrocks` directly from the south.
+
+The installed collision places `basrock3` over the western lava field
+at x97963–113439/y45647–73069/z50–1586. The adjoining western slope
+is around x100000/y80000/z7755. Search from the earned Basilisk save
+to that high slope with lava and `bastrap3` excluded, replay the
+measured path, and then identify the first reachable stone block.
+
+The first slope search reached (99861, 81958, 5146) but not the
+steeper (100000, 80000) target. Its measured path includes a high
+western shelf near x105000/y82000/z5800. Use that reachable shelf as
+the live staging point and identify the pass from there; the failed
+steeper target is not a reason to move Connor directly.
+
+From the fresh-loadable `WestShelf` save at (104976, 81956, 5833),
+search the installed terrain and building collision toward the safe
+western edge of `basrock3` near (105000, 70000). Reject lava and fatal
+falls, and record the nearest supported point if a jump is required.
+Replay only measured movement from the earned save, then establish
+individual stone-block jumps and a new in-game checkpoint before the
+cliff rope.
+
+The installed `basrock3` vertical collision probe finds the first
+stone top at x98000–101000/y68000–69000/z562. From the earned lava
+lip (97952, 70171, 83), a normal standing jump toward (99000, 68500)
+should end near the stone. Use the bound Jump key, then require a live
+landing on that building top with no lava damage before saving. If it
+falls into lava, inspect the contact log and stop blind jump variants.
+
+The normal jump landed at (98697, 68867, 587) on `basrock3`; an in-game
+`FirstBlock` save at that position fresh-loaded from slot 11. A finer
+installed collision probe places the next broad top at x103500–106000,
+y68500–70000, z1074. From the saved landing, try one normal running
+jump due east toward (106000, 68867): its measured travel should land
+near x105000, inside that top. Require a live safe landing before
+saving the next checkpoint; inspect collision and hazard logs if it
+misses.
+
+The first running jump landed safely on terrain at (105381, 68070, 0),
+about 800 units north of the stone. Its actual takeoff heading was
+7.735 radians, about 0.12 radians off due east, within the route
+steering tolerance. Correct the requested heading south by targeting
+(106000, 69700), so the measured landing should be near y68900–69700
+and the x105000 stone top. Make only this measured second attempt before
+studying the route control or original geometry further.
+
+The corrected jump landed on the second top at (105005, 70353, 1099),
+and a repeat run landed at (105178, 68854, 1099). The latter was saved
+as `SecondBlock` in slot 12 and fresh-loaded. A 500-unit installed probe
+places the next, higher top at x108000–110500/y68000–69500/z1586.
+Walk along the second top toward its western edge around (103650,
+69000), then make one measured running jump toward (110000, 68700).
+That direction should keep the roughly 6500-unit landing within the
+high top. Check the takeoff position first; do not treat a terrain
+landing as reaching the higher block.
+
+The normal jump from (103792, 69016, 1099) landed at (110240, 68358,
+1611) on the higher `basrock3` top. `ThirdBlock` slot 13 fresh-loaded.
+The installed `basrocks` west-perimeter probe is open at y68000–69000
+for z1500–3000. From this saved top, try one normal running jump east
+toward (116500, 68358), through that opening. Its expected landing is
+within the lower `basrope1` box (x114852–117252/y65987–69487/z400–3400).
+Inspect actual building contact and trap events before claiming cliff
+or rope traversal.
+
+The eastward jump touched `basrope1` at update 15, setting its authored
+Bottom rope place, and landed alive on `basrocks` at (116267, 67734,
+441). `RopeFoot` slot 14 fresh-loaded with Bottom status and the Rope
+and Hook carried. Select the rope through its inventory bar and use a
+normal world click to enter the rope state. Verify the authored climb
+animation and top trap before treating the upper ledge as reached.
+
+The inventory click and world click entered the rope state. Connor
+reached the frozen hanging position at update 113. Hold the ordinary
+Forward binding from there until the climb and climb-off animations
+finish; require the top trap's authored On event and a supported upper
+landing before saving.
+
+The full hold reached `basrope2` On at update 243 and completed the
+climb at update 252, but continued moving into `bastrap1` at update
+271. Its Basilisk choice found the carried Pike, then `getDoMode`
+returned empty hands (4), so the original script selected the death
+animation. Repeat the climb with Forward released at update 253 and
+save the upper ledge before the Basilisk trap. Equip the Pike with the
+ordinary Draw control, verify `getDoMode` is 0, and only then enter the
+choice. The death run must remain recorded as a failed route, not a
+verified Basilisk defeat.
+
+One Draw press from `UpperRope` selected the previously readied
+Short Bow, by the original toggle rule. A second Draw press after its
+animation finishes should switch to the Pike in the hand slot. Check
+the selected mode and item before saving or entering `bastrap1`.
+
+The second Draw switched to `INVITEM_Pike` in hand mode. `PikeReady`
+slot 16 fresh-loaded at (116968, 67144, 5497) with that ready item.
+Approach `bastrap1` with the ordinary Forward binding, release it
+before the delayed Choice, then deliberately choose the Basilisk branch
+with Forward. Require `checkInventory Pike=1`, `getDoMode=0`, the
+original `Barren::Basilisk::Dead=1`, survival, and a fresh-loadable
+post-defeat save.
+
+The bounded approach entered `bastrap1` at update 23 and the deliberate
+Forward choice fired at update 61. The original script found the Pike,
+read `getDoMode=0`, set `Barren::Basilisk::Dead=1`, spawned the tongue
+and dead body at update 262, removed the living Basilisk, and returned
+control. The in-game `BasiliskDown` slot 17 fresh-loaded with `Dead=1`
+and the spawned objects retained. Continue from that earned save: the
+original `bastung.cs` creates the inventory tongue only after the
+world tongue's Die and EndLoop events. Collect it through normal combat
+and pickup before proceeding to the Rock Key and Pipe Caps route. M6
+is ~91%; the full campaign remains unfinished.
+
+The installed `bastung.kq` places the living tongue at (125478, 68028,
+0), about 1966 units from the saved Connor position; the Barren
+`attackDist` is 2350. Draw the carried Fists through the bound switch
+key, then attempt a visible normal attack click on the tongue. Verify
+the hit, its `Die` and `fall` EndLoop, and the resulting world item
+before trying to collect it.
+
+The first visible attack ray from (124111, 66615) hit the dead
+Basilisk's long collider before the tongue. From the same earned save,
+walk east to about (126000, 66615), then north to (126000, 68000),
+outside the dead body's east edge, and try one visible tongue aim.
+Require the movement log to show supported ground and the ray to meet
+`tongue` first. Stop and inspect geometry if the route or ray fails.
+
+The east-side route reached (126009, 67830, 0). A visible combat click
+at update 90 selected `tongue` under the swing mask, even though the
+general click line still met `deadbasl`. The Fists hit at update 96;
+`bastung.cs` received Die, its fall ended at update 122, and the
+original script made `INVITEM_BasiliskTongue` as `NoName342` in the
+world at (126129, 68511, 0), with `gotTongue=1`. Put away the Fists
+and use a visible ordinary item click to carry that spawned item.
+
+The visible click on `NoName342` at update 160 picked up the item.
+`TongueCarried` slot 18 fresh-loaded at (126009, 67830, 0), carrying
+`INVITEM_BasiliskTongue` and retaining `Dead=1`, `gotTongue=1`. Resume
+the Rock Key route from this earned save, with the Basilisk traps now
+gone; do not assume the earlier blocked search still applies.
+
+For the dead dwarf at (131218, 36950), rerun the read-only
+terrain/building search from `TongueCarried` (126009, 67830, 0), at
+500-unit spacing. The earlier low Basilisk trap exclusion no longer
+applies because the successful boss script deleted that trap. The
+original `deaddwrf.cs` creates `INVITEM_RockKey` at (131218, 36950,
+1826) after a normal ConnorAction on the dead dwarf while `full=true`.
+The direct search stopped about 3,900 units east of the dwarf. The
+installed `btrope1`/`btrope2` scripts connect the exterior foot
+(125120, 40667, 1557) to the roof (125120, 40586, 6510); `btrope4`/
+`btrope3` connect the roof hole (132668, 36067, 6510) to the crypt
+floor (132600, 36117, 1556). A 500-unit search reached the lower
+rope from `TongueCarried`; the live bound-key replay activated it at
+update 381. `CryptFoot` slot 19 saved Bottom status. The carried hook's
+inventory button and a world aim click climbed to `btrope2`, and
+`CryptRoof` slot 20 saved the supported upper floor. A 250-unit search
+and live replay crossed the roof to `btrope4`; `CryptHole` slot 21
+saved Top status. The hook descent ended inside the crypt;
+`CryptInside` slot 22 saved that floor position. A visible click on
+`deaddwrf` created `NoName343` (`INVITEM_RockKey`) and a visible item
+click picked it up. `RockKeyCarried` slot 23 fresh-loaded with the key
+at (132670, 37067, 1821). Next resolve the four-symbol tomb puzzle
+and use the carried key on the authored `rocklock` gate. Keep all
+movement and clicks through the regular game controls; do not inject
+the key or teleport.
+
+The first route to the central symbols physically pushed `triangle`
+before `mim`, restarting its scene. A second route avoided the three
+other button areas and pushed `mim` first, but its scheduled
+`KQDoorEvent 1` was logged as unhandled. The four original symbol `.kq`
+objects have `classType=KQDoor`, `shapeName`, and `animLoops`. The loader
+currently reads `animLoops` only when the static shape is absent or the
+class is an animated object or character. Thus these buttons become
+plain clickables with no door animation. Include KQDoor (and KQChest,
+which shares the same loaded animation path) in the animation lookup
+even when `shapeName` exists. Verify `mim` is loaded as a door, its
+normal physical push starts the `open` movement and sets the authored
+`Barren::button::mim=Open` flag, then replay the remaining buttons in
+script order. Keep the earlier failed runs in the diagnostic record.
+
+The asset-backed test confirmed all four symbols load as animated
+doors after the loader change. A normal mim-first route then sent
+`KQDoorEvent 1`; the `mim` open animation finished and the original
+script set `Barren::button::mim=Open`. `MimOpen` slot 24 saved the
+earned state and fresh-loaded. Continue with triangle, circle and
+square, then verify `tombdoor` opens through its own animation.
+
+The next automated route did so in script order. Triangle, circle and
+square each completed its original push and open movement, with
+`TriangleOpen` slot 25 and `CircleOpen` slot 26 retaining the intermediate
+states. Square's scheduled cue sent `KQDoorEvent 1` to `tombdoor`; that
+door finished opening and returned control to Connor. `TombDoorOpen`
+slot 27 fresh-loaded in a separate process with all four button flags
+and the tomb door open. The first replay omitted the save-directory
+setting and stayed at the menu; the direct triangle approach hit a
+wall, so the successful route used the measured corridor. The next
+campaign step is the carried Rock Key at `rocklock`, followed by both
+Pipe Caps and the Ice World transition.
+
+The earned return route now leaves the crypt by the original two rope
+interactions. Slots 28–31 retain the inside rope foot, roof, outside
+rope top and exterior foot. The exterior route reversed to a safe
+Basilisk-area point and saved `BasiliskReturn` slot 32; a fresh process
+loaded it with the key, defeated Basilisk and four open symbols. The
+initial reverse path ended against the dead body. Two direct southward
+approaches from slot 32 stopped at nearly the same y=67114 boundary,
+even after moving 2,000 units west. Do not guess more waypoints across
+that boundary. Use the installed Barren collision and active saved
+objects to find a supported exit path, then replay it using bound
+movement. The installed `rocklock.cs` requires a click with
+`INVITEM_RockKey`, deletes the item, and sends `KQDoorEvent 0` to
+`rockdor1`; verify the real interaction and a fresh save before
+proceeding to the Pipe Caps.
+
+For this exit search, start at the earned slot 32 position
+(125015, 66692, 0) and target the earlier west-route entry
+(127859, 74350). Use the installed terrain and building collision,
+reject lava and falling deaths, and do not exclude the Basilisk choice
+trap because its defeated script state has removed that trap. Check
+which installed building blocks the two measured southward segments.
+Treat the resulting path as diagnostic until normal movement from
+slot 32 traverses it and a fresh save confirms the crossing.
+
+The installed-collision search expanded 18 states and yielded a
+15-point diagonal route. Its center-line building rays were open over
+the first measured boundary, but the full live movement differs. A
+normal replay crossed that first boundary, reached point 5, then
+stopped near (127872, 69143), 568 units from point 6. Tightening all
+waypoint radii to 65 units instead stopped at point 1, 75 units away.
+Neither replay reached the west route. Next capture the live movement's
+collision contacts and steering at the two stops, including the
+active saved objects, before deriving another route. Do not treat the
+diagnostic path or a center-line ray as a completed crossing.
+
+The live contact log identifies `deadbasl` at the first stop and the
+original `rock` at the second; an attempted east bypass also met
+`smlrock`. The earlier route search supplied buildings but no object
+colliders, so it could not account for either `deadbasl` or `rock`.
+Extend this diagnostic to use installed static object colliders and
+exclude the spawned dead body's measured bounds. Keep its output
+separate from live proof, then replay the proposed turns from slot 32.
+
+That revised search found a 17-point route; the live bound-key replay
+traversed it and saved `WestRouteJoined` slot 33. Three earlier measured
+westward route sections then saved `WestRoute40` slot 34,
+`WestRoute80` slot 35, and `RockGateApproach` slot 36. The final approach
+reached waypoint 128 but hit the `entdwarf2` character near waypoint
+129, so `RockGateFront` slot 37 preserved the last stable location.
+The original `newWorld.cs` places the lock as `roclock.02` at
+(41258, 66405, 2600). Slot 37's quest strip held the Rock Key in
+position 6. Selecting that ordinary slot and aiming at the visible
+lock invoked `rocklock.cs`, destroyed the key, and sent `KQDoorEvent 0`
+to `rockdor1`; its open animation finished at update 50. `RockDoorOpen`
+slot 38 fresh-loaded with the door open and key absent. Continue from
+that earned save through the authored dwarf bridge and Pipe Cap route.
+
+The linked Normal replay uses the earned Rock Key from the crypt and
+keeps the gate's open state in each descendant. The first entry archer
+was defeated from outside its attack range. Its Flame Bow was used on
+the second. A direct sprint after opening the gate took a hit from the
+bridge archer. Stopping earlier at (42906, 66557) let the equipped bow
+reach the bridge guard from outside its attack range. The replay saved
+only after the enemy's death rewarded experience.
+
+Normal Short Bow combat removed both gate guards, then walking through
+the opened door reached `GateCrossed` slot 41. `walkdwarf1` blocked the
+approach near (43171, 47479); a visible Short Bow fight defeated it,
+and walking passed its former position to `BridgeApproach` slot 43.
+That slot fresh-loaded. The next westbound route crossed waypoints
+155–161, then Connor died from Fire near (36233, 44323) before reaching
+waypoint 162. Do not replay that unsafe line. Measure the authored
+bridge and safe ground before continuing toward the Pipe Caps.
+
+For the next bounded diagnostic, start at the fresh-loaded slot 43
+position (43002, 43654, 2590) and search toward the original first
+dwarf bridge's southern plate at (31167, 48700). Use the installed
+terrain and collision shapes, a 500-unit grid, and reject lethal
+terrain samples. Print the live death point's terrain flags and floor
+height to check whether the earlier path finder missed that hazard.
+Replay only a proposed route with ordinary movement, and save only a
+surviving checkpoint. A static path alone does not prove access.
+
+That bounded line survived in three ordinary walking sections. A
+normal ranged shot at `brgplt1a` invoked its authored `Die` branch and
+opened `dwfbrg1`; the open state survived a fresh save and load. Connor
+walked the opened span and saved `BridgeNorthBank` slot 49 at
+(31150, 30168, 3006), fresh-loaded with the bridge open. The next
+diagnostic should start there and seek the first original Pipe Cap at
+(24600, 22900), using the installed ground and object colliders in a
+bounded northern region. Replay with ordinary movement and inspect
+the live item pickup before saving the cap.
+
+The bounded search reached the first cap's area, but the live path met
+`jail1.02`. Connor reached `lever1` from the east, stowed the bow,
+and used a normal visible click. Its authored scene freed the Nymph
+Queen and opened all four prison gates. `QueenFreed` slot 50
+fresh-loaded with those gates open. Walking around the upper wall
+reached `PrisonUpperGap` slot 51. The first-person item projection
+fell below the viewport at the near position, while the distant
+third-person view was blocked by `sublayer`. Switching to third-person
+with the ordinary F2 key after reaching the cap gave a clear view:
+the normal click picked up `NoName332` at update 48. `FirstPipeCap`
+slot 52 saved the carried `INVITEM_PipeCap1` and fresh-loaded in a
+separate viewer process. Next measure a supported route to `NoName333`
+at (26600, 19289, 4030), use a normal visible pickup, then test the
+two original `ventpipe` interactions and elevator sequence. Keep the
+failed first-person and distant-camera attempts in the ignored logs.
+
+The second-cap diagnostic from slot 52 found only a lower-floor route:
+it ended at (27057, 19155, 3006), short of the cap's 4030 elevation.
+The live replay followed that route until `sublayer` blocked movement
+near (28988, 18914, 3006). A visible click from the last safe eastern
+point also hit `sublayer`, hiding the cap. Stop route variations here.
+Inspect the installed second-cap approach, door and terrain scripts
+to identify the authored way up or around that wall, then add one
+specific diagnostic before another live replay.
+
+The installed `symbolb.cs` supplies the authored mechanism: click
+`mimb`, `trianglb`, `circleb`, then `squareb` in order. Square's Open
+event sends `KQDoorEvent 1` to `safedoor` and removes its collision.
+`newWorld.cs` places that door at (26852, 19295, 3900), almost exactly
+where the second cap lies. The four buttons are mounted at x26847,
+y17216/17931, z4200/4900. The next diagnostic should determine a
+normal line of sight and reachable click positions for these buttons
+from the earned lower-floor save, then replay the sequence and check
+the door state before attempting the cap again.
+
+The original wall trace found clear button lines from the northern
+walking corridor at (30432, 20155, 4206). Connor walked there from
+the earned slot 52, switched to first-person with F2 and clicked
+`mimb` through a visible gameplay pixel. Successive fresh-loaded
+in-game saves retained mim, triangle and circle in Open state. The
+fourth visible click opened `squareb`, sent the authored event to
+`safedoor`, and saved `SafeDoorOpen` slot 56. Slot 56 fresh-loaded
+with all four button flags and the door open. A normal visible click
+from that save picked up `NoName333`. `TwoPipeCaps` slot 57
+fresh-loaded with both `INVITEM_PipeCap1` objects carried. Next find
+an original, supported route from that saved position to the two
+ventpipes at (10837, 31725) and (15171, 31725). Use the caps through
+the inventory strip, then operate `eleswtch.01` and verify the
+authored elevator and portal sequence. The installed `eleswtch.cs`
+counts both capped pipes before sending Cue 10 to `elevator`.
+
+The first static ventpipe search from slot 57 ended near (22903,
+27787) on a lower floor, short of the ventpipes. Live movement on
+that route stopped against `sublayer` near (27282, 26750). A local
+search around the measured wall stop went east, south, then west;
+Connor followed it with ordinary movement and saved `VentWestBank`
+slot 58 at (25403, 28249, 3006), fresh-loaded with both caps.
+An upper-floor-only search from slot 58 ended near (24403, 29749);
+the first search's next point drops to z1932. Do not use that drop as
+proof of ventpipe access. The installed `newWorld.cs` and
+`dwfbrg3.cs` identify a third bridge at x22352, y37474, opened by
+destroying its southern plate at (22352, 48700). A supported route
+back over the already opened first bridge to that plate is the next
+authoritative approach to study. The hypothesis that bridge 3 leads
+to the ventpipes remains unverified.
+
+From the earned two-cap save, the return route reached the north bank
+of opened bridge 1, crossed its span south and saved
+`BridgeSouthTwoCaps` slot 59. A bounded south-bank search approached
+the third bridge's plate; live movement stopped against `sublayer`
+near (25822, 46033). The plate was still visible from the preceding
+staging point. A normal Short Bow shot invoked `dwfbrg3.cs`, opened
+`dwfbrg3`, and saved `Bridge3Open` slot 61, fresh-loaded with both
+caps. A north-lane attempt then met `walkdwarf2` at (26174, 44999).
+Normal Short Bow combat defeated it; slot 62 saved that death. With
+the enemy gone, ordinary movement reached the south bank of bridge 3;
+`Bridge3SouthBank` slot 64 saved there. Connor walked the opened span
+north through y37000, then repeatedly hit `sublayer` at (22315,
+36291, 3038) before the next waypoint. Stop route variations and
+measure the installed BSP collision at that exact lip, comparing the
+successful first bridge. The live bridge-3 span does not yet prove
+ventpipe access.
+
+The earned Fire Gem checkpoint has returned to the eastern approach of
+bridge 1. Two westbound replays off this checkpoint reached deadly fire:
+the first turned too early from y42580, and the second followed the old
+line but slipped off `sublayer` at x41083/y43305 after a small lateral
+drift. The original successful walk crossed x41138/y43161 without a drop.
+Stop live route variations here. Measure the installed sublayer top and
+terrain flags across the x41000–42500, y42900–43300 corridor, then choose
+a supported line with enough clearance for ordinary walking drift.
+
+## M6 Barren Pike to Basilisk (2026-11-21)
+
+The `BoughtPike` save carries the earned Pike with god mode off and
+enemy AI off. The installed `basilisk.cs` checks for that Pike when the
+first Basilisk choice sends it Cue 10. Add a read-only route search
+from the saved tradepost position to the Basilisk entry, using the
+installed terrain and building colliders. Replay the resulting turns
+with the game's bound movement keys and let the authored `bastrap.cs`
+start its choice. Record the choice and scripted result, then save
+through the game menu and reload in a new process. Do not force the
+Basilisk flags, give items, teleport Connor or infer survival from
+the collision search alone.
+
+The collision route reached within 8,000 units of `bastrap3` and an
+in-game approach save reloaded. Continuing the route into the trap
+started the original Choice at update 78, but the route's next
+northeast steering key selected choice 1, which walks away; it
+re-entered the trap. End the route at the last point before the trap,
+save the Choice state when it opens, then send a deliberate forward
+choice from a fresh reload to select the Basilisk encounter.
+
+The route stopped just outside the trap and a second short Forward
+press entered it. The unchosen Choice saved and reloaded; another
+Forward press selected choice 0. Connor completed the four scripted
+escape movements and the original callback set `metConnor=1`. The
+post-scene save reloaded with the Pike carried. The Basilisk remains
+alive; next reach the authored `bastrap1` high approach, where
+`basilisk.cs` checks Pike possession for the defeat branch. Find that
+approach from the new earned checkpoint with installed collision
+before driving its original Choice.
+
+The installed `basrope1.cs` marks a rope foot near (116480, 67144,
+500), and `basrope2.cs` marks its top at z 5400 beside `bastrap1`.
+First search a terrain-safe path from `MetBasilisk` to the foot, then
+replay it with normal movement. Use the existing RopeAndHook input to
+climb and enter `bastrap1` from its high side. This is the authored
+route to the Pike-dependent Basilisk defeat; the lower ground search
+alone cannot prove access to the high trap.
+
+Two installed terrain/building searches from the `MetBasilisk` save
+found no walking path to the rope foot or the high trap. The nearest
+low point was about 3,400 units short of the foot; reachable high
+terrain was more than 14,000 units north of `bastrap1`. Stop changing
+route search parameters here. Identify the authored connector or
+other obstacle with source data and collision evidence before a new
+live attempt.
+
 ## M6 Barren diamond and shaft route (2026-11-21)
+
+
+The original Weirdling forge sequence reached `pike4` but did not award
+the Pike. The installed `pikeanim.anm` assigns `pike4` a Cue 90 that
+starts Connor's `cget` motion; its end is relayed as Cue 300 to the
+Weirdling script, which grants the item. The current character Special
+handler skips `AnimList=` and `AnimListOn`, so it plays movement zero
+from the default bank under each requested name and misses that cue.
+Load each character's script-referenced animation lists alongside its
+default list, switch to the named list when Special reads `AnimListOn`,
+and switch back on `AnimListOff`. Keep the ordinary movement/cue queue
+and end relay responsible for the purchase. Verify a fresh load of the
+earned shaft-offer save pays the coins and receives the Pike before
+saving the result.
+
+The earned-shaft route reached the tradepost and an original visible
+click consumed the shaft. The trap had removed the `tradclck` click
+bit, but the save had dropped that bit and made the clock intercept
+the next click; checkpointing ordinary click types corrected it.
+With the scripted animation list selected, the final forge cue
+started Connor's `cget`, whose end granted the Pike. The post-purchase
+in-game save and a fresh-process reload retained the item and
+`boughtpike`. Continue from that earned slot toward the Barren
+campaign's remaining objectives.
 
 The post-Sage save already carries the Black Diamond earned from the
 Gnome Dragon. At the met-Weirdling checkpoint, select it in the quest
@@ -26,6 +4575,164 @@ Metal Shaft through Frghillman near (75858, 90167). Next measure a
 supported route from the tradepost save to the gong puzzle and replay
 its original interactions. The script scan proves dependencies, not
 that the route or puzzle is solved.
+
+The saved diamond branch exited the tradepost through measured south
+and west turns and reached an in-game outdoor save at (142992, 125307,
+1656) with ordinary movement. For the distant gong approach, search
+the installed Barren terrain and building collision on a coarse grid,
+using Connor's mover and excluding lava cells. Print the candidate
+turns and replay them in small stretches from that outdoor save. The
+search is diagnostic only; live objects, traps and combat still decide
+which parts of the route actually work.
+
+The earned route reached the Tile3 south entry through the installed
+bridge collider. Its original `tiletps` trap entered the Barren tile
+controller, and an in-game save restored that controller in a fresh
+process. Extend the unattended route driver to press Connor's bound
+turn and Jump keys toward neighboring Barren tiles, including the
+south-bank entry. Then use the saved controller checkpoint to verify
+the seven-prime crossing without inserting state or moving Connor
+directly. The earlier first-entry route walked back south and exited;
+the corrected route stopped inside the controller instead.
+
+The route driver now supports both secondary floors. From the saved
+Tile3 entry, bound turn and Jump keys reached all seven prime tiles in
+the authored order. In-game saves after primes 3, 5, 7, 11, 13 and 17
+kept the sequence, and fresh-process loads continued it. The seventh
+landing played T19 and issued the original completion effects. Two
+attempts to save while standing on the completed floor failed the
+secondary-controller snapshot validator, despite the viewer reporting
+success for the live run. At that point prime 17 was the latest proved
+restart point.
+
+For the save failure, expose the secondary snapshot validator's exact
+rejected field in its existing error path, then replay the same
+prime-17-to-19 route. Correct the field only if it records a valid
+controller state; keep the other snapshot guards. Once a completed
+floor save succeeds, fresh-load it and verify bound-key movement to
+the north exit.
+
+The rejected field was Connor's Land mode. A cycling platform lowered
+after the final jump, and Tile3's state lock also refused the landing
+animation's internal return to standing. Admit that one internal
+completion while retaining the controller's lock on outside requests.
+The corrected completed-floor save reloaded and crossed the new center
+bridge. At the north edge, the exit-marked jump launched the original
+`tiletpn2.cs` walk, but Tile3 still owned input and Connor stayed on
+the approach. Exit-marked landings now release the Tile3 controller
+before the queued script's ordinary `runTo` starts. The scripted walk
+reached y = 166,830, its callback released handsOff, and an in-game
+save reloaded north of the bridge with `Barren::Tile::Complete=True`.
+Continue toward the authored gong sequence from that durable checkpoint.
+
+For the gong approach, begin at the saved north exit rather than an
+invented position. Sample the installed terrain and Connor collision
+along the direct line toward the first dock trigger near (185090,
+238000). Record the first blocked, steep or hazardous segment. Use the
+result to choose ordinary walking landmarks, then verify the first
+authored gong trap before attempting the projectile sequence. A
+terrain probe is only a route candidate; it cannot prove live
+interactions or enemy behavior.
+
+The direct probe followed supported ground for about 42,000 units,
+then glanced against a steep edge near (126300, 192500). The
+installed-terrain and building-collision search found a 119-point
+detour to Seven Stones. It treated lava exposure according to Connor's
+height over the terrain surface, since the authored structure crosses
+lava. The live route driver reached Seven Stones, continued through
+`7stone8` and entered the lower rope trap. Ordinary rope input reached
+the top; walking into `gongtp0` started the dock. Ranged clicks hit
+gongs 4, 2, 7, 5, 1, 3 and 6, and Razetta granted the Stone of Order.
+The final in-game reward save reloaded with the stone carried. The
+initial route and gong sequence used diagnostic god mode. A later
+terrain-safe replay reached the rope with god mode off and enemy AI
+off, and the reward save returned across the gong bridge and down the
+rope under those same modes. The first route had crossed exposed
+ONTOP lava, so it is not a survival claim. The return walk stops at a
+2,297-unit ledge near (171100, 217500). A bounded ground-route search
+and two back-jump probes did not cross it; use installed geometry and
+authored movement to identify the intended way back before attempting
+the altar. Combat survival remains unverified. After reaching `Altar1`,
+offer the Stone through normal inventory interaction and earn the
+Metal Shaft from Frghillman. Save and fresh-load both milestones before
+moving to the later campaign.
+
+The Stone has now crossed the southern lava strip with a normal running
+jump and returned to Tile3's north exit in a fresh-loadable save. To
+retrace the completed Tile3 center bridge, let the unattended bound-key
+route name its authored north and south approach spots as well as grid
+cells. The original traps must enter and leave the controller; the route
+must not move Connor directly. Save and reload south of the floor before
+continuing to the sanctuary.
+
+That reverse crossing now passed. The runner used `tiletpn.cs` to enter
+Tile3, jumped the center tiles, and let `tiletps2.cs` exit. A fresh
+process loaded the south-bank save with the earned Stone carried, god
+mode off, and enemy AI off. Continue to `Altar1` using the installed
+terrain and normal inventory interaction; then save and reload the
+returned-Stone flag before seeking the Metal Shaft.
+
+Normal movement has now carried the Stone from Tile3's south exit to a
+fresh-loadable checkpoint atop the `lookout` sanctuary hill. The
+installed geometry places the altar inside `lookout2` to the south;
+the direct ground search stops before entering it. Measure the
+`lookout`-to-`lookout2` connection numerically, then replay any required
+ordinary jump or bridge crossing from the hill save. Do not insert the
+Stone into the altar or move Connor to it diagnostically.
+
+The high `lookout` platform's side blocked that descent. A lower
+walkway found by a finer collision search was reachable directly from
+Tile3's south exit. Normal movement reached `Altar1` and an in-game
+save reloaded with the Stone carried. Selecting its quest-strip cell
+and clicking the camera-visible altar ran the original `Altar1.cs`
+handoff, followed by `Altarboy.cs` and the hill man's horn. A
+fresh-loaded post-horn save has `Barren::Stone::Returned=True`, no
+carried Stone, god mode off and enemy AI off. Continue to the
+blacksmith. A normal route reached (76201, 93918, 11745) at his
+front wall; its first camera ray hit `lookout2` before Frghillman.
+Locate the intended entrance from installed geometry or scripts before
+another live click. Do not skip the line-of-sight test.
+
+The game's bound F2 first-person view resolved that camera obstruction
+from the reached front walkway. A camera-visible click on Frghillman
+entered his authored conversation area; `Shaftman.cs` ran its forge
+animation, gave `INVITEM_MetalShaft`, and set
+`Barren::ShaftMan::GotShaft=True`. A post-conversation in-game save
+loaded in a fresh process with the shaft carried, both Stone and
+Shaft flags true, god mode off and enemy AI off. Continue the earned
+campaign from that checkpoint. This does not establish combat survival
+or completion of the other Barren quests.
+
+Next, carry that earned shaft back to Weirdling through ordinary
+movement. `TW_WEIRD.CS` consumes the offered shaft, changes the seller
+from `diamondonly` to `both`, and starts the Pike sale. Find a safe
+return route from the shaft save using the installed terrain and
+collision, replay it with bound controls, then use the quest strip and
+a camera-visible click on Weirdling. Save and reload the accepted
+shaft state. The Pike costs ten Silver Coins; use the original payment
+and forge cues to acquire it, then save and reload again. Do not grant
+the Pike or change the seller flags directly.
+
+The normal return and shaft handoff now pass, and an in-game save
+retains `Barren::Seller::puzzleState=both` with the Pike selected at
+ten coins. The first payment ray hit `tradclck` in front of Weirdling;
+the second attempt using F2 did not change the camera because the
+tradepost script locks perspective. Stop trying guessed clicks. Measure
+the installed clock collider and sample camera lines around it, then
+move Connor to a supported visible angle before paying.
+
+The installed `TW_TRAP3.CS` provides the missing explanation: while
+Connor stands in front of Weirdling it removes bit 32 from
+`tradclck`, allowing the seller click. The saved slot records Connor
+inside `tw_trap3`, but the next process recreates the clock at its
+default clickable type and does not rerun the trap's On transition.
+Extend the world interaction checkpoint to retain the collision type
+of ordinary objects and click targets, including the clock. Restore
+those types before the first frame, validate the saved names, and keep
+older slots readable when the new field is absent. Check the type's
+round trip in core, then replay the earned shaft handoff into a new
+save and buy the Pike after a fresh load. The earlier slot without
+this field remains a diagnostic of the defect.
 
 ## M6 Barren tradepost route check (2026-11-21)
 
@@ -5531,7 +10238,10 @@ The speech checkpoint uses `talk_checkpoint.rs` to keep queue state without mess
 
 **Deliverable.** A Windows executable and corresponding Rust source that recreate the original GOG game from its main menu through the ending and credits, using the player's original assets. Match the controls, 4:3 framing, animation cadence, sound and gameplay rules. Development and milestone verification use automated checks. Manual testing starts only after the entire Rust recreation is implemented.
 
-**Current position.** M4 is complete against its planned automated checks; M5 is active and M6 remains partial. The Windows build opens at the original title menu, reads the GOG assets, and has rendered all 12 regions in automated runs. Most campaign evidence covers selected interactions in Daventry and Dead City. The [README](../README.md) tracks the current Windows checks and outstanding work.
+**Current position.** M4 and M5 passed their automated checks. M6
+passed the linked Normal campaign from New Game through all 12
+regions, the ending film and credits. See the [campaign evidence](m6-region-evidence.md)
+for the scope of the save checks and the recorded retries.
 
 | Stage | State recorded in the fork | What must happen next |
 | --- | --- | --- |
@@ -5541,7 +10251,7 @@ The speech checkpoint uses `talk_checkpoint.rs` to keep queue state without mess
 | M3 · Bring Daventry to life | Implemented for the early scenarios. Interactive objects, scripts, sound, camera and the waterfall puzzle exist. | Replay a door interaction, a pickup and the waterfall puzzle. Assert the resulting state, camera events and sound cues. |
 | M4 · Interface and dialogue | Complete (100%). Grouped interface/dialogue/inventory/graphics checks and the production-default Windows 640/800/640 fullscreen route pass, including submitted-frame acknowledgement. | Retain this evidence during M5/M6 integration; final original-raster and campaign-wide comparison remain M7. |
 | M5 · Combat | Complete (100%) against the grouped combat gate. Melee/ranged weapons, enemy decisions, distinct bosses, deaths, terrain hazards and Rust save continuation have direct automated checks; the final Mandragor source question is resolved. | M6 integrates earned campaign routes. M7 compares original-runtime timing, presentation and native-save behavior. |
-| M6 · The whole game | Partial. Earned saves cover Daventry, Castle Daventry and Dead City through the skull, Feather and completed Scales. Interrupted encounters and Temple 4 outcomes have focused checks. | Collect the Mold and complete the remaining regional quests in integrated routes; finish missing controller/persistence families and verify one Normal New Game through ending and credits. |
+| M6 · The whole game | Main campaign verified. The Normal replay went from New Game to the end credits through 880 saved checkpoints. Focused checks cover additional save boundaries and quest states. | Retain the replay and focused scenarios. The [campaign evidence](m6-region-evidence.md) documents the route exercised. |
 | M7 · Fidelity | Project-wide verification is pending. | Resolve differences against the original and package the feature-complete Windows build. |
 
 **Starting revision.** This fork incorporates the [October 31 upstream changes](https://github.com/Eric-lz/KQ8R/compare/b6658de39c87b51c41a62f765f08dbf1ee54980c...5ea5a46f791a637b2d2e231e56195726050e57cb), including world persistence and Dead City puzzle work. The remaining implementation starts from those systems and the verified Windows scenarios below.
@@ -6543,6 +11253,53 @@ predicts at this site. Running-original parity and automatic physics
 recovery remain open.
 
 ### M6 · Complete saves and the campaign
+
+For Barren's automated platform check, save again after the
+first restored jump lands. Load that save in a third viewer,
+save it again before moving, and compare the held platform's
+position, animation and activation count across both reloads.
+Keep the original exit check from the first restored jump.
+
+For the live Gnome bridge replay, check each saved plate against
+the actual world Rock occupying it. Verify that the two side
+plates can stay open while Connor steps off to cross the bridge.
+Check that the rotated deck and both side flags survive loading
+and that Connor reaches the far bank at deck height.
+
+The Dragon's reach exceeds the King's Sword reach. The live replay
+landed a sword hit after avoiding the first swing, then stayed
+inside the Dragon's reach during recovery and died. Extend the
+retreat option in the automated route driver to back away after
+each sword swing against a longer-reaching opponent. Use the
+normal movement keys and verify the full encounter on Normal.
+
+**Normal Gnome route from the Swamp portal.** Use the save after
+the real portal animation. Begin with the visible Rock in the
+arrival room and the first pressure plate. Check that the thrown
+Rock stays on the plate after a save, reload and walk through both
+door leaves. Continue via the existing Gnome route geometry and
+check each required inventory reward and puzzle before handing
+the next save to the runner. Store route inputs, assertions and
+save hashes. Do not package the installed data or the slots.
+
+**Dead City to Swamp replay.** Carry forward the Normal save with the
+King's earned drops. Replay the west terrace approach, the shielded altar
+guard fight, the jail clearance and the well visits. Require a live
+save after leaving the spirits with the Hammer. Check the visible
+Hammer throw, both bridge mechanism states and the normal portal
+answer. The last process reloads Swamp from the saved arrival.
+Advance only after each saved position, reward and encounter
+state matches the route. Record each input and output hash in
+the evidence CSV. The fixture contains only player inputs.
+The campaign launcher selects this route with `-Swamp`. It reuses
+the verified Round Key, King and exit stages in order, and keeps
+the same save-hash requirement when resuming from a report.
+
+**Prophet Tree departure after Swamp entry.** Approach through the
+west ridge from the earned Swamp save. Speak to the tree, use the
+gold inventory control, and check the reward and coin count after
+the conversation series. Save and reload, then require displacement
+on the departure path and a matching live save after leaving.
 
 **Windmill exit handoff.** Both earlier runs fired Henchtp at tick 49, but
 the replay kept seeking its obsolete coordinate after the cutscene. In the
@@ -11349,6 +16106,89 @@ safe tiles named by the installed `newWorld.cs`, verify the west exit and
 save the resulting campaign state. Log accepted jumps and landings.
 Keep the existing Death Hall route behavior and reject malformed targets.
 
+### M6 Swamp Hearing Horn placement (2026-12-14)
+
+The inventory reader rejects the signed leading decimal on the
+Swamp Horn's authored rotation. Parse that form in inventory
+numeric fields and retain the script interpreter's comparison
+rules. Check a fresh entry for one Horn at the installed
+placement. When reading an older save that visited Swamp, recover
+the missing Horn from the installed declaration before Connor
+learns the reeds' secret if no world or carried copy exists.
+Verify an older Swamp save and the resulting
+reload retain one Horn without changing its saved encounters or
+quest progress.
+
+### M6 unattended Swamp Horn route (2026-12-14)
+
+Connect the verified Swamp arrival save to the Hearing Horn and
+Whispering Weeds using the existing isolated player-input launcher.
+Record the ordinary paths, combat clicks and menu inputs. Resolve
+generated item names by kind and the intended pickup position from
+the preceding save. The aim still has to hit the visible item through
+the normal game camera. Check each output for a living Normal save,
+expected quest items and experience, and the exact prior save hash.
+Check that the Horn is consumed, the secret persists after reload
+and control returns. Run the same inputs from a fresh Swamp save.
+
+Resume the Swamp replay from a verified northern checkpoint to
+check the Wisp cove. Record the walk and visible clicks without
+direct world events. Verify the saved introduction still plays to
+completion, the flower is gained through the normal scene, and the
+protection and player control remain after loading. Preserve the
+default fresh-arrival replay boundary while the fight after the
+east ring is still sensitive to earlier combat.
+
+The protected return begins with the Wisp save. Record sword
+approaches that remain outside the plants' reach while still
+landing a hit. Check the seven rewards and the full-health level
+increase. Use the restored health to rejoin the eastern route.
+Check Swamp immunity, survival and save transfers along that path.
+
+Continue the protected Swamp replay to the Witch's tower by way
+of the mushroom bank. Use the exterior wall as cover and verify
+that each ranged volley reaches the Witch. Check that the final
+fight removes her, awards experience and permits a normal save.
+
+After the Witch, continue north to the Short Bow. Keep to the
+open paths between the roots and verify that the normal pickup
+replaces the carried ranged weapon. On the return, load the same
+save at the tower approach. Shoot the visible gate switch with
+the Bow. Check the Witch defeat, the carried Bow and gate state
+through a reload before entering the tower.
+
+The Bow scene can release movement on the same update the replay
+opens the save menu. Update the world copy of the script's control
+lock when applying `HandsOff`, before that update can be saved.
+Verify the save taken at the moment the Bow scene releases control
+and reload it to continue the route.
+
+The tower's plate switch is visible to the ordinary click ray.
+The Bow's aim ray goes through the switch and picks the wall
+behind it. Let the test replay click that visible prop if the aim
+ray has no nearer obstruction. Check the actual projectile hit,
+the removed trap and the route up the next ramp after a reload.
+
+### M6 save timing for unattended fights (2026-12-14)
+
+Offer a diagnostic menu input that waits for a walking route to
+finish and for the player to regain control. Dispatch the existing
+menu keys when ready. Keep the fixed-update test inputs and the
+ordinary Escape control working as before. Combat replays will
+still assert survival, enemy defeat and the resulting save before
+continuing. Apply the replay's timeout if the fight never finishes.
+
+### M6 visible melee inputs in unattended routes (2026-12-14)
+
+Campaign fight routes can use the existing named melee diagnostic.
+It applies melee reach and damage, with a named target supplied to
+the swing handler. Add an explicit route option for verifying a
+player-visible melee click. Project the target into the gameplay
+viewport, honor the UI and nearest swing-mask hit, then use the
+same swing handler and modifier as the player's click. Verify the
+option against an earned Swamp fight with the original game data.
+Keep the named diagnostic available to existing fixtures.
+
 ### M6 character state during scripted load (2026-11-20)
 
 Swamp `kettle.cs` calls `loadKQ snail.kq` and then immediately asks Snail
@@ -11578,3 +16418,162 @@ item selection, visible throws, movement and clicks to establish a
 rotated bridge with two side plates held, click the bridge side to set
 `Solved`, and cross. The earlier reward save is a separate state and
 must not be combined with this Rock-carrying save by editing either.
+
+# M6 ordered portal registration (2026-11-27)
+
+The ordered startup host currently stops when `loadKQ` reaches a `KQPortal`,
+although the bulk loader and core already understand portal keys. Register
+the resolved portal under its current load name before the next script line.
+Keep its destination and arrival fields in the existing world portal map,
+and run any authored object `Init` through the same inline callback path as
+other ordered objects. Check one installed portal file with an alias and
+verify the destination, name and immediate script visibility. This step does
+not switch the production viewer to ordered startup.
+
+## M6 ordered terrain registration (2026-11-27)
+
+An installed Daventry `world.cs` Init/Load audit reached `newWorld.cs`
+line 17 and stopped at `loadKQ terrain/terrain.kq`: the geometry was
+already prepared by `load_ground`, but the ordered host had no logical
+`KQTerrain` registrar. Keep the prepared terrain as the single source of
+ground geometry. At its authored load line, parse and compare the
+installed terrain settings with those prepared earlier, then register
+the terrain's name for script lookups and return success without
+duplicating GPU or terrain state. A mismatch must fail explicitly so a
+future variable-dependent terrain cannot silently use stale geometry.
+Retain the ignored full-Daventry audit as an ordered-startup completion
+gate; it is expected to reveal the next unsupported class until the
+production replacement is ready.
+
+## M6 ordered game-wide file lookup (2026-11-27)
+
+After terrain registration, the same Daventry audit reaches `connor.kq`
+at `newWorld.cs` line 21 and fails because the ordered resolver searches
+only the world archive and regional loose files. The installed file is
+in `GAME/Kq`. Add the game-wide patch and `GAME/Kq` lookup after the
+world and regional paths, preserving their precedence. Use the resolved
+file's current script variables and call overrides as before. Check
+the installed Connor resolution and rerun the full startup audit to
+identify the next real registrar gap.
+
+## M6 ordered Connor placement (2026-11-27)
+
+The Daventry ordered-startup gate now resolves the installed
+`GAME/Kq/Connor.kq` but stops because `KQConner` has no registrar.
+Reuse the already prepared immutable Connor model, animation and
+control assets. At the authored `loadKQ` line, resolve the current
+position and heading from the script arguments, apply the installed
+terrain's ground rule, register Connor in the live core world and add
+his collision shape to later trap-registration contacts. Expose that
+resolved placement to the eventual viewer handoff instead of taking
+the bulk loader's final placement. Verify immediate `getLoc`/`exist`
+visibility with installed data, then rerun the broad Daventry startup
+gate. Saved Connor file precedence, inventory restoration and viewer
+adoption remain a separate required step; this registrar must not
+pretend they are complete.
+
+## M6 ordered camera placement (2026-11-27)
+
+The Daventry ordered-startup gate next stops at `newWorld.cs` line 39,
+`loadKQ cam3rd.kq ...`: the installed file has only
+`classType=KQCamMover`, and its place is supplied by the script line.
+Register `KQCamera` as a named, noncolliding live location when the
+line executes. Keep it out of the ordinary saved-prop map. A later
+`move KQCamera` must update that location and still issue its viewer
+request; following script lines can then read the moved place. The
+viewer camera remains responsible for flight, follow and drawing.
+Check the installed camera load and scripted move, and advance the
+full-Daventry ordered-startup gate to its next real gap.
+
+## M6 ordered world inventory manager (2026-11-27)
+
+The Daventry gate reaches `newWorld.cs` line 59 and stops at the
+`KQWorldInventory` manager. The installed `worldinv.kq` first section
+contains `classType=KQWorldInventory` and `numItems=0`; `items.md`
+states that this is true for every shipped world's initial item list.
+At the authored load point, validate the count and register the manager
+name without clearing items already created by earlier scripts. A
+nonempty saved list must fail explicitly until its item records can be
+restored in order. Verify empty manager loading for all installed
+regions, then rerun the Daventry gate for the next class.
+
+## M6 Gnome departure replay on Normal (2026-12-14)
+
+Extend the existing Gnome input replay from the earned Lodestone.
+After Sage's handoff require the Lodestone to be spent, stage 2 to
+persist, and the Magic Map to earn Barren. Use Tab, the map's Right
+and Go buttons, and the portal confirmation in a fresh process from
+the occupied pad. Check the ordinary portal log and a live Barren save
+with the prior Gnome quest state. Keep all output and slots isolated.
+Do not add a warp, an item grant or a new save format.
+
+## M6 Barren approach on Normal (2026-12-14)
+
+Continue from the linked Barren arrival. Collect the four trail
+Crystals through gameplay clicks. The older northwest shortcut
+crossed lava near the central slope. The Normal replay died from
+terrain Fire at update 171. Use the existing read-only terrain
+probe with Barren material flags and clearance from lava, then
+follow those walking waypoints in the live viewer. Check survival
+and positioning at each save before heading to the tradepost.
+The terrain probe supplies candidates. Enemy, object and quest
+checks still come from the live run.
+
+Record the verified Barren legs as input-only fixtures under
+scripts/m6-barren. Reuse the shared menu replay and its input
+allowlist. Verify each live Normal slot, its earned items and
+story flags, and the hash of the previous slot. Record the
+successful runs without keeping saves in Git. Begin each replay
+at the linked Barren arrival or a verified earlier stage.
+
+At the Barren tile floor, enter from the south bank with ordinary
+movement. Save once during the first accepted jump. Reload into
+the first prime tile and check the original press sequence and
+completion flags. Use the center tiles and north exit to verify
+that the controller hands movement back to Connor.
+
+For the gong sequence, verify the visible ranged click and the
+actual projectile contact in the fight log. A ranged aim ray
+uses a different collision mask from an interaction ray, so the
+nearest interaction object cannot certify the shot.
+
+Follow the earned Stone back across the bridge and down the rope.
+The direct run drew three sustained firedog volleys. Time the first
+running jump after the second volley is fired, then angle the lava
+jump toward the dry bank. Use the southern Fire Swamp ridge above
+the cliff, and cross the solved floor through its normal north
+entry and south exit. Require the tile controller to release
+movement while the Stone stays carried.
+
+From the south bank, reuse the proven lower sanctuary corridor.
+Select the Stone from the quest bar and offer it through a visible
+click on the altar. Wait for the horn scene to restore control.
+Require the Stone to be spent and its return flag to persist before
+visiting the forge. Check the next save for the earned Metal Shaft
+before carrying it back to the tradepost.
+
+Pay the saved Pike offer through the normal coin slot. Check that
+the forge scene deducts ten coins and awards the Pike. At the
+Basilisk entrance, save after the authored Choice takes the camera.
+Verify its script, unmade choice and cached points. In a fresh
+process, send Forward through the normal binding. Check the logged
+choice and the original scene's return to ordinary play.
+
+Reach the Basilisk rope over the raised blocks and continue with
+the Pike readied through the hand slot. The upper encounter must
+consume the Pike and remove the living Basilisk through its normal
+scene. For the tongue, only accept a breakable-object route that
+requests a visible melee swing. Follow that with a visible pickup
+of the item spawned by the original script.
+
+Reach the crypt with ordinary movement and use both rope ends.
+Save each engraved button after the normal push. Check that the
+final button opens the actual tomb door and that its state
+survives the next load. Use the water from the burial niches when
+healing is needed on the return route.
+
+Approach the Rock Gate along the dry western shelf. The entrance
+dwarves use Flame Bows on Normal. Try the supported firing position
+outside their attack reach, and verify the ordinary Bow hits before
+walking into the gate. Use the earned Rock Key through the quest
+strip and check that the door opens and records its state on reload.

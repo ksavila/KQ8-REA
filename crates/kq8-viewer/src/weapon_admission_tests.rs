@@ -147,7 +147,7 @@ fn weapon_swap_shared_admission_and_script_preparation_matrix() {
     assert_eq!(sim.pending_state, Some(next));
     assert_eq!(sim.walker.movement, "fists.anm/custom");
     finish(&mut sim, &mut a);
-    assert_eq!((sim.walker.mode, sim.walker.movement), (Mode::Special, "throw"));
+    assert_eq!((sim.walker.mode, sim.walker.movement), (Mode::Special, "fists.anm/throw"));
     assert_eq!(sim.pending_state, Some(Request::ConnorTransition(StateRequest::Wait)));
 
     // Raw assignment preserves the active bank, never enters Swap, and obeys

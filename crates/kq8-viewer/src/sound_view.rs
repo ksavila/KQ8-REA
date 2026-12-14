@@ -46,6 +46,23 @@ pub struct SoundSim {
 
 impl SoundSim {
     pub(crate) fn has_music(&self) -> bool { self.music.is_some() }
+    /// Names are the only part of music kept across world changes and saves.
+    pub(crate) fn saved_music_names(&self) -> Option<Vec<String>> {
+        self.music.as_ref().map(|music| music.names().into_iter().map(str::to_owned).collect())
+    }
+
+    /// Restore before the first sound frame so `Music::enter` restarts the top tune.
+    pub(crate) fn restore_music_names(&mut self, names: Option<&[String]>) -> Result<(), String> {
+        let Some(names) = names else { return Ok(()) };
+        if self.frames != 0 {
+            return Err("music list must be restored before the first sound frame".into());
+        }
+        let music = self.music.as_ref().ok_or("saved music list has no music object in this world")?;
+        let object = music.object.clone();
+        self.music = Some(Music::new(&object, names));
+        self.log.summary(format!("sound: restored music list [{}]", names.join(", ")));
+        Ok(())
+    }
     pub fn apply_options(&mut self, settings:&kq8_core::options_menu::Settings) -> [f32; GROUPS] {
         settings.apply_groups(&mut self.system.groups);
         self.system.groups.slider

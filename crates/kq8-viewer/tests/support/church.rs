@@ -33,7 +33,7 @@ fn earn_candle() -> PathBuf {
 
     play.run("descend", &[
         "--menu-input", "down,enter,release,down,enter,release", "--key", "left:IDCTL_INVBAR_ROPE,8",
-        "--aim-point", "201745,183184,12500,14", "--hold", "-1,0,0,160,239",
+        "--aim-center", "14", "--hold", "-1,0,0,160,239",
         "--key", "menu:down:down:down:enter:release:enter:release:escape:type=ChurchInside:enter:release:escape,400",
         "--key", "menu:up:enter:release:left:enter:release,415", "--frames", "3500",
     ]);

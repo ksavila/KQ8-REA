@@ -24,6 +24,10 @@ pub const AIM_HEIGHT: f32 = 1400.0;
 /// The camera stays at least this far above the terrain under it and above
 /// the followed object's base.
 pub const MIN_HEIGHT: f32 = 1400.0;
+/// The alternate follow height selected by scripted `setHeight 1`.
+pub const ALTERNATE_HEIGHT: f32 = 2800.0;
+fn normal_height() -> f32 { MIN_HEIGHT }
+fn alternate_height() -> f32 { ALTERNATE_HEIGHT }
 /// Within this of its wanted height the camera jumps to it...
 pub const HEIGHT_SNAP: f32 = 100.0;
 /// ...otherwise, if the absolute SIGNED sum |Δx + Δy + Δz| exceeds this
@@ -128,12 +132,24 @@ pub fn height_rule(
     floor: &dyn Fn(f32, f32) -> Option<f32>,
     surface_line: &dyn Fn([f32; 3], [f32; 3]) -> Option<[f32; 3]>,
 ) -> ([f32; 3], HeightStep) {
+    height_rule_at(start, now, base_z, max, sum, share, mouse_swing, lifted_before,
+        MIN_HEIGHT, floor, surface_line)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn height_rule_at(
+    start: [f32; 3], now: [f32; 3], base_z: f32, max: f32,
+    sum: f32, share: f32, mouse_swing: bool, lifted_before: bool,
+    minimum: f32,
+    floor: &dyn Fn(f32, f32) -> Option<f32>,
+    surface_line: &dyn Fn([f32; 3], [f32; 3]) -> Option<[f32; 3]>,
+) -> ([f32; 3], HeightStep) {
     let mut p = now;
     let mut lift = Lift::No;
     if let Some(g) = floor(p[0], p[1]) {
-        let gap = g + MIN_HEIGHT - p[2];
+        let gap = g + minimum - p[2];
         if gap > 0.0 && gap <= max {
-            p[2] = g + MIN_HEIGHT;
+            p[2] = g + minimum;
             lift = Lift::ToGround;
         } else if gap > max {
             match surface_line(start, now) {
@@ -145,7 +161,7 @@ pub fn height_rule(
             }
         }
     }
-    let wanted = floor(p[0], p[1]).map_or(base_z, |g| g.max(base_z)) + MIN_HEIGHT;
+    let wanted = floor(p[0], p[1]).map_or(base_z, |g| g.max(base_z)) + minimum;
     let before = now[2];
     let then = if (wanted - p[2]).abs() <= HEIGHT_SNAP {
         p[2] = wanted;
@@ -406,6 +422,10 @@ pub struct Camera {
     pub mode: Mode,
     /// (min, max) distance, set by `KQCamera::setRange`.
     pub range: (f32, f32),
+    #[serde(default = "normal_height")]
+    pub active_min_height: f32,
+    #[serde(default = "alternate_height")]
+    pub alternate_min_height: f32,
     /// Connor's previous notified transform (the tilt reset).
     last_base: Option<[f32; 3]>,
     mouse_was_held: bool,
@@ -574,9 +594,17 @@ fn at_distance(aim: [f32; 3], camera: [f32; 3], distance: f32) -> [f32; 3] {
 }
 
 impl Camera {
+    /// `camera.md` Q227: selecting the height changes the third-person
+    /// target, including while the first-person eye is in use.
+    pub fn select_height(&mut self, alternate: bool) -> f32 {
+        self.active_min_height = if alternate { self.alternate_min_height } else { MIN_HEIGHT };
+        self.active_min_height
+    }
+
     pub fn valid_checkpoint(&self) -> bool {
         self.position.iter().chain([&self.tilt, &self.heading, &self.view_tilt, &self.mouse_offset, &self.last_error]).all(|n| n.is_finite())
             && self.range.0.is_finite() && self.range.1.is_finite() && self.range.0 >= 0.0 && self.range.1 >= self.range.0
+            && self.active_min_height.is_finite() && self.alternate_min_height.is_finite()
             && [self.last_base, self.prev_offset, self.prev_aim].into_iter().flatten().flatten().all(f32::is_finite)
             && self.last_facing.is_none_or(f32::is_finite)
             && self.current_actor.is_none_or(|(p,f)| p.into_iter().chain([f]).all(f32::is_finite))
@@ -589,6 +617,8 @@ impl Camera {
             tilt: DEFAULT_TILT,
             mode: Mode::Normal,
             range: DEFAULT_RANGE,
+            active_min_height: MIN_HEIGHT,
+            alternate_min_height: ALTERNATE_HEIGHT,
             last_base: None,
             mouse_was_held: false,
             avoid: true,
@@ -619,6 +649,29 @@ impl Camera {
         self.heading = towards;
         self.view_tilt = self.tilt + up;
         self.last_error = 0.0;
+    }
+
+    /// The viewer's Center Camera control: keep the current horizontal
+    /// viewing distance, then put the camera behind Connor and aim at him.
+    pub fn center_behind(&mut self, followed: Followed) {
+        let aim = Self::aim_for(followed.base);
+        let dx = self.position[0] - aim[0];
+        let dy = self.position[1] - aim[1];
+        let distance = (dx * dx + dy * dy).sqrt().clamp(self.range.0, self.range.1);
+        let (sin, cos) = followed.facing.sin_cos();
+        self.position = [followed.base[0] - sin * distance,
+            followed.base[1] + cos * distance,
+            followed.base[2] + self.active_min_height];
+        self.tilt = DEFAULT_TILT;
+        self.heading_state = HeadingState::Idle;
+        self.turn_back = false;
+        self.mouse_offset = 0.0;
+        self.last_error = 0.0;
+        self.dragging = false;
+        self.swing = None;
+        self.placed();
+        self.seed_actor(followed);
+        self.look_at(aim);
     }
 
     /// Q187/Q193: shared third-person parameters, applied by a full update.
@@ -845,7 +898,7 @@ impl Camera {
         let sum = self.prev_aim.map_or(0.0, |p| (0..3).map(|k| aim[k]-p[k]).sum::<f32>().abs());
         let floor = |x: f32, y: f32| ground.ground(x, y).map(|g| g.0);
         let surface = |a: [f32; 3], b: [f32; 3]| view.and_then(|v| v.surface_hit(a, b));
-        let (p, h) = height_rule(start, self.position, base[2], max, sum, height_share(UPDATE_SECONDS), mx != 0.0, self.lifted, &floor, &surface);
+        let (p, h) = height_rule_at(start, self.position, base[2], max, sum, height_share(UPDATE_SECONDS), mx != 0.0, self.lifted, self.active_min_height, &floor, &surface);
         self.position = p;
         if h.lift != Lift::No {
             self.lifted = true;
@@ -1066,6 +1119,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn center_camera_moves_behind_connor_and_is_stable_when_repeated() {
+        let mut camera = Camera::new([4000.0, 0.0, 2500.0]);
+        let actor = Followed { base: [0.0, 0.0, 100.0], facing: 0.0 };
+        camera.center_behind(actor);
+        assert!(camera.position[0].abs() < 0.01);
+        assert!((camera.position[1] - 4000.0).abs() < 0.01);
+        assert!((camera.position[2] - 1500.0).abs() < 0.01);
+        assert_eq!(camera.tilt, DEFAULT_TILT);
+        let centered = (camera.position, camera.heading, camera.view_tilt);
+        camera.center_behind(actor);
+        assert_eq!((camera.position, camera.heading, camera.view_tilt), centered);
+    }
+
+    #[test]
     fn shared_shake_heading_offset_is_consumed_by_each_full_update() {
         // Q193: idle adds the retained offset again; locked uses aim + offset.
         let mut c=Camera::new([0.,-4000.,1400.]);
@@ -1241,6 +1308,22 @@ mod tests {
             assert_eq!(r.height.unwrap().then, HeightThen::Kept);
         }
         assert_eq!(c.position[2], 3000.0);
+    }
+
+    #[test]
+    fn scripted_height_uses_the_alternate_target_without_changing_it_until_selected() {
+        let mut c = Camera::new([0., 3000., 2800.]);
+        assert_eq!((c.active_min_height, c.alternate_min_height), (1400., 2800.));
+        c.alternate_min_height = 2000.;
+        assert_eq!(c.active_min_height, 1400.);
+        assert_eq!(c.select_height(true), 2000.);
+        let (p, step) = height_rule_at([0., 3000., 2000.], [0., 3000., 2000.],
+            0., 5000., 0., 0.1, false, false, c.active_min_height,
+            &|_, _| Some(0.), &|_, _| None);
+        assert_eq!((p[2], step.wanted), (2000., 2000.));
+        assert_eq!(c.select_height(false), MIN_HEIGHT);
+        let restored: Camera = serde_json::from_value(serde_json::to_value(&c).unwrap()).unwrap();
+        assert_eq!((restored.active_min_height, restored.alternate_min_height), (1400., 2000.));
     }
 
     #[test]

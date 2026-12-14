@@ -39,7 +39,7 @@ use crate::Shared;
 
 /// Seed of the particles' random choices: the same every run, so two runs
 /// give the same log.
-const SEED: u64 = 0x4B51_3820_E417_7E25;
+pub(crate) const SEED: u64 = 0x4B51_3820_E417_7E25;
 
 /// Emitters whose particle 0 is followed in the log (emitters.md "How to
 /// check"); if a world has none of them, its first emitter.

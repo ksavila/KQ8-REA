@@ -685,6 +685,74 @@ actor displacement. Do not turn every update into a new actor sample.
     original runtime output and native save continuation are **not
     tested**. Exact relative queue phase remains open separately.
 
+### Scripted height selection (Q227, 2026-11-27)
+
+This section describes the original camera's two height commands, distinct
+from the F2 view switch. It is based on static study of the shipped engine
+and script data; original runtime and native save continuation were not
+tested.
+
+1. `KQCamera::setHeight2 <height>` takes exactly one decimal number in game
+   units and stores it as an **alternate minimum height** for this camera.
+   A newly made camera starts with **2,800** as that alternate height.
+   It does not itself update the view. Temple 4's `archon.cs` sets it to
+   **2,000** immediately before selecting that height. Calling it with an
+   incorrect number of arguments reports usage and changes nothing; a
+   nonnumeric value is read as zero.
+2. `KQCamera::setHeight <choice>` takes exactly one integer. **Zero**
+   selects the camera's normal minimum height; **any nonzero value** selects
+   the previously stored alternate height. In third person, the chosen
+   value becomes the active minimum height; in first person, it changes
+   the **saved third-person value** restored when returning from F2. The
+   first-person eye keeps its fixed 1,200-unit offset ("First person"
+   rule 1). A full camera update runs immediately in either mode. The
+   command does not itself toggle views.
+   Bad argument count reports usage and changes nothing; a nonnumeric
+   value is read as zero.
+3. The ordinary follow camera's normal minimum is **1,400 units** ("Height
+   above the ground" rule 1). `temple3/traphz1.cs` selects the initial
+   2,800-unit alternate on entering its zone; `traphz2.cs` selects the
+   1,400-unit normal height on entering its other zone.
+4. These commands change the camera's height target, not Connor's position
+   or his movement state. A live check can log the selected target just
+   after each command and the camera's resulting height after its update.
+   Temple 4's Archon cue should select 2,000; Temple 3's two trigger
+   scripts should switch from alternate to normal. Whether the selected
+   values survive a native save/reload or world change is still open.
+
+### Scripted first-person pair (Q227, 2026-11-27)
+
+The shipped Swamp door and Temple 1–3 tablet scenes call
+`setFirstPerson` without arguments, often beside `setThirdPerson`.
+Static study establishes these rules; original runtime and native save
+continuation were not tested.
+
+1. With Connor in **third person**, the command changes him to first
+   person, forbids the ordinary F2 key, and remembers that this command
+   moved him from third person. It uses the same camera/body/shadow mode
+   change as an accepted F2 toggle ("First person" rules 1–2, 6, 8),
+   while setting the script lock independently of the normal F2 input
+   guard. The view updates through that mode change.
+2. With Connor in **first person** and that paired-call memory set, the
+   next `setFirstPerson` clears the memory, allows F2 again and returns
+   him to third person. This is the intended second call in the Swamp
+   door and tablet scenes.
+3. With Connor already in first person and no paired-call memory, the
+   command only **flips F2 permission**. It leaves the camera mode and
+   placement alone. Thus callers must keep their pair in order, just as
+   for `setThirdPerson` ("First person" rule 7).
+4. The command takes **no arguments**. An unexpected argument prints
+   usage; if Connor cannot be found, it reports that and makes no
+   camera change. It does not move Connor or request a new animation
+   on its own beyond the ordinary first-person mode selection.
+5. A focused check can start each scene in third person and then in
+   first person. In the first case, the first/second command should
+   change modes third → first → third; in the second, both calls should
+   keep first person while returning F2 permission to its initial
+   state. The paired-call memory is world-scoped. Whether it and the
+   mode survive a native save/reload or world change needs a separate
+   persistence check.
+
 ### First-person body and animations (Q193, 2026-11-06)
 
 These are static executable and original-data findings. Original runtime,

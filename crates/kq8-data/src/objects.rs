@@ -108,6 +108,9 @@ pub struct Placement {
     /// `dithered`, default 0 (objects.md "Dithered objects" rule 8: the
     /// same value as `KQObject::dither`).
     pub dithered: u8,
+    /// Raw `tilepos=` value in a `.kq` object, when present. Temple 3's
+    /// `KQPushTile` files use it; its gameplay meaning awaits Q228.
+    pub tile_pos: Option<i32>,
 }
 
 /// A plain object's `shadowMask` when its file sets none (`characters.md`
@@ -198,6 +201,7 @@ impl Placement {
             turn_off_dyn_lighting: s.number("turnOffDynLighting").and_then(Result::ok).is_some_and(|v| v != 0.0),
             shadow_mask: s.number("shadowMask").and_then(Result::ok).map_or(PLAIN_SHADOW_MASK, |v| v as i64 as u32),
             dithered: s.number("dithered").and_then(Result::ok).map_or(0, |v| (v as i64).clamp(0, 3) as u8),
+            tile_pos: s.get("tilepos").and_then(|v| v.parse::<i32>().ok()),
         }
     }
 

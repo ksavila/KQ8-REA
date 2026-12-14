@@ -41,8 +41,8 @@ fn run(
             return text;
         }
         if final_marker.is_some_and(|marker| text.contains(marker)) {
-            // All ending assertions are observable by the first credits card.
-            // Bound the test to that checkpoint instead of waiting for 25 cards.
+            // This smoke test checks the movie handoff. The live Lucreto
+            // fixture follows all 25 cards and the fade back to Main.
             child.kill().unwrap();
             child.wait().unwrap();
             return text;
@@ -130,10 +130,10 @@ fn titles_portal_ending_and_decoder_failure() {
     let events = [
         "w32mdl_1.dll first picture, PCM start 373762",
         "finished after 255 intervals, 237 decoded pictures, returning to Gameplay",
-        "ending: killGame removed",
+        "ending: killGame disabled gameplay",
         "w32ndg_1.dll first picture, PCM start 1136116",
-        "finished after 774 intervals, 774 decoded pictures, returning to Title",
-        "credits: doCredits 400.MSG card 1/25, team photo false, score Some(",
+        "finished after 774 intervals, 774 decoded pictures, returning to Menu",
+        "credits: doCredits 400.MSG card 1/25, team photo false, score None",
     ];
     let mut rest = ending.as_str();
     for event in events {

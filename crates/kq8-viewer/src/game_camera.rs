@@ -160,6 +160,21 @@ impl GameCam {
         if self.first_person.is_some() { self.current.0 } else { self.cam.position }
     }
 
+    pub fn set_alternate_height(&mut self, height: f32) -> String {
+        self.cam.alternate_min_height = height;
+        let line = format!("camera height: alternate {height:.1}; view unchanged until setHeight");
+        self.log.detail(line.clone());
+        line
+    }
+
+    pub fn select_height(&mut self, alternate: bool) -> String {
+        let height = self.cam.select_height(alternate);
+        self.pending.push("setHeight");
+        let line = format!("camera height: selected {height:.1}; queued full camera refresh");
+        self.log.detail(line.clone());
+        line
+    }
+
     /// `KQCamera::setRange` from a script (M3 step 3d-3); false = refused.
     pub fn set_range(&mut self, min: f32, max: f32) -> bool {
         let old = self.cam.range;
@@ -217,6 +232,10 @@ pub struct GameCam {
     /// sets.
     spots: Spots,
     flight: Option<Flight>,
+    /// The Ice Lord's installed script resumes at Cue 201 when its
+    /// authored camera flight ends (icelord.cs, Cue branch).
+    flight_scene_cue: Option<(&'static str, &'static str, i32)>,
+    completed_scene_cue: Option<(&'static str, &'static str, i32)>,
     /// The flight was asked for during this update: its first step is the
     /// next update's (the note's timing: watermill cue 5, 30 updates after
     /// cue 4, comes one update before the flight's last).
@@ -541,6 +560,7 @@ impl GameCam {
     /// N updates from the next camera update on (`camera_step`). An empty
     /// list: nothing, an error ("Do not reproduce").
     pub fn fly(&mut self, aim: [f32; 3], seconds: Option<f32>, end_roll: Option<f32>) -> String {
+        self.flight_scene_cue = None;
         let Some(spot) = self.spots.nearest(self.cam.position) else {
             let line = "ERROR flyToCamLoc: no spot in the list (addCamLoc); the camera stays".to_string();
             self.log.detail(format!("camera update {}: {line}", self.updates));
@@ -560,6 +580,12 @@ impl GameCam {
         self.flight = Some(f);
         self.flight_fresh = true;
         line
+    }
+
+    pub fn arm_ice_lord_scene_cue(&mut self, at: &str) {
+        if at.starts_with("icelord.cs line ") && self.flight.is_some() {
+            self.flight_scene_cue = Some(("icelord.cs", "Icelord", 201));
+        }
     }
 
     /// `KQCamera::cutToCamLoc` (rule 3): on the nearest spot at once, then
@@ -616,6 +642,7 @@ impl GameCam {
         if s.k >= s.n {
             line += "; last update: its last step, places on and heading idle before the one full update; the flight is over";
             self.flight = None;
+            self.completed_scene_cue = self.flight_scene_cue.take();
             if let Some(hold) = self.after_flight.take() {
                 self.follow_due = Some(hold);
                 line += "; Connor follow notice queued (tile-puzzle.md rule 13)";
@@ -763,6 +790,8 @@ pub fn make(
         following: true,
         spots: Spots::default(),
         flight: None,
+        flight_scene_cue: None,
+        completed_scene_cue: None,
         flight_fresh: false,
         view: View { tilt: DEFAULT_TILT, heading: 0.0, roll: 0.0, locked: false },
         places: true,
@@ -924,7 +953,7 @@ pub fn camera_step(
     lookup: Option<Res<GroundLookup>>,
     buildings: Option<Res<Buildings>>,
     blockers: Option<Res<ViewBlockerSet>>,
-    doors: Option<Res<DoorSim>>,
+    mut doors: Option<ResMut<DoorSim>>,
     keys: Res<crate::keyboard_input::GameKeys>,
     buttons: Res<ButtonInput<MouseButton>>,
     choice: Res<CameraChoice>,
@@ -977,7 +1006,7 @@ pub fn camera_step(
         && choice.game && !sim.hands_off && g.keys.mouse.is_some();
     let input = Input {
         mouse_held: orbit || (choice.game && !sim.hands_off && g.mouse_held(&buttons)),
-        mouse_x: -g.mouse.x + if orbit { 0.02 } else { 0.0 },
+        mouse_x: -g.mouse.x + if orbit { 0.02 * route_aim.orbit_direction } else { 0.0 },
         mouse_forward: g.mouse.y,
         shift: held(g.keys.shift),
         tilt_keys: i8::from(held(g.keys.tilt_up)) - i8::from(held(g.keys.tilt_down)),
@@ -989,14 +1018,22 @@ pub fn camera_step(
     g.pressed_reset = false;
     let mut controls = SyncInput::new(input);
     controls.first_person = g.first_person.is_some();
-    let pending = std::mem::take(&mut g.pending);
-    let view = view_blockers(&lookup.0,buildings.as_deref(),blockers.as_deref(),doors.as_deref());
+    let mut pending = std::mem::take(&mut g.pending);
     let live_actor = Followed {base:g.around.unwrap_or(sim.mover.position),facing:sim.walker.heading};
+    let centered = input.reset_tilt && g.first_person.is_none() && g.following
+        && !sim.hands_off && !sim.walker.animation_input_lock;
+    if centered {
+        g.cam.center_behind(live_actor);
+        pending.push("center_camera");
+        g.log.detail(format!("camera tick {}: Center Camera put the view behind Connor at {:?}",
+            g.updates, g.cam.position));
+    }
+    let view = view_blockers(&lookup.0,buildings.as_deref(),blockers.as_deref(),doors.as_deref());
     if !script_moves.is_empty() {
         g.log.detail(format!("camera tick {}: script's move Connor ({}): {}",g.updates,script_moves.join("; "),
             if moved && g.following { "queued moved full update before this Rust camera sync" } else { "no followed moved notification" }));
     }
-    if g.following && (!pending.is_empty() || moved) {
+    if (g.following && (!pending.is_empty() || moved)) || pending.contains(&"setHeight") {
         if pending.contains(&"start (stand-in)") {
             g.cam.look_at(Camera::aim_for(live_actor.base));
         }
@@ -1040,6 +1077,16 @@ pub fn camera_step(
     if let Some(hold) = g.follow_due.take() {
         g.follow(true,sim.mover.position);
         g.set_hold(hold);
+    }
+    if let Some((script, owner, cue)) = g.completed_scene_cue.take() {
+        if let Some(doors) = doors.as_deref_mut() {
+            doors.active.run_script(script, &[owner.into(), "Cue".into(), cue.to_string()]);
+            g.log.detail(format!("camera update {}: completed Ice Lord scene flight: {owner} Cue {cue}", g.updates));
+        }
+    }
+    if centered {
+        g.previous = g.current;
+        g.glide_from = None;
     }
 }
 /// Draws the view from the game camera, blended between its last two

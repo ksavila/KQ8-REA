@@ -126,7 +126,9 @@ fn reach_waterfall() -> PathBuf {
         &play,
         1,
         "WaterfallFoot",
-        1300,
+        // The walk ends at update 680. Stop here while the rope is
+        // available rather than idling for forty seconds under attack.
+        695,
         &["--walk-route", path.to_str().unwrap()],
     );
     for i in 1..=11 {
@@ -170,8 +172,8 @@ fn clear_waterfall() -> PathBuf {
         &[
             "--key",
             "left:IDCTL_INVBAR_ROPE,8",
-            "--aim-point",
-            "155460,303959,12150,14",
+            "--aim-center",
+            "14",
             "--hold",
             "1,0,0,150,276",
         ],
@@ -255,8 +257,8 @@ pub(super) fn enter_castle() -> PathBuf {
         &[
             "--key",
             "left:IDCTL_INVBAR_ROPE,8",
-            "--aim-point",
-            "155460,304013,13700,14",
+            "--aim-center",
+            "14",
             "--hold",
             "-1,0,0,160,260",
         ],
@@ -269,6 +271,8 @@ pub(super) fn enter_castle() -> PathBuf {
     );
     assert!(base["position"][2].as_f64().unwrap() < 12000.0);
     let path = play.root.join("cave-mouth.json");
+    // Leave room for Connor's final stride before the portal pauses play
+    // for confirmation. The next leg must cross the trigger after reload.
     let route = json!({"start":3,"landmarks":[
         {"name":"Leave the rope wall","xy":[152980,302700],"radius":135},
         {"name":"Round the rock","xy":[152810,302460],"radius":115},
@@ -277,7 +281,7 @@ pub(super) fn enter_castle() -> PathBuf {
         {"name":"Stand before the cave mouth","xy":[158440,300040],"radius":155},
         {"name":"Jump onto the cave threshold","xy":[158440,300040],"radius":250,"jump_toward":[158440,303000]},
         {"name":"Enter the cave tunnel","xy":[158350,302170],"radius":155},
-        {"name":"Follow the tunnel to the portal","xy":[158350,307650],"radius":160}
+        {"name":"Follow the tunnel to the portal","xy":[158350,307080],"radius":160}
     ]});
     fs::write(&path, serde_json::to_vec(&route).unwrap()).unwrap();
     let (cave, viewer) = leg(
@@ -295,7 +299,7 @@ pub(super) fn enter_castle() -> PathBuf {
         3,
         "EnteredCastle",
         320,
-        &["--hold", "1,0,0,4,22", "--key", "popup:yes,3"],
+        &["--hold", "1,0,0,4,32", "--key", "popup:yes,3"],
     );
     assert!(viewer.contains("portal1 gets Accept"));
     assert_eq!(viewer.matches("trap portaltp: On Connor at").count(), 1);

@@ -37,7 +37,7 @@ use crate::object_light::{object_material, ObjectLight, ObjectMaterial};
 use crate::terrain_view::{bevy_transform_from, ObjectColliders, ShownWithH};
 
 /// Seed for the `flags` bit 8 random starts and speeds.
-const SEED: u64 = 0x0A11_3C00_5EED_0001;
+pub(crate) const SEED: u64 = 0x0A11_3C00_5EED_0001;
 
 /// Objects whose phase and frame are logged every update (for a while).
 const TRACKED: [&str; 4] = ["wellwatr", "windprop", "millwheel", "Davtorch.01"];
@@ -998,11 +998,14 @@ pub fn anim_step(sim: Option<ResMut<AnimSim>>, colliders: Option<ResMut<ObjectCo
         // From the place core keeps (a `move` or `KQMoveEvent` changes it;
         // G-3), as the drawing does.
         let base = player.base;
+        let push_tile = doors.as_ref().is_some_and(|d| d.active.world.push_tiles.as_ref()
+            .is_some_and(|tiles| tiles.cells.contains_key(&p.name.to_ascii_lowercase())));
+        let tile_placement = push_tile.then(|| player.placement());
         if p.tracked && n <= TRACK_UPDATES {
             sim.log.detail(format!("update {n} [{}] phase {:.4} frame {}{}", p.name, player.phase, frame, if player.has_ended() { " finished" } else { "" }));
         }
         let Some(drawn) = p.movements.get(movement) else { continue };
-        if drawn.steps.is_empty() {
+        if drawn.steps.is_empty() && !push_tile {
             continue;
         }
         let Some(colliders) = colliders.as_mut() else { continue };
@@ -1029,7 +1032,11 @@ pub fn anim_step(sim: Option<ResMut<AnimSim>>, colliders: Option<ResMut<ObjectCo
             continue;
         }
         let frame = frame.min(drawn.frames.saturating_sub(1));
-        let (rotation, position) = combine(&pose_at_frame(&drawn.steps, frame), &base.rotation, base.position);
+        let (rotation, position) = if let Some(placed) = tile_placement {
+            (placed.rotation, placed.position)
+        } else {
+            combine(&pose_at_frame(&drawn.steps, frame), &base.rotation, base.position)
+        };
         let collider = &colliders.0[i];
         if collider.kind.ball_stack && collider.placement.position != position &&
             doors.as_ref().is_some_and(|d| d.active.has_contact_script(&p.name)) {

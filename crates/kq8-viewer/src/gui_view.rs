@@ -1505,6 +1505,8 @@ pub fn gui_step(
     gui: Option<ResMut<Gui>>,
     sim: Option<ResMut<DoorSim>>,
     connor: Option<Res<ConnorSim>>,
+    route: Option<Res<crate::connor_view::route::Replay>>,
+    aim: Option<Res<crate::door_view::AimAt>>,
     mut key_at: ResMut<KeyAt>,
     mut actions: ResMut<BarActions>,
     mut speech: ResMut<crate::talk_view::Speech>,
@@ -1517,14 +1519,29 @@ pub fn gui_step(
     let updates = sim.active.world.updates;
     // Test keys (`--key NAME,N`); `popup:` ones are the popup step's
     // (M6 6e-6).
-    let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut key_at.0).into_iter().partition(|(name, n)| updates >= *n && name != "f1" && !name.starts_with("popup:") && !name.starts_with("physical:") && !name.starts_with("physical-hold:"));
+    let route_ready = route.is_some_and(|route| route.finished())
+        && aim.is_some_and(|aim| aim.landmark.is_none())
+        && connor.as_ref().is_some_and(|connor| !connor.hands_off)
+        && sim.active.world.conversation.is_none()
+        && gui.popup.is_none();
+    let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut key_at.0)
+        .into_iter()
+        .partition(|(name, n)| {
+            updates >= *n
+                && name != "f1"
+                && !name.starts_with("popup:")
+                && !name.starts_with("physical:")
+                && !name.starts_with("physical-hold:")
+                && (!name.to_ascii_lowercase().starts_with("menu-ready:") || route_ready)
+        });
     key_at.0 = later;
     for (name, _) in due {
         let how = format!("test --key {name} before update {updates}");
         match name.to_ascii_lowercase().as_str() {
             "menu" => menu.0 = true,
-            k if k.starts_with("menu:") => {
-                match crate::startup_menu::parse_keys(&name[5..].replace(':', ",")) {
+            k if k.starts_with("menu:") || k.starts_with("menu-ready:") => {
+                let (_, inputs) = name.split_once(':').unwrap();
+                match crate::startup_menu::parse_keys(&inputs.replace(':', ",")) {
                     Ok(inputs) => { menu.0 = true; menu.1 = inputs; }
                     Err(e) => gui.note(e),
                 }

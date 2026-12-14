@@ -63,6 +63,9 @@ pub struct Options {
     /// `--check-pack`: compare the packed animations with their models
     /// (Animation memory 4a's check, a test now).
     pub check_pack: bool,
+    /// Diagnostic bridge: prepare the script-ordered CPU world, but keep
+    /// the current playable bulk world active until the handoff gates pass.
+    pub audit_ordered_startup: bool,
 }
 
 /// Everything read from a world's files.
@@ -83,6 +86,7 @@ pub struct WorldRead {
     sound: (Vec<kq8_core::sound::Audible>, Option<kq8_core::music::Music>, String),
     /// How long the reading took.
     pub took_ms: u128,
+    ordered: Option<crate::startup_world::OrderedPrepared>,
 }
 
 /// The world waiting to be put in by [`build_pending`].
@@ -200,6 +204,13 @@ pub struct KeptWorld {
     pub traps: Option<kq8_core::trap::SavedTraps>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub items: Option<kq8_core::item::RegionItems>,
+    /// Pending persistent game messages and their simulation clock (Q208).
+    /// The current world's disk snapshot stores these at the top level.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script_events: Option<kq8_core::events::SavedEvents>,
+    /// Bottom-to-top music list; `None` is an older slot using the installed default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub music_names: Option<Vec<String>>,
 }
 
 impl KeptWorld {
@@ -251,6 +262,8 @@ impl KeptWorld {
             interactions: kq8_core::kept_interactions::KeptInteractions::take(&active.world),
             prop_placements,
             terrain_changes: active.world.terrain_changes.clone(),
+            script_events: (!disk_save).then(|| active.world.saved_events()),
+            music_names: previous.and_then(|p| p.music_names.clone()),
             traps: (!disk_save).then(|| kq8_core::trap::SavedTraps::capture(
                 active.world.traps.iter().filter(|trap| {
                     active.world.persistent_stat_objects.contains(&trap.settings.name.to_ascii_lowercase())
@@ -316,6 +329,7 @@ const FREE_FRAMES: u32 = 2;
 /// `progress`: the loading meter's percent (6e-4a).
 pub fn read_world(game: &GameDir, name: &str, opts: &Options, arrival: Option<load::Arrival>, progress: Option<Arc<AtomicU32>>, log: &mut Log) -> Result<WorldRead, String> {
     let started = Instant::now();
+    let first_visit = arrival.is_none();
     crate::timeline::mark(log, &format!("reading {name} starts"));
     let arrival_maps = arrival.as_ref().map(|a| a.kept_maps.clone());
     let world = load::World::open(game, name)?;
@@ -334,6 +348,24 @@ pub fn read_world(game: &GameDir, name: &str, opts: &Options, arrival: Option<lo
     part("ground", &mut since);
     let mut objects = load::load_objects(game, &world, &ground.terrain, log, arrival, progress);
     part("objects", &mut since);
+    let ordered = if opts.audit_ordered_startup && first_visit {
+        match crate::startup_world::prepare_installed_first_visit(game, &world, &ground, &objects) {
+            Ok(prepared) => {
+                log.summary(format!("ordered startup audit: {}: {}", name, prepared.counts()));
+                Some(prepared)
+            }
+            Err(error) => {
+                log.summary(format!("ordered startup audit: {name}: failed: {error}; playable bulk startup retained"));
+                None
+            }
+        }
+    } else {
+        if opts.audit_ordered_startup {
+            log.summary(format!("ordered startup audit: {name}: return/save arrival awaits ordered saved-field handoff; playable bulk startup retained"));
+        }
+        None
+    };
+    if opts.audit_ordered_startup { part("ordered CPU", &mut since); }
     let animators = std::mem::take(&mut objects.animators);
     let animation = load::prepare_ground_animation(game, &world, &mut ground, animators, log);
     part("ground animation", &mut since);
@@ -365,7 +397,7 @@ pub fn read_world(game: &GameDir, name: &str, opts: &Options, arrival: Option<lo
     log.summary(line);
     objects.pack = Some(pack);
     crate::timeline::mark(log, &format!("reading {name} done (its animations packed)"));
-    Ok(WorldRead { name: name.to_string(), lights, haze, haze_source, palette_values, ground, objects, animation, caption, gui, map, sound, took_ms: started.elapsed().as_millis() })
+    Ok(WorldRead { name: name.to_string(), lights, haze, haze_source, palette_values, ground, objects, animation, caption, gui, map, sound, took_ms: started.elapsed().as_millis(), ordered })
 }
 
 /// The parts count (2026-10-22): how the world's animations are made of
@@ -582,7 +614,10 @@ pub fn first_world(world: &mut World) {
 /// Puts a read world's resources in. `ObjectLight` is put in by the
 /// caller (see [`object_light`]).
 pub fn insert_world(world: &mut World, read: WorldRead, opts: &Options) {
-    let WorldRead { ground, mut objects, animation, caption, gui, map, sound: (audibles, music, parent), .. } = read;
+    let WorldRead { ground, mut objects, animation, caption, gui, map, sound: (audibles, music, parent), ordered, .. } = read;
+    if let Some(ordered) = ordered {
+        world.insert_resource(ordered);
+    }
     if let Some(style) = caption {
         world.insert_resource(style);
     }
@@ -638,6 +673,10 @@ pub fn build_pending(world: &mut World) {
     let started = Instant::now();
     let (name, read_ms) = (read.name.clone(), read.took_ms);
     insert_world(world, read, &opts);
+    if let Some(ordered) = world.get_resource::<crate::startup_world::OrderedPrepared>() {
+        world.resource::<Shared>().log.lock().unwrap()
+            .summary(format!("ordered startup handoff retained in world: {name}: {}", ordered.counts()));
+    }
     world.run_schedule(BuildWorld);
     {
         let mut change = world.resource_mut::<WorldChange>();
@@ -733,6 +772,26 @@ fn breakdown(world: &mut World) -> String {
 
 /// The end of every frame (6e-2): a change asked for takes the world
 /// down; [`FREE_FRAMES`] frames later the next world is read and built.
+fn service_loaded_world(world: &mut World, log: &Arc<std::sync::Mutex<Log>>, name: &str) -> bool {
+    let Some(mut sim) = world.get_resource_mut::<crate::door_view::DoorSim>() else {
+        log.lock().unwrap().summary(format!("world change: {name}: no active rules to service startup events"));
+        return false;
+    };
+    let result = sim.active.service_startup_queue();
+    let clock = sim.active.world.now();
+    drop(sim);
+    match result {
+        Ok(count) => {
+            log.lock().unwrap().summary(format!("world change: {name}: serviced {count} startup event(s) through simulation time {clock:.6}"));
+            true
+        }
+        Err(error) => {
+            log.lock().unwrap().summary(format!("world change: {name}: startup event service failed: {error}"));
+            false
+        }
+    }
+}
+
 pub fn world_change_step(world: &mut World) {
     // Snowexit's Accept script plays the middle film before the accepted
     // portal takes this world down.
@@ -769,7 +828,9 @@ pub fn world_change_step(world: &mut World) {
             }
             let previous = world.resource::<WorldChange>().kept.get(&from.to_ascii_lowercase());
             let kept = world.get_resource::<crate::door_view::DoorSim>().map(|sim| KeptWorld::take(&sim.active, &from, previous));
-            if let Some(k) = kept {
+            if let Some(mut k) = kept {
+                k.music_names = world.get_resource::<crate::sound_view::SoundSim>()
+                    .and_then(|sound| sound.saved_music_names());
                 log.lock().unwrap().summary(format!(
                     "world change: {from} kept: {} variables (rule 13), {} objects gone (rule 12), {} loaded while playing {:?} (rule 12), {} object states (K-2): {}; its map (rule 16)",
                     k.vars.len(),
@@ -859,6 +920,7 @@ pub fn world_change_step(world: &mut World) {
                 exit_movement,
                 kept_vars: kept.vars.clone(),
                 gone: kept.gone.clone(),
+                corpse_shapes: kept.corpses.iter().map(|corpse| corpse.shape.clone()).collect(),
                 corpse_skins: kept.corpses.iter().flat_map(|corpse| corpse.skins.iter().cloned()).collect(),
                 came_in: kept.came_in.clone(),
                 object_copies: kept.object_copies.clone(),
@@ -991,17 +1053,35 @@ pub fn world_change_step(world: &mut World) {
             give_journey(world, journey.as_deref(), &request.world, &log);
             if let Some(save) = world.resource_mut::<WorldChange>().restoring.take() {
                 match save.restore_current(world, prepared_trap_item_contacts) {
-                    Ok(()) => log.lock().unwrap().summary(format!("save restored in {} without replaying Begin", request.world)),
-                    Err(error) => log.lock().unwrap().summary(format!("save restore failed in {}: {error}", request.world)),
+                    Ok(()) => {
+                        log.lock().unwrap().summary(format!("save restored in {} without replaying Begin", request.world));
+                        if !service_loaded_world(world, &log, &request.world) {
+                            world.write_message(AppExit::error());
+                        }
+                    }
+                    Err(error) => {
+                        log.lock().unwrap().summary(format!("save restore failed in {}: {error}", request.world));
+                        world.write_message(AppExit::error());
+                    }
                 }
                 return;
             }
             let kept = world.resource::<WorldChange>().kept.get(&request.world.to_ascii_lowercase()).cloned().unwrap_or_default();
+            if let Some(mut sound) = world.get_resource_mut::<crate::sound_view::SoundSim>() {
+                if let Err(error) = sound.restore_music_names(kept.music_names.as_deref()) {
+                    log.lock().unwrap().summary(format!("world return music restore failed in {}: {error}", request.world));
+                    world.write_message(AppExit::error());
+                    return;
+                }
+            } else if kept.music_names.is_some() {
+                log.lock().unwrap().summary(format!("world return music restore failed in {}: sound simulation unavailable", request.world));
+                world.write_message(AppExit::error());
+                return;
+            }
             if let Some(mut sim) = world.get_resource_mut::<crate::door_view::DoorSim>() {
                 let w = &mut sim.active.world;
-                if !kept.characters.is_empty() || !kept.spawned_monsters.is_empty() || kept.active_list.is_some() {
-                    w.restore_placed_characters(&kept.characters);
-                    w.restore_spawned_monsters(&kept.spawned_monsters);
+                if kept.script_events.is_some() || !kept.characters.is_empty() || !kept.spawned_monsters.is_empty() || kept.active_list.is_some() {
+                    w.restore_returning_actors(&kept.characters, &kept.spawned_monsters, kept.script_events);
                     if let Some(list) = kept.active_list.as_deref() { w.restore_active_list(list); }
                 }
                 w.group_masks.clone_from(&kept.group_masks);
@@ -1013,6 +1093,10 @@ pub fn world_change_step(world: &mut World) {
                         trap.inside.retain(|name| surviving.contains(&name.to_ascii_lowercase()));
                     }
                 }
+            }
+            if !service_loaded_world(world, &log, &request.world) {
+                world.write_message(AppExit::error());
+                return;
             }
             // Rule 9: `Begin` on every arrival.
             world.insert_resource(BeginNow(request.world.clone()));
@@ -1173,6 +1257,7 @@ macro_rules! per_world {
 }
 
 per_world!(
+    crate::startup_world::OrderedPrepared,
     object_light::ObjectLight,
     talk_view::CaptionStyle,
     gui_view::Gui,

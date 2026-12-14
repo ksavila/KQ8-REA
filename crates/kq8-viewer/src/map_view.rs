@@ -24,7 +24,7 @@ use crate::log::Log;
 const PICTURE_FOLDER: &str = "GAME/Resource";
 
 /// An 8-bit picture file from `GAME/Resource` (any case).
-fn read_picture(game: &GameDir, name: &str) -> Result<IndexPic, String> {
+pub(crate) fn read_picture(game: &GameDir, name: &str) -> Result<IndexPic, String> {
     let rel = format!("{PICTURE_FOLDER}/{name}");
     let path = game.find(&rel).ok_or_else(|| format!("{rel} not found"))?;
     let bytes = std::fs::read(&path).map_err(|e| format!("{rel}: {e}"))?;
@@ -49,7 +49,7 @@ pub struct MapSim {
 }
 
 /// Rule 34: the 16 palettes, by map index.
-fn read_palettes(game: &GameDir, note: &mut impl FnMut(String) -> String) -> Vec<Option<Colours>> {
+pub(crate) fn read_palettes(game: &GameDir, note: &mut impl FnMut(String) -> String) -> Vec<Option<Colours>> {
     PALETTES
         .iter()
         .map(|name| {

@@ -25,7 +25,8 @@
       {"name":"Clear the long fence","xy":[200000,177060],"radius":150},
       {"name":"Start the east path","xy":[200560,176500],"radius":150},
       {"name":"East end of the grounds","xy":[221560,177060],"radius":160},
-      {"name":"Fight the archer outside the tomb","xy":[226380,181750],"radius":165,"fight":"sprgnbow","big_swing":true},
+      {"name":"Approach the archer from the southwest","xy":[226380,181750],"radius":165},
+      {"name":"Fight the archer outside the tomb","xy":[226700,183000],"radius":2100,"fight":"sprgnbow","big_swing":true},
       {"name":"Approach the open tomb door","xy":[227020,182520],"radius":140},
       {"name":"Pass through the doorway","xy":[227300,182660],"radius":125},
       {"name":"Meet the Shadow","xy":[235180,183080],"radius":110,"until_var":{"value":"1","name":"Daventry::ShadowMonster::metConnor"}}

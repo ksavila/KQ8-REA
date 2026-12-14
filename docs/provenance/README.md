@@ -1,5 +1,492 @@
 # Provenance
 
+The Temple 3 CPU grid rule in `kq8-core/src/push_tile.rs` follows
+[push-tile.md](../behaviour/push-tile.md) (Q228). The nine initial
+cells are parsed from the user-owned GOG `.kq` objects during ordered
+startup. The world-space cell mapping is the study's inference from
+all nine authored placements. This implementation session read that
+prose and the installed data, not the original executable. The pure
+transition and its retained startup state are checked; gameplay
+contact, animation, cue and save integration are still pending.
+The existing Connor push report now preserves the contacted surface's
+horizontal axis exactly, following the same Q228 note. Its ordinary
+push decision and callback outcome are unchanged.
+
+The ordered `KQHazer` registration and pure distance rule in
+`kq8-core/src/hazer.rs` follow [hazer.md](../behaviour/hazer.md)
+(Q229). The Dead City `LITEHAZE.KQ` values come from the user-owned GOG
+install at runtime. The implementation session read the prose study
+and installed data, not the original executable. This stage only
+retains the controller in the ordered CPU world; the playable renderer
+does not yet apply its edge each update.
+
+The playable music-list checkpoint follows `sound.md` rule 57j: a
+departed world's music object keeps tune names, including pushes, and
+returning restarts its top tune at full loudness. The Rust viewer saves
+those names in regional and disk records and restores them before the
+first sound frame using the existing `Music::enter` behavior. Empty
+lists and absent fields have separate meanings. This step used the
+behavior note and existing Rust code; it did not read the original
+executable or study artifacts.
+
+Retaining a pending event with an unresolved target across repeated
+disk or regional saves follows `saved-world-events.md` rules 2, 3 and
+7. The source-backed selection is by event family; resolution is a
+separate one-time operation on each load. Rule 7 also distinguishes
+an event that never bound from one addressed to an object subsequently
+deleted; only the latter is removed with that object. The Rust event queue was
+changed without reading the original executable or study artifacts.
+
+The generated kept-world `newWorld.cs` builder follows
+`world-change.md` rule 14 for the clock, WorldVar, installed actor
+files, permanent world, ordered saved objects, WorldState and loading
+meter. The caller supplies the original object order and meter values;
+the builder does not infer them from executable internals. Its input
+validation follows the existing Rust script reader's single-token
+filename rules. Swamp's installed `permWrld.cs` confirms the permanent
+object persistence toggle; its nonpermanent `chest2.1` placement
+confirms that saved object names may contain dots. Only behavior notes, installed data
+and existing Rust code were read.
+
+The generated return inventory position follows `world-change.md`
+rules 12 and 14: permanent objects precede saved `WorldInventory.kq`,
+which precedes `WorldState.kq`. The isolated host intercepts that
+authored load command and reuses the existing Rust `RegionItems`
+restorer. The first-visit replay bridge is kept explicit. Only behavior
+notes, installed game data and existing Rust were read for this step.
+
+Posting a saved listener lookup for an animated object without an Init
+script follows `saved-world-events.md` rule 13. The ordered asset
+registrar uses the existing Rust `finish_saved_object_init` behavior
+after registration; objects with an Init script still use the callback
+return hook. Only behavior notes, installed game data and existing
+Rust were read for this step.
+
+The ordered saved-event return path follows `saved-world-events.md`
+rules 9–13 and `world-change.md` rule 14. It uses the existing Rust
+event checkpoint and script interpreter to prepare listener names at
+generated-script entry, merge `WorldState.kq` at its authored load
+command, and retain the saved queue deadline. No original executable,
+disassembly or decompiled output was read.
+
+The generated return-script and `WorldVar.cs` overrides follow
+`world-change.md` rules 8.3 and 12–14. The Rust `KeptWorld.vars` capture
+already stores region-scoped variable pairs; the ordered host now
+supplies them at the documented nested script call. Input validation
+uses the existing Rust script parser's word and separator rules.
+No original executable, disassembly or decompiled output was read.
+
+The bulk startup semicolon fix follows `anim-scripts.md` rule 18 and
+the existing core script reader's command-splitting behavior. The
+installed Snow Exit script supplies eleven leading-semicolon item
+commands; the shared bulk reader now runs them in order. A grouped
+eleven-region item audit confirms the same placed world items in both
+loaders. Only behavior notes, installed game data and existing Rust
+code were read; no original executable or decompiled code was read.
+
+Ordered item setup follows `items.md` rules 1–3 and 9,
+`inventory.md` rule 4, `objects.md`'s -1/-2 placement rule and
+`anim-scripts.md` rule 18 for semicolon-separated commands. It reuses
+the existing Rust item-type and Connor-inventory readers, then lets
+the core script interpreter create ordinary items at their authored
+lines. The installed eleven-region audit compares the result against
+the existing bulk scanner while preserving documented differences.
+Only behavior notes, installed game data and existing Rust code were
+read; no original executable or decompiled code was read.
+
+Ordered presentation request capture follows `world-change.md` rule
+8.3, `interface.md` rule 1a and `object-lighting.md` rules 22 and 31.
+It records the shipped `world.cs` script's screen, palette, sky and haze
+requests without applying them to the renderer yet. The eleven-region
+audit compares those requests with installed world scripts and current
+script variables. Only game data, behavior notes and existing Rust code
+were read; no original executable or decompiled code was read.
+
+The ordered loading meter follows `world-change.md` rule 24: a numeric
+`setLoadProgress` selects a 0–100 percent value, and an omitted number
+advances one step. It uses the existing bulk loader's atomic meter
+contract. The startup variable audit follows `objects.md`'s ordered
+`world.cs`/`loadKQ`/object `Init` rule and compares against the existing
+Rust bulk scanner. Only installed data and existing Rust code were read.
+
+The eleven-region ordered/bulk audit compares final live startup state
+from installed game data and existing Rust loaders. Mandragor root
+placement uses `mandragor.md`'s tree-rotated authored offset rule and
+the existing Rust `mandragor_root_pose` helper. Synchronizing moved
+characters' conversation position follows the shared scripted `move`
+rule in `objects.md` and the existing `WorldState` character record.
+No original executable or decompiled code was read for these changes.
+
+The expanded actor union audit uses the existing bulk loader's live
+objects, unused flags and dormant recipe list. The Swamp animated
+object height fix applies `objects.md`'s -1 floor and -2 surface rules
+through the installed terrain grid, as the existing bulk loader does.
+Only installed game data and existing Rust code were read.
+
+Ordered `KQLavaTile` and `KQSwampTile` startup follows
+`secondary-tile-puzzles.md` rules 16–25 and 36–45 and reuses the Rust
+tile states and ordinary actor recipes. Gnome `KQBoulder` still-frame
+and saved placement follow `objects.md` rule 8 and the existing bulk
+loader. The single stopped movement fallback follows the bulk loader's
+authored speed and movement-count rule. Temple 3 `KQPushTile` base
+fields come from the installed `.kq` files; its unique puzzle behavior
+remains Q228. Grouped checks read installed game data only; no original
+executable or decompiled code was read here.
+
+Ordered `KQAudibleObject` and `KQMusic` registration follows `sound.md`
+rules 43–48 and 57, reusing the Rust `Audible` and `Music` states and
+the bulk loader's field parsing. Ordered `KQPointLight` registration
+follows `object-lighting.md` rules 24–25 and reuses the Rust `Lights`
+parser. Grouped checks read installed game data across the relevant
+regions; no original executable or decompiled code was read here.
+
+Ordered `KQTerrainAnimator` registration follows `emitters.md` ground
+animator rules and reuses the Rust `AnimatorSettings`, `choose_squares`
+and `GroundAnimator` implementations. The grouped check read installed
+Daventry game data only; no original executable or decompiled code was
+read here.
+
+Ordered `KQMonsterManager` expansion follows `characters.md` rules 3–4
+for the list's type lookup, per-row placement and skin, plus
+`character-movement.md` for AI values and `fighting.md` rules 2–3 for
+fight values and entry combat scaling. It reuses the Rust `MonsterLine`,
+`MonsterTypes`, `CharacterKeys`, `AiSettings` and `FightSettings` parsers.
+The installed Daventry list check read game data only; no original
+executable or decompiled code was read here.
+
+
+Ordered direct `KQMonster` and `KQGeometryTalker` registration follows
+`characters.md` rules 1–8, `objects.md` for live `loadKQ` placement and
+`conversation.md` for speaker records. It reuses the Rust character
+parser, animation list, actor recipes and prepared immutable frames.
+The trap floor fix follows `traps.md` rule 2 and the existing Rust bulk
+terrain lookup. Installed Daventry data was read; no original executable
+or decompiled code was read here.
+
+
+Ordered `KQMap` registration follows `magic-map.md` rules 3, 4, 7, 13
+and 16 for the current map, its installed pictures, fog and palette.
+It reuses the Rust `MapKeys`, `MapState` and viewer picture readers.
+The installed Daventry and Swamp check read GOG game data; no original
+executable or decompiled code was read here.
+
+
+Ordered `KQConvInfo` registration follows `conversation.md` rule 3 for
+the named partner's spot, areas and cameras, and `objects.md` for live
+`loadKQ` naming and order. It reuses the Rust `ConvInfo` parser. The
+installed Daventry check read GOG game data; no executable or
+decompiled code was read here.
+
+
+Ordered `KQEmitter` registration follows `emitters.md` emitter rules for
+creation, placement and named catchers, plus `objects.md` for `loadKQ`
+grounding. It reuses the Rust `EmitterSettings` and CPU `Emitter` types.
+The installed Daventry check read GOG game data; no executable or
+decompiled code was read here.
+
+
+Ordered `KQParticleCatcher` registration follows `emitters.md` particle
+catcher rules 1–3: the installed `.kq` fields name an emitter and an
+interior, and lookup can occur after later loads. The existing Rust
+`CatcherSettings` parser supplies the fields. The installed check read
+Daventry game data; no executable or decompiled code was read here.
+
+
+Ordered ordinary/playing `KQAnimObject` registration follows
+`objects.md` for movement lists, grounding and load order,
+`anim-scripts.md` for movement start and synchronous Init, and
+`clicking.md` for optional click/script fields. It reuses the Rust
+presentation recipe and installed immutable frame data. The Daventry
+check read GOG game data; no original executable or decompiled code
+was read here.
+
+
+Ordered `KQInterior` registration follows `buildings.md` for `.dig`
+geometry, transform and ground rules, `clicking.md` for the building
+click fields, and `object-lighting.md` and `sound.md` for the authored
+lighting and footstep fields. The installed Daventry and Swamp checks
+read GOG data only. No executable or decompiled code was read here.
+
+
+The ordered empty `KQWorldInventory` registration follows `items.md`
+for the shipped `worldinv.kq` files' `numItems=0` and
+`world-change.md` rules 12 and 14 for saved-world inventory and load
+order. A nonempty saved list is rejected until ordered item restoration
+exists. The 12-region check read installed GOG data; no executable or
+decompiled code was read here.
+
+The ordered `KQCamMover` placement follows `camera.md` Q27 d and
+`objects.md` Q16 for the installed `cam3rd.kq` data and authored
+`loadKQ` position. The logical camera location and scripted move use
+the existing Rust `WorldState` placement and request paths; the
+viewer remains responsible for camera flight and follow behavior.
+The installed check read GOG data; no original executable or
+decompiled code was read here.
+
+The ordered Connor placement follows `objects.md` Q16/Q17 for
+`loadKQ` position and ground rules, `world-change.md` rule 17 for
+Connor's special saved object (still open in this registrar), and
+`connor-physics.md` for the installed `BOUNDS.KQ` collider. It uses
+the existing Rust bulk loader only as a cache of immutable model,
+animation and control assets. The installed Daventry check read GOG
+data; no executable or decompiled code was read here.
+
+Ordered `KQTerrain` registration uses `terrain.md`'s installed
+`TERRAIN.KQ` settings and `objects.md` Q16's authored `loadKQ` order.
+The geometry still comes from the existing `load_ground` path. The
+game-wide file fallback follows the installed `GAME/Kq/Connor.kq`
+location and the existing Rust loader's common-file lookup; world and
+regional files keep priority. The Daventry audit read installed GOG
+scripts and data. This implementation session did not read the
+executable or decompiled code.
+
+The ordered portal registrar uses `world-change.md` rules 1–6 for
+portal identity and destination state, `magic-map.md` rule 39 for
+script-loaded portal names, `objects.md` for placement, and
+`clicking.md` rule 21 for script visibility before Init. It reuses the
+existing Rust `PortalKeys` parser and still-object registration. The
+regression reads the installed GOG Daventry data; no executable or
+decompiled code was read.
+
+The ordered host's restored-prop move skip follows `world-change.md`
+rules 12, 14 and 15 and the existing bulk loader's startup replay
+behavior. The callback exception uses `scripted-controller-commands.md`
+Q201's inline Init order: callback commands execute after saved fields
+are registered. The core interpreter hook reports that boundary without
+changing other hosts. The Barren regression reads installed GOG data;
+no original executable or decompiled code was read.
+
+The ordered `activatePersistMgr` and still-prop save map follow
+`world-change.md` rules 12 and 14: permanent scenery loads with the
+persist manager disabled, while returning persistent objects use saved
+final placements. `actor_recipes::apply_kept_prop` shares the existing
+bulk loader's substitution with the ordered path; `objects.md` supplies
+the ground-position rule. The installed Barren and Gnome regressions
+read GOG data. No executable or decompiled code was read in this session.
+
+`WorldState::register_loaded_prop` and the ordered still-prop path
+follow `objects.md` Q16/Q20 for authored `loadKQ` placement and script
+visibility, `objects.md`'s ground-height rules, and `clicking.md`
+rule 21 for scripted objects that lack a collision box. Collision box
+lookup and type/mask defaults follow the existing bulk Rust loader and
+`connor-physics.md`. The installed Barren anvil check read GOG data;
+no original executable or decompiled code was read here.
+
+`actor_recipes::apply_kept_animated` follows `world-change.md` rules
+12 and 15: saved animated movement, phase, waiting movement, final
+placement and optional collider value are substituted before object
+Init. The existing bulk loader and isolated ordered provider use the
+same recipe. The installed Daventry saved-object check reads GOG data;
+the bulk keepgate check uses the installed Swamp files. No executable
+or decompiled code was read in this session.
+
+`actor_recipes::scripted_animated_role` preserves the bulk loader's
+existing `KQAnimObject` selection: a script and clickable collision,
+with still movement or restored collider state, use the interactive
+actor path. The installed Daventry `smlchst1.kq` check read GOG data
+and verified ordered registration. The ordered provider currently
+passes no restored collider state, so saved animated-object restoration
+remains open. No executable or decompiled code was read.
+
+`InstalledStartupAssets::begin_animated` uses the installed `.kq`
+movement list and gameplay fields under `docs/behaviour/objects.md`,
+`doors.md` and `chests.md`. Its collision-box search follows
+`docs/behaviour/connor-physics.md` Q33/Q34. Only immutable animation
+timing and frame transforms are reused from the existing asset pass;
+placements, script variables and gameplay identities come from the
+ordered call. The inline Init boundary follows
+`scripted-controller-commands.md` Q201. The test read GOG data and
+did not examine the original executable or copy assets into source.
+
+`WorldState::register_loaded_door`, `register_loaded_chest` and
+`register_loaded_object` preserve the existing Rust production
+registration effects while exposing the inline Init boundary described
+in `docs/behaviour/scripted-controller-commands.md` Q201 rules 7–9.
+The actor-specific Init behavior comes from `docs/behaviour/doors.md`,
+`docs/behaviour/chests.md` and `docs/behaviour/objects.md`. The new core
+matrix uses made-up actors; the Barren/Daventry checks read GOG assets.
+No original executable or decompiled code was read in this session.
+
+`actor_recipes.rs::animated_actor_fields` reads gameplay fields from
+resolved `.kq` sections under `docs/behaviour/doors.md` rules 1–8,
+`docs/behaviour/chests.md` rules 1–3 and
+`docs/behaviour/objects.md` movement/placement rules. It preserves the
+bulk loader's field defaults and diagnostics while separating those
+fields from GPU animation loading. The Barren and Daventry checks read
+installed GOG data; no executable or decompiled code was read here.
+
+The live refresh in `WorldState::register_trap_contact` follows
+`docs/behaviour/traps.md` Q203's sequential registration rule: a
+callback can move or disable a later contact before it is tested.
+The new core fixture uses a synthetic On script and ordinary `move`
+command for a second box; it does not copy original code or assets.
+Viewer-owned Connor move requests remain an integration gap because
+the core records them for the viewer rather than applying them here.
+
+`RegistrationContact` and `WorldState::register_trap_contact` follow
+`docs/behaviour/traps.md` rules 4–6 and Q203's collision-detail and
+stationary-registration rules, plus
+`docs/behaviour/scripted-controller-commands.md` Q201 rule 7's
+save-before-contact-before-Init order. The ordered viewer provider
+uses the existing core trap contact path and pauses for each callback.
+The Barren test reads the installed `portalt6.kq`, `portalt6.cs` and
+authored `NEWWORLD.CS` load line. Its collider fixtures are explicit;
+they are not evidence that production has gathered the scene's live
+colliders. Original executable behavior was not examined here.
+
+The ordered trap recipe and installed trap provider follow
+`docs/behaviour/traps.md` and
+`docs/behaviour/scripted-controller-commands.md` Q201 rules 5–9.
+`SavedTraps::restore_before_registration` supplies pending occupant
+semantics; a saved name does not establish live contact. Installed
+Barren and Ice World `NEWWORLD.CS` lines supply the exact elevator trap
+load calls, and the `.kq` files supply their fields. The existing bulk
+loader uses the same CPU recipe. Original executable behavior was not
+examined in this implementation session.
+
+The ordered host's installed-file resolver in `startup_world.rs` shares
+`kq8-data/world_script.rs`'s `loadKQ` syntax and
+`kq8-data/objects.rs`'s placement override rules, from
+`docs/behaviour/objects.md` Q16/Q20. It reads the same GOG archive,
+patch and loose-file sources as the existing loader. Current variable
+expansion and unresolved-field retention use the data crate's `Vars`
+API. The three-region test read original game data without modifying it.
+No behavior was inferred for the Temple 3 tile class (Q228).
+
+`startup_world.rs` follows `docs/behaviour/scripted-controller-commands.md`
+Q201 rules 7–9 and `docs/behaviour/saved-world-events.md` Q208 rule 10:
+the enclosing Load script waits for each registered object's inline
+Init, then continues to its next statement. The module reuses the core
+`Scripts` interpreter and `WorldState` command host. Its installed tests
+cover ordered registration across eleven regions. The first-visit
+production read can now retain the ordered CPU result under
+`--audit-ordered-startup`, following `world-change.md` rules 7–9 and
+`scripted-controller-commands.md` Q201. The bulk read supplies only
+immutable model and animation frames to that result. Daventry and
+Temple 3 ownership checks pass after their bulk cache is dropped, and
+a DX12 Daventry launch logs the retained handoff. Playable spawning,
+saved-return startup and the unknown `KQHazer` behavior remain open.
+
+The viewer's startup pending-event service in `world_build.rs` follows
+`docs/behaviour/saved-world-events.md` Q208's startup interval and the
+existing `Active::service_startup_queue` implementation. One automated
+Daventry–Castle–Daventry route verified that a region's due cue fires
+before its first returned `Begin`; the long-delay cue remains pending.
+This does not establish the original authored Init/Load order (Q201).
+
+The departed-region pending-event field in `world_build.rs` uses
+`docs/behaviour/saved-world-events.md` Q208, which says disk and regional
+snapshots select the same persistent event family and preserve the
+region's own simulation clock. The shared `WorldState::saved_events` and
+compatibility restore API supply the implementation; the original
+ordered startup phases remain Q201/Q208 work. The existing automated
+Daventry–Castle–Daventry route verified that a pending cue survives the
+production travel and disk-save path with its absolute deadline intact.
+
+The optional `tile_pos` field in `kq8-data/src/objects.rs` preserves
+`tilepos=` from the installed Temple 3 `order01–09.kq` files. Its
+interpretation remains open Q228 in `docs/behaviour/QUESTIONS.md` and
+`docs/behaviour/pushing.md`; this data reader does not implement or infer
+the original `KQPushTile` response.
+
+**Shared camera script commands (2026-11-27, M6).** The implementation of
+`setFirstPerson`, `KQCamera::setHeight` and `KQCamera::setHeight2` comes
+from `docs/behaviour/camera.md` Q227, written by the separate original
+engine study. The shipped Swamp and Temple scripts supply the call sites
+and the 2,000-unit Temple 4 override. Rust camera and perspective state
+and installed game data supply the automated checks. Original native
+save and world-transition persistence remain unverified.
+
+**Earned Ice World western castle approach (2026-11-27, M6).** The
+installed IceWorld ground and building collision were read at runtime
+for the route search. Normal unattended runs 1028–1035 traversed the
+east tower's northern margin, survived a lower cliff landing, and
+saved on the western castle route with Piece3, FireGem and AI enabled.
+Run 1035's slot and the failed descents are recorded in `STATUS.md`.
+No original game file was written into this repository.
+
+**Earned Barren to IceWorld return (2026-11-26, M6).** Installed
+Barren terrain and building collision, the authored `portalt6.cs` and
+`eleswtch.cs`, and in-game saves were used without modifying the GOG
+data. Automated runs 915–953 carried Piece3 and FireGem together
+through the solved Tile3, bridge and lift route, the normal portal
+confirmation, and a fresh IceWorld reload. Failed ridge runs 937–939
+and the Fire source diagnosis are recorded in `STATUS.md`.
+
+**Barren Tile3 armed entry and Pyrod5 route (2026-11-26, M6).**
+The installed Barren `barbridg` collider and Pyrod5 character box
+established the upper-body gameplay click ray; the viewer still accepts
+only a target selected by its ordinary aim mask. The installed
+`tiletps.cs` moves Connor to the Tile3 south approach. The completed
+put-away Special returns to Wait under `docs/behaviour/characters.md`
+rule 22, while `docs/behaviour/secondary-tile-puzzles.md` describes
+controller ownership of bound Jump input. The viewer's internal
+completion path now admits that Wait; the unattended route waits for
+Free before pressing Jump. Automated original-data runs 884, 904 and
+905–914 confirmed the combat, six solved Tile3 jumps, Fire Gem pickup,
+Archon completion and fresh-loadable Piece3 plus FireGem save. No
+original executable or asset was copied into the repository.
+
+**Saved combat corpse models (2026-11-26, M6).**
+`docs/behaviour/fighting.md` rule 32 describes the plain corpse object
+and its original shape after monster death. The existing save format
+retains that shape name and validates its path. The viewer now loads
+those saved shape names when rebuilding a world whose living monster
+was omitted by the saved death state. The earned Barren Henchman save
+fresh-loaded and drew `hm_bded.kqs`; the focused corpse save test
+passed. No original asset was copied into the repository.
+
+**Ice World Dragon head height (2026-11-26, M6).** The separate Q226
+study in `docs/behaviour/dragon.md` established the original class
+constructor's gravity-off default and its saved property. The installed
+`draglhed.kq` and `dragrhed.kq` do not override it. The Rust key
+default now follows that class rule; an explicitly set gravity property
+still wins. Old Rust save repair is scoped to a head at its authored
+x/y with the former erroneous gravity value. The installed-data test,
+fresh-load height check, earned-checkpoint repair, and fresh-process
+save/reload provided implementation evidence. No original file was
+modified or copied into the repository.
+
+**SnowExit pyramid animation event (2026-11-26, M6).**
+`docs/behaviour/anim-scripts.md` rule 35 establishes that a movement's
+`sendEvent` cue is queued for the current update with the movement
+owner substituting for `@`. The installed SnowExit `shpyrmid.cs` and
+`conpyr.anm` supply the target and Cue 1. The viewer forwards Connor's
+cue through the already implemented actor event queue; the original
+data run confirmed the Archon scene and control release. No original
+executable or asset was read into the repository.
+
+**Barren Basilisk first encounter (2026-11-21, M6).** The installed
+`bastrap3.kq` and `bastrap.cs` define the lower entry and its
+two-point Choice; the installed `basilisk.cs` defines Connor's first
+four escape motions and sets `metConnor` after the fourth. The route
+probe used installed Barren terrain and building colliders; the live
+replay used bound movement and Choice keys. An in-game post-scene
+save and fresh reload retained the Pike and quest flag. The Basilisk
+defeat branch is not claimed; no original asset was edited.
+
+**Barren Weirdling Pike purchase (2026-11-21, M6).** The installed
+`TW_WEIRD.CS` consumes the Metal Shaft, charges 10 Silver Coins, and
+grants the Pike after Connor's `cget` end callback. Its installed
+`pikeanim.anm` assigns the merchant's final motion the cue that starts
+that callback. The installed `TW_TRAP3.CS` removes the tradepost
+clock's click bit while Connor is inside its trigger. The Rust replay
+used earned items, ordinary movement and visible clicks, then an
+in-game save and fresh reload. Character animation banks and changed
+click types are retained in the save; no original asset was edited.
+
+**Barren Tile3 prime bridge and exit (2026-11-21, M6).**
+`docs/behaviour/secondary-tile-puzzles.md` rules 26–35 specify the
+prime order, completion cues, controller ownership and north exit.
+The installed Barren tile objects, `tiletps.cs` entry and
+`tiletpn2.cs` exit supplied the route and callback data. The route
+driver used bound turn and Jump keys from an earned post-Weirdling
+save. Seven prime landings, six intermediate saves, the final bridge
+effects, a completed-floor save, the scripted north walk and a
+fresh-process north-side reload passed. The internal Land completion
+and exit-owner fixes are limited to this controller's ordinary
+handoffs; no original asset or game file was changed.
+
 **Gnome crystal altar and Lodestone (2026-11-20, M6).** The installed
 `newWorld.cs` places `gcpdish1` at (99844, 152716); its `templode.cs`
 reads `Gnome::Crystal` flags and gives the Crystal Pyramid and
