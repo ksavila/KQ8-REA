@@ -1,5 +1,6 @@
 //! The thirteen configurable controls in movekeys.kq and Movekey.gui.
 use crate::{
+    controls::{self, Keys},
     gui_draw::Canvas,
     main_menu::{Art, Key},
     menu_layout::Layout,
@@ -22,6 +23,27 @@ const ROWS: [&str; 13] = [
     "BTMBAR",
     "INVBAR",
 ];
+
+/// The second page (M8, ours; docs/DESIGN.md "M8 modern controls" step 6).
+/// It borrows the first rows' places from the original page.
+const MODERN: [(&str, controls::Action); 8] = [
+    ("Interact", controls::Action::Interact),
+    ("Draw or Sheathe", controls::Action::DrawOrSheathe),
+    ("Previous Healing", controls::Action::PreviousHealing),
+    ("Next Healing", controls::Action::NextHealing),
+    ("Use Healing Item", controls::Action::UseHealing),
+    ("Previous Item", controls::Action::PreviousQuest),
+    ("Next Item", controls::Action::NextQuest),
+    ("Put Item Back", controls::Action::PutBack),
+];
+
+/// What a key is being chosen for: a row of `movekeys.kq`, or an action of
+/// the player's own file.
+#[derive(Clone, Copy, PartialEq)]
+enum Slot {
+    Row(usize),
+    Own(controls::Action),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bindings(pub [u8; 13]);
@@ -153,32 +175,101 @@ pub enum Action {
     Capture,
     Rejected,
     Bound(usize, u8),
+    /// A key for an action outside movekeys.kq, now in `Screen::keys`.
+    Assigned(controls::Action, u8),
+    /// The other page; true: the modern keys.
+    Page(bool),
     Back,
 }
 
 pub struct Screen {
     layout: Layout,
-    background: Canvas,
+    /// The original page's, then the modern keys'.
+    backgrounds: [Canvas; 2],
+    /// The modern keys' page is shown.
+    modern: bool,
+    /// The page's rows, then the way back, then the tab to the other page.
     row: usize,
     pub capture: bool,
     rejected: bool,
+    pub keys: Keys,
+    /// The modern actions are in use, so the original page must not take
+    /// their keys.
+    pub modern_style: bool,
 }
 
 impl Screen {
     pub fn resize(&mut self, art: &Art) {
         self.layout.resize(art.size(), false);
-        let mut background = Canvas::new(self.layout.size[0], self.layout.size[1]);
-        for name in ["BACKGROUND", "TITLE", "TO_MAIN"]
-            .into_iter().map(str::to_owned).chain(ROWS.iter().map(|r| r.to_string())) {
-            self.layout.draw(&mut background, art, &name, &name, self.layout.controls[&name].rect, 0, None);
+        self.backgrounds = [false, true].map(|modern| Self::backdrop(&self.layout, art, modern));
+    }
+
+    fn backdrop(layout: &Layout, art: &Art, modern: bool) -> Canvas {
+        let mut out = Canvas::new(layout.size[0], layout.size[1]);
+        let mut draw = |name: &str, rect, caption| layout.draw(&mut out, art, name, name, rect, 0, caption);
+        let rect = |name: &str| layout.controls[name].rect;
+        draw("BACKGROUND", rect("BACKGROUND"), None);
+        draw("TITLE", rect("TITLE"), modern.then_some("Modern Keys"));
+        draw("TO_MAIN", rect("TO_MAIN"), None);
+        for (i, row) in ROWS.iter().enumerate() {
+            if !modern {
+                draw(row, rect(row), None);
+            } else if let Some((caption, _)) = MODERN.get(i) {
+                draw(row, rect(row), Some(caption));
+            }
         }
-        self.background = background;
+        if modern { draw("TITLE", Self::note_rect(layout), Some("Used with the Modern camera")); }
+        draw(ROWS[0], Self::tab_rect(layout), Some(if modern { "Original Keys" } else { "Modern Keys" }));
+        out
+    }
+
+    /// The tab ends where the keys' column does, beside the title.
+    fn tab_rect(layout: &Layout) -> [i32; 4] {
+        let [_, t, _, b] = layout.controls["TITLE"].rect;
+        let [l, _, r, _] = layout.controls["FORWARD_VAL"].rect;
+        [l + (r - l) / 3, t, r, b]
+    }
+
+    /// Under the modern page's last row.
+    fn note_rect(layout: &Layout) -> [i32; 4] {
+        let [l, _, _, t] = layout.controls[ROWS[MODERN.len()]].rect;
+        let [_, _, r, _] = layout.controls["FORWARD_VAL"].rect;
+        [l, t, r, layout.controls[ROWS[MODERN.len() + 1]].rect[3]]
+    }
+
+    fn rows(&self) -> usize { if self.modern { MODERN.len() } else { ROWS.len() } }
+
+    fn row_rect(&self, row: usize) -> [i32; 4] {
+        match row.checked_sub(self.rows()) {
+            None => self.layout.controls[ROWS[row]].rect,
+            Some(0) => self.layout.controls["TO_MAIN"].rect,
+            Some(_) => Self::tab_rect(&self.layout),
+        }
+    }
+
+    fn slot(&self, row: usize) -> Slot {
+        if !self.modern { return Slot::Row(row); }
+        let action = MODERN[row].1;
+        action.original_row().map_or(Slot::Own(action), Slot::Row)
+    }
+
+    /// Another action already has key `v`.
+    fn taken(&self, v: u8, bindings: &Bindings) -> bool {
+        let me = self.slot(self.row);
+        bindings.0.iter().enumerate().any(|(i, k)| *k == v && Slot::Row(i) != me)
+            || ((self.modern || self.modern_style) && MODERN.iter().any(|(_, a)|
+                a.original_row().is_none() && Slot::Own(*a) != me && self.keys.key(*a, bindings) == Some(v)))
+    }
+
+    fn switch_page(&mut self) -> Action {
+        self.modern = !self.modern;
+        self.row = self.rows() + 1;
+        Action::Page(self.modern)
     }
 
     pub fn open(path: &Path, art: &Art) -> Result<Self, String> {
         let mut layout = Layout::read(path, "movekey.gui", "IDCTL_MOVEKEYS_")?;
         layout.resize(art.size(), false);
-        let mut background = Canvas::new(layout.size[0], layout.size[1]);
         for name in ["BACKGROUND", "TITLE", "TO_MAIN", "CURS1", "CURS2"]
             .into_iter()
             .map(str::to_owned)
@@ -187,20 +278,19 @@ impl Screen {
                     .flat_map(|r| [r.to_string(), format!("{r}_VAL")]),
             )
         {
-            let control = layout
-                .controls
-                .get(&name)
-                .ok_or_else(|| format!("movekey.gui lacks {name}"))?;
-            if !name.starts_with("CURS") && !name.ends_with("_VAL") {
-                layout.draw(&mut background, art, &name, &name, control.rect, 0, None);
+            if !layout.controls.contains_key(&name) {
+                return Err(format!("movekey.gui lacks {name}"));
             }
         }
         Ok(Self {
+            backgrounds: [false, true].map(|modern| Self::backdrop(&layout, art, modern)),
             layout,
-            background,
+            modern: false,
             row: 0,
             capture: false,
             rejected: false,
+            keys: Keys::default(),
+            modern_style: false,
         })
     }
 
@@ -216,35 +306,38 @@ impl Screen {
             };
             // These keys already operate the game outside the configurable rows
             // (Camera.sae, Connor.sae and interface.md, rules 14, 17 and 40).
-            if keyword(v).is_none()
+            // movekeys.kq has no names for the comma and period keys.
+            let slot = self.slot(self.row);
+            let named = match slot { Slot::Row(_) => keyword(v), Slot::Own(_) => controls::key_word(v) };
+            if named.is_none()
                 || matches!(v, 33 | 34 | 49..=56 | 112 | 113 | 122)
-                || bindings
-                    .0
-                    .iter()
-                    .enumerate()
-                    .any(|(i, k)| i != self.row && *k == v)
+                || self.taken(v, bindings)
             {
                 self.rejected = true;
                 return Action::Rejected;
             }
-            bindings.0[self.row] = v;
             self.capture = false;
             self.rejected = false;
-            return Action::Bound(self.row, v);
+            return match slot {
+                Slot::Row(row) => { bindings.0[row] = v; Action::Bound(row, v) }
+                Slot::Own(action) => { self.keys.set(action, v); Action::Assigned(action, v) }
+            };
         }
+        let places = self.rows() + 2;
         match key {
             Key::Escape => return Action::Back,
-            Key::Up => self.row = (self.row + ROWS.len()) % (ROWS.len() + 1),
-            Key::Down | Key::Tab => self.row = (self.row + 1) % (ROWS.len() + 1),
+            Key::Up => self.row = (self.row + places - 1) % places,
+            Key::Down | Key::Tab => self.row = (self.row + 1) % places,
             Key::Click(x, y) => {
-                let hit = |key: &str| {
-                    let [l, t, r, b] = self.layout.controls[key].rect;
-                    (l..r).contains(&x) && (t..b).contains(&y)
-                };
+                let inside = |[l, t, r, b]: [i32; 4]| (l..r).contains(&x) && (t..b).contains(&y);
+                let hit = |key: &str| inside(self.layout.controls[key].rect);
                 if hit("TO_MAIN") {
                     return Action::Back;
                 }
-                let Some(i) = ROWS
+                if inside(Self::tab_rect(&self.layout)) {
+                    return self.switch_page();
+                }
+                let Some(i) = ROWS[..self.rows()]
                     .iter()
                     .position(|key| hit(key) || hit(&format!("{key}_VAL")))
                 else {
@@ -254,7 +347,8 @@ impl Screen {
                 self.capture = true;
                 return Action::Capture;
             }
-            Key::Enter if self.row == ROWS.len() => return Action::Back,
+            Key::Enter if self.row == self.rows() => return Action::Back,
+            Key::Enter if self.row > self.rows() => return self.switch_page(),
             Key::Enter => {
                 self.capture = true;
                 return Action::Capture;
@@ -264,15 +358,27 @@ impl Screen {
         Action::None
     }
 
+    fn key_text(&self, row: usize, bindings: &Bindings, label: impl FnMut(u8) -> Option<String>) -> String {
+        let action = match self.slot(row) {
+            Slot::Row(row) => return localized_key(bindings.0[row], label),
+            Slot::Own(action) => action,
+        };
+        let key = self.keys.key(action, bindings).map(|k| controls::key_label(k, label));
+        match (action.default_key(), key) {
+            (None, Some(key)) => format!("Mouse Wheel, {key}"),
+            (None, None) => "Mouse Wheel".into(),
+            (Some(_), key) => key.unwrap_or_else(|| "None".into()),
+        }
+    }
+
     pub fn render(&self, bindings: &Bindings, art: &Art, frame: usize) -> Canvas {
-        let mut out = self.background.clone();
-        for (i, row) in ROWS.iter().enumerate() {
+        let mut out = self.backgrounds[usize::from(self.modern)].clone();
+        for (i, row) in ROWS[..self.rows()].iter().enumerate() {
             let key = format!("{row}_VAL");
-            let code = bindings.0[i];
             let text = if i == self.row && self.capture {
                 art.label(if self.rejected { 67 } else { 112 }).to_owned()
             } else {
-                localized_key(code, |label| Some(art.label(label).to_owned()))
+                self.key_text(i, bindings, |label| Some(art.label(label).to_owned()))
             };
             self.layout.draw(
                 &mut out,
@@ -284,8 +390,7 @@ impl Screen {
                 Some(&text),
             );
         }
-        let row = ROWS.get(self.row).copied().unwrap_or("TO_MAIN");
-        let [_, t, _, b] = self.layout.controls[row].rect;
+        let [_, t, _, b] = self.row_rect(self.row);
         for name in ["CURS1", "CURS2"] {
             let [l, top, r, bottom] = self.layout.controls[name].rect;
             let h = bottom - top;
@@ -327,6 +432,77 @@ mod tests {
         }
         assert_eq!(virtual_key("F1"), Some(112));
         assert_eq!(virtual_key("p"), Some(80));
+    }
+
+    #[test]
+    #[ignore = "requires the installed original Keyboard menu and message catalogue"]
+    fn the_modern_page_assigns_its_own_keys_and_fits_at_both_sizes() {
+        let path = std::env::var_os("KQ8_GAME_DIR").unwrap();
+        let path = Path::new(&path);
+        let mut art = Art::open(path).unwrap();
+        for high in [false, true] {
+            art.resize(high);
+            let mut bindings = Bindings::modern_default();
+            let mut page = Screen::open(path, &art).unwrap();
+            page.modern_style = true;
+            let middle = |[l, t, r, b]: [i32; 4]| Key::Click((l + r) / 2, (t + b) / 2);
+            // The tab, the title and the note don't run into each other.
+            let font = |key: &str| &page.layout.fonts[&page.layout.controls[key].text.unwrap().font];
+            let tab = Screen::tab_rect(&page.layout);
+            for (title, other) in [("Keyboard", "Modern Keys"), ("Modern Keys", "Original Keys")] {
+                let [l, _, r, _] = page.layout.controls["TITLE"].rect;
+                let title_end = (l + r + crate::gui_draw::text_width(font("TITLE"), title)) / 2;
+                let tab_start = tab[2] - crate::gui_draw::text_width(font("FORWARD"), other);
+                println!("{high}: {title} ends at {title_end}, {other} starts at {tab_start}");
+                assert!(title_end + 10 < tab_start && tab[0] <= tab_start);
+            }
+            let note = Screen::note_rect(&page.layout);
+            assert!(crate::gui_draw::text_width(font("TITLE"), "Used with the Modern camera") < note[2] - note[0]);
+            assert!(note[1] >= page.row_rect(MODERN.len() - 1)[3] && note[3] <= page.layout.controls["TO_MAIN"].rect[1]);
+            for (caption, _) in MODERN {
+                let [l, _, r, _] = page.layout.controls[ROWS[0]].rect;
+                assert!(crate::gui_draw::text_width(font("FORWARD"), caption) <= r - l, "{caption}");
+            }
+
+            let original = page.render(&bindings, &art, 0);
+            // On the original page a modern action's key is refused.
+            page.input(middle(page.row_rect(4)), &mut bindings);
+            assert_eq!(page.input(Key::Physical(b'F'), &mut bindings), Action::Rejected);
+            page.input(Key::Escape, &mut bindings);
+            // Up from the first row reaches the tab.
+            page.row = 0;
+            page.input(Key::Up, &mut bindings);
+            assert_eq!(page.input(Key::Enter, &mut bindings), Action::Page(true));
+            assert_ne!(original.rgba, page.render(&bindings, &art, 0).rgba);
+            let text = |page: &Screen, bindings: &Bindings| -> Vec<String> {
+                (0..MODERN.len()).map(|i| page.key_text(i, bindings, |_| None)).collect()
+            };
+            assert_eq!(text(&page, &bindings), ["E", "F", "Comma", "Period", "V", "Mouse Wheel", "Mouse Wheel", "X"]);
+            let mut assign = |page: &mut Screen, row: usize, key: u8| {
+                assert_eq!(page.input(middle(page.row_rect(row)), &mut bindings), Action::Capture);
+                let done = page.input(Key::Physical(key), &mut bindings);
+                page.input(Key::Escape, &mut bindings);
+                (done, bindings)
+            };
+            assert_eq!(assign(&mut page, 1, b'W').0, Action::Rejected, "an original action's key");
+            assert_eq!(assign(&mut page, 1, b'V').0, Action::Rejected, "another modern action's key");
+            assert_eq!(assign(&mut page, 1, b'1').0, Action::Rejected, "a slot's own key");
+            assert_eq!(assign(&mut page, 1, b'T').0, Action::Assigned(controls::Action::DrawOrSheathe, b'T'));
+            assert_eq!(assign(&mut page, 2, b'F').0, Action::Assigned(controls::Action::PreviousHealing, b'F'), "F is free now");
+            assert_eq!(assign(&mut page, 6, b'J').0, Action::Assigned(controls::Action::NextQuest, b'J'));
+            let (done, after) = assign(&mut page, 0, b'G');
+            assert_eq!((done, after.0[10]), (Action::Bound(10, b'G'), b'G'), "Interact is the original's Toggle Cursor");
+            assert_eq!(text(&page, &after), ["G", "T", "F", "Period", "V", "Mouse Wheel", "Mouse Wheel, J", "X"]);
+            assert_eq!(page.input(middle(Screen::tab_rect(&page.layout)), &mut bindings), Action::Page(false));
+            bindings = Bindings::modern_default();
+            assert_eq!(page.render(&bindings, &art, 0).rgba[..], {
+                let mut fresh = Screen::open(path, &art).unwrap();
+                fresh.row = page.row;
+                fresh.render(&bindings, &art, 0).rgba
+            }[..], "the original page is as before");
+            page.row = page.rows();
+            assert_eq!(page.input(Key::Enter, &mut bindings), Action::Back);
+        }
     }
 
     #[test]

@@ -8946,6 +8946,34 @@ endif
         assert_eq!(a.world.world_click_action(false, false), WorldClick::Blocked);
     }
 
+    /// M8 modern controls rule 2.
+    #[test]
+    fn interact_uses_the_item_and_attack_the_weapon_that_is_out() {
+        use crate::weapons::{ClickAsk, WeaponMode, WorldClick};
+        let mut a = with_items("give SilverCoins 1");
+        let both = |w: &WorldState| (w.click_for(ClickAsk::Interact, false), w.click_for(ClickAsk::Attack, false));
+        assert_eq!(both(&a.world), (WorldClick::Interact, WorldClick::Interact), "nothing out: a click still opens doors");
+        for held in [None, Some("NoName0".to_string())] {
+            a.world.hand = held;
+            a.world.weapon_mode = WeaponMode::Hand;
+            assert_eq!(both(&a.world), (WorldClick::Interact, WorldClick::Swing));
+            a.world.weapon_mode = WeaponMode::Ranged;
+            assert_eq!(both(&a.world), (WorldClick::Interact, WorldClick::Shoot));
+        }
+        for ask in [ClickAsk::Interact, ClickAsk::Attack, ClickAsk::Original { ctrl: true }] {
+            assert_eq!(a.world.click_for(ask, true), WorldClick::Blocked);
+        }
+        // A rock is thrown by Attack only; the rope climbs, unless the
+        // weapon that is out is used.
+        for (category, interact, attack) in [("Rock", WorldClick::Interact, WorldClick::ThrowRock), ("Rope", WorldClick::Climb, WorldClick::Shoot)] {
+            let kind = a.world.items.get("NoName0").unwrap().kind.clone();
+            a.world.items.types.types.iter_mut().find(|t| t.name.eq_ignore_ascii_case(&kind)).unwrap().category = category.into();
+            assert_eq!(both(&a.world), (interact, attack), "{category}");
+        }
+        a.world.weapon_mode = WeaponMode::None;
+        assert_eq!(both(&a.world), (WorldClick::Climb, WorldClick::Climb));
+    }
+
     #[test]
     fn check_inventory_answers_1_for_found() {
         let a = with_items("give Crystal 2\nif KQMonster::checkInventory Connor crystal Found\n set A no\nelse\n set A yes\nendif\nKQMonster::checkInventory Connor SilverCoins\nset B $Console::Return\nKQMonster::checkInventory world Crystal\nset C $Console::Return\nKQMonster::checkInventory Connor NoSuchThing\nset D $Console::Return\n");

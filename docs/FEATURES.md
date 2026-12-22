@@ -420,14 +420,42 @@ Timed test runs use Classic unless `--camera modern` is given.
 
 ### Modern (M8, not in the original)
 
-- **View:** over Connor's right shoulder. The mouse turns it, the wheel
+- **View:** over Connor's right shoulder. The mouse turns it, Shift + wheel
   zooms, C swings it behind him. Walls, ground and closed doors bring it
   closer.
 - **Movement:** forward and the side keys go where the view points; back
   steps backward while facing forward.
-- **Crosshair:** a left click acts at the middle of the view. A gold ring
-  marks something in reach, grey something too far, red an enemy while a
-  weapon is ready. An item in hand is shown beside it.
+- **Crosshair:** E and the left button act at the middle of the view. A
+  gold ring marks something E can use in reach, grey something too far,
+  red an enemy while a weapon is out. The item in use is shown beside it.
+- **E (Interact):** opens, talks, picks up, or uses the item in use on the
+  target, weapon out or not. It has the same key as the original's Toggle
+  Cursor in the Keyboard menu.
+- **Left button (Attack):** swings or shoots with a weapon out, even with
+  an item in use; throws a rock in use; with nothing out it does what E
+  does. As in the original, clicking a friend talks instead of attacking.
+- **Healing items:** , and . select the previous or next one carried
+  (potions too) and use nothing; V uses the selected one, outlined in
+  gold. 1-8 still use a slot at once and select it. A used-up item hands
+  over to the next one carried. With the bar hidden the eight slots come
+  up for 1.5 s.
+- **Item in use:** the mouse wheel goes through no item, the quest items,
+  coins, rocks and, at a rope place, the rope. The top bar comes down with
+  the choice outlined in gold and goes up 1.5 s after the last step. The
+  choice becomes the item in use after 0.4 s, or at once with E; passing
+  over an item does nothing. The scroll can't be held and is skipped. X
+  puts the item back.
+- While the pointer is free, or another view draws (first person, script
+  cameras), clicks keep the original rules: hold E and click to interact
+  with a weapon out.
+- **F:** draws the weapon put away last, or puts away the one that is out
+  (Q still swaps, Alt still puts away).
+- **Changing these keys:** Options > Keyboard, then the Modern Keys tab
+  beside the title (Up from the first row reaches it). A key already in
+  use is refused. Previous and Next Item can have a key as well as the
+  wheel. Saved in `kq8-artifacts/controls.json`; deleting that file
+  brings back the defaults. A key that one of the original thirteen
+  actions already has stays theirs, and the page then shows None.
 - **Pointer:** comes back for menus, questions and the map, when Z shows
   the bars, or with the middle mouse button. The right button then still
   drags the view.
@@ -1211,6 +1239,8 @@ also played by the user.
 
 ## Viewer helpers (not in the original)
 
+H, U, F, G and B work only when the game is started with `--dev-keys`.
+
 - **H:** shows things the game hides or never uses (traps, sound sources,
   unused pictures, objects that appear later in the story; people and
   monsters as orange cubes).
@@ -1321,6 +1351,8 @@ repeated and checked in the logs. They do not change the game's rules.
 - `--jump N`: press Jump once, before update N + 1 (repeatable).
 
 - `--camera modern|classic`: the camera style, instead of the saved one.
+- `--dev-keys`: turns on the helper keys F, G, B, H and U; F then no
+  longer draws or sheathes.
 
 ### Clicking and items (ground view only)
 

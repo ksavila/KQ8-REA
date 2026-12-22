@@ -1,5 +1,96 @@
 # MODLOG
 
+## 2026-12-22 — A menu page for the modern keys
+
+- Options > Keyboard has a tab, Modern Keys, for Interact, draw or
+  sheathe, healing, items and putting the item back. The thirteen original
+  rows are unchanged; the tab beside the title is the only addition there.
+- A key in use is refused on both pages (with Classic, the original page
+  ignores the modern keys). Next and Previous Item can have a key besides
+  the wheel. Saved in `kq8-artifacts/controls.json`.
+- Fixed `remapped_physical_keys_reach_connor_and_the_interface_after_restart`:
+  only the test was wrong. It still expected the original key layout.
+- Checked: unit tests, the page at both menu sizes on the original art, and
+  a real-game run that assigns three keys, restarts and uses them. **Not
+  tested:** by hand; how the page looks.
+- To try it: `cargo play`, Options, Keyboard, click Modern Keys.
+
+## 2026-12-22 — Choosing the item in use with the mouse wheel
+
+- With the Modern style the wheel goes through no item, quest items, coins,
+  rocks and the rope (only at a rope place). The top bar comes down with
+  the choice outlined and goes up 1.5 s after the last step. The choice is
+  taken after 0.4 s, or at once with E or a click. X puts the item back.
+- Camera zoom moved from the wheel to Shift + wheel.
+- While choosing, the strip also shows the item in use and nothing blinks,
+  so the pictures don't jump; otherwise the bar is as in the original.
+- Checked: unit tests, the outline's pixels on the original art, and
+  real-game runs: the keep door opens from the wheel and E alone, with and
+  without the sword out; rock, rope, X and Shift + wheel; Classic is
+  unchanged. By hand: the user confirmed the wheel works. **Not tested:**
+  more than seven quest items; first person.
+- To try it: `cargo play --world Daventry --at 217400,279300,3.14159 --command "KQMonster::inventory Connor INVITEM_KeepKey 1,30" --god`,
+  C to face the door, wheel down twice, then E.
+
+## 2026-12-22 — Choosing healing items with two keys
+
+- , and . select the previous or next healing item or potion carried and
+  use nothing; V uses the selected one (Modern style only). The slot has a
+  thin gold outline; the original art is unchanged. 1-8 and clicks work as
+  before and also move the selection. A used-up item hands over to the
+  next one carried.
+- With the bar hidden the eight slots come up alone for 1.5 s. This adds
+  an optional field to saves; older saves still load.
+- Checked: unit tests, the outline's pixels on the original art, and a
+  real-game run of selecting, using, running out, 1, a click and the
+  hidden bar; nothing happens in Classic. By hand: the user confirmed the
+  healing keys work.
+- To try it: `cargo play --world DeadCity`, press . a few times, then V.
+
+## 2026-12-22 — Interact and Attack are separate
+
+- With the Modern crosshair up, E acts on the target at once, weapon out or
+  not, and uses the item in use on it (a key on its lock). The left button
+  attacks with a weapon out even with an item in use; with nothing out it
+  does what E does. The crosshair now also marks usable things while a
+  weapon is out.
+- Classic, first person, script cameras and a freed pointer keep the
+  original rules (hold E and click).
+- Checked: unit tests, and real-game runs at Daventry's keep door: the key
+  opens it through E with and without the sword out, a swing does not, a
+  rock is refused by E and thrown by the left button, Classic is unchanged.
+  By hand: the user confirmed E works. **Not tested:** talking through E.
+- To try it: `cargo play --world Daventry --at 217400,279300,3.14159 --item INVITEM_KeepKey --god`,
+  C to face the door, then E. (`--god` because arrow traps fire there.)
+
+## 2026-12-22 — One key to draw or sheathe
+
+- F draws the weapon put away last, or puts away the one that is out, with
+  the Modern camera style only. It makes the original's own Delete and Alt
+  requests, so animations and scripted locks are unchanged.
+- New `kq8_core::controls` names player actions apart from their keys, so a
+  gamepad can cause the same actions later.
+- Checked: unit tests, and a real-game run with a sword, a crossbow and
+  first person; F does nothing in Classic. By hand: the user confirmed F works.
+- To try it: `cargo play --world DeadCity`, then press F twice.
+- Seen, not caused by this: `remapped_physical_keys_reach_connor_and_the_interface_after_restart`
+  also fails without the change. It still assumes the original key layout
+  (Up in use, Q free), not the W/S/D/A defaults.
+
+## 2026-12-22 — Developer keys need an option
+
+- F (flying camera), G and B (lift Connor), H (hidden objects) and U
+  (ground view) now work only with `--dev-keys`. The H and U hints on
+  screen are hidden without it.
+- Checked: unit tests and real-game runs with and without the option.
+
+## 2026-12-22 — Plan for modern controls
+
+- Wrote the plan in `docs/DESIGN.md`: draw or sheathe on one key, separate
+  Interact and Attack, and choosing healing and quest items without a
+  pointer, laid out so a gamepad can be added later.
+- The plan itself changed no code.
+
 ## 2026-12-22 — Modern third-person camera with a crosshair
 
 - Added a second camera style, Modern (the new default), beside the

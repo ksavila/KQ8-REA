@@ -442,7 +442,7 @@ pub fn ordinary_launch(args: &[String]) -> bool {
             | "--camera" | "--corners" | "--palette" | "--display-profile" => {
                 iter.next();
             }
-            "--smooth" | "--windowed" | "--fullscreen" => {}
+            "--smooth" | "--windowed" | "--fullscreen" | "--dev-keys" => {}
             _ => return false,
         }
     }
@@ -1084,7 +1084,9 @@ fn option_key(world: &mut World, key: Key) {
     } else if back == options_menu::Destination::Keyboard {
         let source = &world.resource::<Source>().game;
         match keyboard_menu::Screen::open(source, &world.resource::<Menu>().art) {
-            Ok(screen) => {
+            Ok(mut screen) => {
+                screen.keys = world.resource::<Keyboard>().keys;
+                screen.modern_style = world.resource::<Preferences>().mouse.camera_style == mouse_menu::CameraStyle::Modern;
                 let mut menu = world.resource_mut::<Menu>();
                 menu.child_clock = std::time::Instant::now();
                 menu.mask_frame = 0;
@@ -1233,6 +1235,7 @@ fn keyboard_key(world: &mut World, key: Key) {
     let mut bindings = world.resource::<Keyboard>().active;
     let mut menu = world.resource_mut::<Menu>();
     let action = menu.keyboard.as_mut().unwrap().input(key, &mut bindings);
+    let own_keys = menu.keyboard.as_ref().unwrap().keys;
     match key {
         Key::Up | Key::Down | Key::Tab => menu.audio.play("click.aud"),
         Key::Enter | Key::Click(_, _) | Key::Physical(_) => menu.audio.play("intrface.aud"),
@@ -1247,6 +1250,11 @@ fn keyboard_key(world: &mut World, key: Key) {
                 .unwrap()
                 .summary(format!("keyboard: assigned row {row} to Windows key {v}"));
         }
+        Action::Assigned(action, v) => {
+            world.resource_mut::<Keyboard>().keys = own_keys;
+            log.lock().unwrap().summary(format!("keyboard: assigned {} to Windows key {v}", action.name()));
+        }
+        Action::Page(modern) => log.lock().unwrap().summary(format!("keyboard: shows the {} keys", if modern { "modern" } else { "original" })),
         Action::Back => {
             menu.keyboard = None;
             match world.resource_mut::<Keyboard>().store() {

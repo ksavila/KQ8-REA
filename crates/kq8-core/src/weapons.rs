@@ -92,6 +92,8 @@ pub enum Ask {
     Draw,
     /// Alt (`Away`).
     Away,
+    /// Ours (M8 modern controls): Alt with a weapon ready, else Delete.
+    DrawOrSheathe,
     /// `KQConner::setDoMode <n>` (rule 9).
     Script(WeaponMode),
     ScriptMovement { mode: WeaponMode, movement: String },
@@ -139,6 +141,11 @@ pub enum Decision {
 /// weapon put away was the ranged one.
 pub fn decide(ask: &Ask, ready: WeaponMode, real_ranged: bool, last_away_ranged: bool) -> Decision {
     use WeaponMode::*;
+    let ask = match (ask, ready) {
+        (Ask::DrawOrSheathe, None) => &Ask::Draw,
+        (Ask::DrawOrSheathe, _) => &Ask::Away,
+        _ => ask,
+    };
     let wanted = match ask {
         Ask::Slot { column, .. } => match WeaponMode::from_column(column) {
             Some(m) => (m, format!("the slot's mode {column}")),
@@ -152,7 +159,7 @@ pub fn decide(ask: &Ask, ready: WeaponMode, real_ranged: bool, last_away_ranged:
             None => (Hand, "Delete with nothing ready: the hand one (put away last, or the start) (rule 2)".into()),
             Raw(_) => return Decision::Nothing("Delete outside the advertised weapon modes: no documented draw branch".into()),
         },
-        Ask::Away => match ready {
+        Ask::Away | Ask::DrawOrSheathe => match ready {
             None => return Decision::Nothing("Alt with nothing ready: nothing (rule 3)".into()),
             _ => (None, "Alt: put away (rule 3)".into()),
         },
@@ -252,7 +259,36 @@ pub enum WorldClick {
     Shoot,
 }
 
+/// What asked for a world click (M8, docs/DESIGN.md "M8 modern controls").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClickAsk {
+    /// The original's one mouse button; `ctrl`: its hold-to-interact key.
+    Original { ctrl: bool },
+    /// Modern style: fight with what is out; with nothing out, interact.
+    Attack,
+    /// Modern style: act on the target, weapon out or not.
+    Interact,
+}
+
 impl WorldState {
+    /// The original's rules (`world_click_action`), or the Modern style's
+    /// two buttons built on them.
+    pub fn click_for(&self, ask: ClickAsk, controls_blocked: bool) -> WorldClick {
+        match ask {
+            ClickAsk::Original { ctrl } => self.world_click_action(ctrl, controls_blocked),
+            ClickAsk::Interact => match self.world_click_action(true, controls_blocked) {
+                WorldClick::ThrowRock => WorldClick::Interact,
+                other => other,
+            },
+            ClickAsk::Attack => match (self.world_click_action(false, controls_blocked), self.weapon_mode) {
+                // An item in use does not stop the weapon that is out.
+                (WorldClick::Interact | WorldClick::Climb, WeaponMode::Hand) if !self.connor_in_talk() => WorldClick::Swing,
+                (WorldClick::Interact | WorldClick::Climb, WeaponMode::Ranged) if !self.connor_in_talk() => WorldClick::Shoot,
+                (other, _) => other,
+            },
+        }
+    }
+
     pub fn world_click_action(&self, ctrl: bool, controls_blocked: bool) -> WorldClick {
         if controls_blocked || self.connor_dying || self.connor_portal.is_some() {
             return WorldClick::Blocked;
@@ -635,6 +671,16 @@ mod tests {
         assert_eq!(asks(decide(&Ask::Draw, None, true, false)), Some(Hand), "the start: his fists");
         // Delete remembers ranged; the lower handler separately requires a LongWeapon.
         assert_eq!(asks(decide(&Ask::Draw, None, false, true)), Some(Ranged));
+    }
+
+    #[test]
+    fn draw_or_sheathe_puts_away_or_draws_the_last_weapon() {
+        let ask = Ask::DrawOrSheathe;
+        for ready in [Hand, Ranged, Raw(7)] {
+            assert_eq!(asks(decide(&ask, ready, true, false)), Some(None), "{ready:?}");
+        }
+        assert_eq!(asks(decide(&ask, None, true, false)), Some(Hand));
+        assert_eq!(asks(decide(&ask, None, true, true)), Some(Ranged));
     }
 
     #[test]

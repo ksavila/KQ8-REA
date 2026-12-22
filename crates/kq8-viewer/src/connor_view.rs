@@ -1732,6 +1732,8 @@ pub fn spawn_connor(
 #[allow(clippy::too_many_arguments)]
 pub fn connor_keys(
     keys: Res<crate::keyboard_input::GameKeys>,
+    actions: Res<crate::keyboard_input::Actions>,
+    modern: Option<Res<crate::modern_camera::ModernCamera>>,
     sim: Option<ResMut<ConnorSim>>,
     shared: Res<Shared>,
     mut start_lift: ResMut<StartLift>,
@@ -1867,6 +1869,11 @@ pub fn connor_keys(
     }
     if away {
         sim.weapon_keys.push((kq8_core::weapons::Ask::Away, "Alt (Away) pressed".into()));
+    }
+    // Ours, with the Modern style only (M8 modern controls).
+    let action = kq8_core::controls::Action::DrawOrSheathe;
+    if actions.just_pressed(action) && modern.is_some_and(|m| m.modern_style()) {
+        sim.weapon_keys.push((kq8_core::weapons::Ask::DrawOrSheathe, format!("{} pressed", action.name())));
     }
     let c = &sim.controls;
     let forward = c.axis(c.forward, c.back);

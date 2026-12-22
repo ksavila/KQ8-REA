@@ -40,32 +40,33 @@ fn remapped_physical_keys_reach_connor_and_the_interface_after_restart() {
         log
     };
     let startup=run("startup",&["--menu-input",
-        "down,enter,release,click=310x145,click=344x181,bind=up,bind=r,click=344x407,bind=q,click=360x450,click=315x451",
+        "down,enter,release,click=310x145,click=344x181,bind=w,bind=t,click=344x407,bind=p,click=360x450,click=315x451",
         "--frames","66"]);
     let prefs = dir.join("kq8-artifacts/movekeys.kq");
     let saved = Bindings::read(&fs::read(&prefs).unwrap()).unwrap();
-    assert_eq!((saved.0[4], saved.0[12]), (b'R', b'Q'));
+    assert_eq!((saved.0[4], saved.0[12]), (b'T', b'P'));
     for s in [
         "keyboard: opened original movekey.gui (13 actions)",
         "keyboard: key in use; retry",
-        "keyboard: assigned row 4 to Windows key 82",
-        "keyboard: assigned row 12 to Windows key 81",
+        "keyboard: assigned row 4 to Windows key 84",
+        "keyboard: assigned row 12 to Windows key 80",
         "keyboard: returned to Options",
         "options: back to main",
     ] {
         assert!(startup.contains(s), "{s}");
     }
     let world=run("world",&["--world","Daventry",
-        "--key","physical:end,9","--key","physical:r,17","--key","physical:space,23","--key","physical:q,29",
+        "--key","physical:end,9","--key","physical:r,13","--key","physical:t,17","--key","physical:z,23","--key","physical:p,29",
         "--key","menu:down:down:down:enter:release:click=310x145:click=344x181:bind=g:escape:escape:escape,36",
-        "--key","physical:r,44","--key","physical:g,51","--frames","280"]);
+        "--key","physical:t,44","--key","physical:g,51","--frames","280"]);
     let (before, after) = world
         .split_once("keyboard: assigned row 4 to Windows key 71")
         .expect("rebound Run while paused");
     assert_eq!(before.matches(": run switch ").count(), 1);
     assert_eq!(after.matches(": run switch ").count(), 1);
-    // Connor starts with Run enabled. R turns it off and the reassigned G
-    // turns it on again; End and the vacated R have no effect.
+    // Connor starts with Run enabled. T turns it off and the reassigned G
+    // turns it on again; End (the original's), R (the default) and the
+    // vacated T have no effect. The same for Z and P with the interface.
     assert!(before.contains(": run switch off") && after.contains(": run switch on"));
     assert!(
         !world.contains("key KeyG: lifted"),
@@ -84,6 +85,47 @@ fn remapped_physical_keys_reach_connor_and_the_interface_after_restart() {
     );
     assert_eq!(fs::read(original_path).unwrap(), original);
 }
+
+/// The second page: refuse a key in use, assign three, save them, and use
+/// them in a fresh process with the Modern camera.
+#[test]
+#[ignore = "requires the original game and a graphics device"]
+fn modern_keys_are_assigned_saved_and_used_after_restart() {
+    let game = fs::canonicalize(std::env::var_os("KQ8_GAME_DIR").unwrap()).unwrap();
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../kq8-artifacts/menu-tests/modern-keys-{nonce}"));
+    fs::create_dir_all(&dir).unwrap();
+    let run = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_kq8-viewer")).current_dir(&dir).env("KQ8_SAVE_DIR", dir.join("saves"))
+            .arg("--game").arg(&game).args(["--sound", "off"]).args(args).output().unwrap();
+        fs::write(dir.join("stderr.log"), &output.stderr).unwrap();
+        let log = fs::read_to_string(dir.join("kq8-artifacts/logs/viewer.log")).unwrap();
+        assert!(output.status.success() && log.contains("RESULT: PASS"), "see {}", dir.display());
+        log
+    };
+    // The tab, then Draw or Sheathe, Previous Healing and Next Item.
+    let menu = run(&["--menu-input", "down,enter,release,click=310x145,click=540x30,\
+        click=344x102,bind=w,bind=t,click=344x130,bind=f,click=344x242,bind=j,escape,escape", "--frames", "110"]);
+    for s in ["keyboard: shows the modern keys", "keyboard: key in use; retry", "keyboard: assigned draw or sheathe to Windows key 84",
+        "keyboard: assigned previous healing item to Windows key 70", "keyboard: assigned next quest item to Windows key 74", "keyboard: returned to Options"] {
+        assert!(menu.contains(s), "{s}; see {}", dir.display());
+    }
+    let saved = fs::read_to_string(dir.join("kq8-artifacts/controls.json")).unwrap();
+    assert!(saved.contains(r#""draw or sheathe": "t""#) && saved.contains(r#""next quest item": "j""#), "{saved}");
+    assert!(!dir.join("kq8-artifacts/movekeys.kq").exists(), "the original keys were not touched");
+
+    let world = run(&["--world", "DeadCity", "--windowed", "--camera", "modern", "--no-ai", "--god", "--key", "popup:autohelp,0",
+        "--command", "KQMonster::inventory Connor INVITEM_KeepKey 1,8",
+        "--key", "physical:t,40", "--key", "physical:f,80", "--key", "physical:comma,90", "--key", "physical:j,100", "--updates", "130"]);
+    assert!(world.contains("controls: draw or sheathe = t, interact = e, previous healing item = f, next healing item = period"));
+    assert!(world.contains("next quest item = mouse wheel and j"));
+    let read = |f: &str| fs::read_to_string(dir.join("kq8-artifacts/logs").join(f)).unwrap();
+    assert_eq!(read("fight.log").lines().filter(|l| l.contains("draw or sheathe pressed") && l.contains("taken, ")).count(), 1, "T only; see {}", dir.display());
+    let gui = read("gui.log");
+    assert_eq!(gui.matches("previous healing item: selected").count(), 1, "F only, no longer the comma");
+    assert_eq!(gui.matches("next quest item x1: chosen").count(), 1);
+}
+
 #[test]
 #[ignore = "requires GOG assets and graphics"]
 fn original_selection_masks_advance_on_each_menu_screen() {

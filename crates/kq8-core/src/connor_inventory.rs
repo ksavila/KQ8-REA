@@ -353,7 +353,7 @@ pub fn timers(w: &mut WorldState) {
 }
 
 /// The scroll's exact refusal tuple (`inventory.md` rule 9, Q110 a).
-const SCROLL: &str = "INVITEM_Scroll";
+pub(crate) const SCROLL: &str = "INVITEM_Scroll";
 const SCROLL_REMARK: kq8_data::msg::Tuple = kq8_data::msg::Tuple { file: 0, noun: 92, verb: 14, case: 0, seq: 1 };
 const ROCK_REMARK: kq8_data::msg::Tuple = kq8_data::msg::Tuple { file: 0, noun: 0, verb: 0, case: 0, seq: 3 };
 /// The rope away from a rope place (rule 9 writes (0, 0, 58, 37); read the
@@ -408,6 +408,13 @@ pub enum BarOwner {
     Tile2,
     Tile3,
     Scales,
+}
+
+impl BarOwner {
+    /// A rock can't be taken while this has the controls (rule 9, Q110 a).
+    pub fn refuses_rocks(self) -> bool {
+        matches!(self, BarOwner::Tile | BarOwner::Tile3 | BarOwner::Scales)
+    }
 }
 
 /// An ordinary empty inventory cell is a selection, not a world-use
@@ -541,7 +548,7 @@ fn hold(w: &mut WorldState, name: &str, t: &kq8_data::items::ItemType, owner: Ba
         w.item_note(format!("{head}: Connor is in the rope state: ignored (ropeandhook.md rule 8)"));
         return BarResult::Ignored;
     }
-    if t.category == "Rock" && matches!(owner, BarOwner::Tile | BarOwner::Tile3 | BarOwner::Scales) {
+    if t.category == "Rock" && owner.refuses_rocks() {
         let said = w.connor_remark(ROCK_REMARK, "no time to trifle with that");
         w.item_note(format!("{head}: refused by {owner:?}; previous held selection retained; {said} (inventory.md rule 9, Q110 a)"));
         return BarResult::Nothing;

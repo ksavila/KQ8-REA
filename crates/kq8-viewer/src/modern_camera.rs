@@ -3,7 +3,7 @@
 //! at 15 updates per second; this replaces what is drawn, every frame, and
 //! hands its view back so scripts, cutscenes and saves start from it.
 
-use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
+use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorIcon, CursorOptions, CustomCursor, PrimaryWindow};
 use kq8_core::camera::{view_direction, wrap};
@@ -31,6 +31,8 @@ pub struct ModernCamera {
     forced: Option<CameraStyle>,
     /// Timed test runs never take the desktop's real pointer.
     unattended: bool,
+    /// The style in use, also while another camera draws.
+    style: CameraStyle,
     rig: Rig,
     /// It draws the view now.
     driving: bool,
@@ -57,7 +59,7 @@ impl ModernCamera {
     pub fn new(asked: Option<CameraStyle>, unattended: bool) -> Self {
         ModernCamera {
             forced: asked.or(unattended.then_some(CameraStyle::Classic)),
-            unattended, rig: Rig::default(), driving: false, captured: false, pointer_free: false,
+            unattended, style: CameraStyle::Classic, rig: Rig::default(), driving: false, captured: false, pointer_free: false,
             give_back: false, pose: None, blend: None, arriving: true, shake: [0.0; 2], shake_drawn: [0.0; 2],
             target: CrosshairTarget::Nothing, since_target: 0.0, since_log: 0.0,
             log: Log::create("modern-camera").ok(),
@@ -66,6 +68,8 @@ impl ModernCamera {
 
     pub fn driving(&self) -> bool { self.driving }
     pub fn captured(&self) -> bool { self.captured }
+    /// The player chose the Modern style, so its controls apply.
+    pub fn modern_style(&self) -> bool { self.style == CameraStyle::Modern }
 
     /// The view's heading while Connor moves relative to it.
     pub fn steer_heading(&self) -> Option<f32> {
@@ -117,6 +121,7 @@ pub fn input(
     let fresh = crate::world_build::new_world(&change, &mut seen);
     let mouse = preferences.as_ref().map_or(Default::default(), |p| p.mouse);
     let style = m.forced.unwrap_or(mouse.camera_style);
+    m.style = style;
     let (Some(game), Some(connor)) = (game, connor) else { return };
     m.arriving |= fresh;
     let was = m.driving && !fresh;
@@ -168,9 +173,11 @@ pub fn input(
         let share = motion.delta / window.height().max(1.0) * mouse.camera_gain();
         m.rig.look(share.x, share.y);
     }
-    if m.captured && scroll.delta.y != 0.0 {
-        let lines = if scroll.unit == MouseScrollUnit::Pixel { scroll.delta.y / 100.0 } else { scroll.delta.y };
-        m.rig.zoom_by(lines.clamp(-5.0, 5.0));
+    // The wheel alone chooses the item in use (`keyboard_input`).
+    if m.captured && scroll.delta.y != 0.0 && keys.modify_held() {
+        let notches = crate::keyboard_input::wheel_notches(&scroll).clamp(-5.0, 5.0);
+        m.rig.zoom_by(notches);
+        m.note(format!("connor update {}: the wheel zooms by {notches}", connor.updates));
     }
     if game.centre_pressed(&keys) { m.rig.centre_behind(connor.walker.heading); }
 }
@@ -204,7 +211,6 @@ pub fn draw(
     doors: Option<Res<DoorSim>>,
     lookup: Option<Res<GroundLookup>>,
     (buildings, blockers, objects): (Option<Res<Buildings>>, Option<Res<ViewBlockerSet>>, Option<Res<ObjectColliders>>),
-    keys: Res<crate::keyboard_input::GameKeys>,
     (time, fixed): (Res<Time>, Res<Time<Fixed>>),
     mut camera: Query<&mut Transform, With<Camera3d>>,
 ) {
@@ -241,7 +247,7 @@ pub fn draw(
         let target = match (&doors, m.captured) {
             (Some(doors), true) => {
                 let origin = std::array::from_fn(|k| pose.eye[k] + dir[k] * pose.pick_start);
-                doors.crosshair_target(origin, dir, &connor, keys.change_cursor_held(),
+                doors.crosshair_target(origin, dir, &connor,
                     objects.as_deref().map_or(&[][..], |o| &o.0[..]), buildings.as_deref().map_or(&[][..], |b| &b.0[..]))
             }
             _ => CrosshairTarget::Nothing,

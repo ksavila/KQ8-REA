@@ -1,5 +1,142 @@
 # Design
 
+## M8 modern controls: weapons, items and healing without a pointer (planned 2026-12-22)
+
+**Status: approved 2026-12-22; all six steps are built.** Goal: every action in play is one
+press or hold of one button, with no mouse pointer. A gamepad can then be
+added later as a second source of the same actions. Play never pauses.
+Applies to the Modern camera style; Classic keeps the original controls.
+
+### What the game does today
+
+- **Healing on number keys is original.** Keys 1-8 use, in order:
+  Mushroom, Crystal, Sacred Water, Elixir of Life, then the Shield,
+  Strength, Clarity and Invisible potions (`interface.md` rules 38, 40).
+  It is already built.
+- **Putting a weapon away is original too, but split over two keys.** Q
+  (Delete in the original) draws the weapon used last; pressed again it
+  swaps hand and ranged weapon and never puts one away. Alt puts it away.
+- **There is no equipment to manage.** Connor carries one hand weapon,
+  one ranged weapon and one item per armour place; a new one replaces the
+  old one. Only two things are ever chosen: a quest item and a healing
+  item. So no inventory screen is needed.
+- **The original bars never pause the game.** The trouble is reaching the
+  top bar: with the Modern camera the player must free the pointer, which
+  stops the camera turning, then touch the top edge of the window. The
+  bar refuses to open there while a weapon is out.
+- **With a weapon out, a click attacks.** Opening a door or talking needs
+  E held during the click (some characters are exempt).
+- **F, G, B, H and U are developer keys in normal play.** F switches to
+  the free flying camera; G and B lift Connor into the air.
+
+### Actions
+
+An **action** is a named thing the player does ("draw or sheathe"), apart
+from the key that causes it. New code asks for actions, never for keys.
+
+| Action | Keyboard and mouse | Gamepad, later |
+| --- | --- | --- |
+| Move / look | W A S D / mouse | left / right stick |
+| Attack | left click | RT |
+| Power swing (hold) | Shift | LT |
+| Interact, talk, use the held item | E | X |
+| Jump | Space | A |
+| **Draw or sheathe** | **F** | **Y** |
+| Swap hand and ranged weapon | Q | D-pad up |
+| Previous / next healing item | , and . | LB / RB |
+| Use the selected healing item | V | D-pad down |
+| Use healing item 1-8 directly | 1-8 | none |
+| Previous / next quest item | mouse wheel | D-pad left / right |
+| Put the held item back | X | B |
+| Walk or run / centre camera | R / C | L3 / R3 |
+| Map / main menu | Tab / Escape | View / Start |
+| Camera distance | Shift + wheel | none |
+
+This uses all 16 usual gamepad buttons. First person has no button left.
+
+### Rules
+
+1. **Draw or sheathe.** Nothing out: draw the weapon put away last.
+   Anything out: put it away. It makes the original's own requests, so
+   the animations, saves and scripted locks stay the same. As in the
+   original, a press while jumping or stumbling is dropped. Alt still
+   puts away.
+2. **Interact and Attack are separate.** Interact always acts on the
+   crosshair target, weapon out or not. Attack swings or shoots with a
+   weapon out, even with a quest item in hand; it throws a held rock; with
+   no weapon out it does the same as Interact, so a plain click still
+   opens doors. The crosshair shows the Interact target as well.
+3. **Healing items.** One of the eight slots is marked as selected.
+   Cycling skips empty slots and uses nothing. 1-8 work as today and move
+   the mark. When a stack runs out the mark moves to the next one carried.
+4. **Quest items.** Cycling slides the top bar down, marks an item and
+   hides the bar again 1.5 s after the last step (the original's time for
+   showing a new item). The marked item becomes the item in use 0.4 s
+   after the last step, or at once on Interact. In the original the item
+   in use replaces the mouse pointer (Connor's model never holds it) and
+   is clicked on its target. With the crosshair its picture is drawn
+   beside the crosshair instead, and **Interact uses it on the target**: a
+   key on a keyhole, a coin on a trader. Same rules, different aiming. The wait matters: taking
+   the rope moves the camera, so passing over an item must do nothing.
+   The order is no item, quest items, coins, rocks, then the rope only
+   where it can be used. Items that cannot be held, such as the scroll,
+   are skipped. Drawing a weapon puts the held item back, as now.
+5. **The bars keep their original art and places.** Z and the middle mouse
+   button still free the pointer, and every bar still works by mouse.
+6. **Keys.** The original key file has exactly 13 rows, so the new actions
+   are saved in a separate local file, `kq8-artifacts/controls.json`. A
+   key the player already chose wins over a new default; the new action
+   is then left without a key and the log says so.
+
+### Steps, each separate and revertable
+
+1. **Done.** Developer keys F, G, B, H and U work only with a new start
+   option, `--dev-keys`. This frees F. With the option on, F is the
+   flying camera and draw or sheathe has no key.
+2. **Done.** The action list (`kq8_core::controls`), with draw or sheathe
+   as its first user.
+3. **Done.** Interact and Attack split (`ClickAsk`, `click_for` in
+   `kq8_core::weapons`). Interact takes over the key of the original's
+   hold-to-interact action, with any remap. It applies while the crosshair
+   is up; with a free pointer, in first person and in script cameras the
+   original rules stay, so the gamepad step still needs a way to interact
+   there. With a rock in use Interact offers it to the target.
+4. **Done.** Healing item selection (`kq8_core::healing`). The selected slot
+   has a thin gold outline, the only addition to the bar. With the bar
+   away, choosing or using brings up the eight slots alone for 1.5 s, as
+   the original does with the meters. The selection starts at the first
+   item carried and is not stored in saves. Using goes through the slot's
+   own number key, so all original rules hold (it also puts back the quest
+   item in use, and uses an item at full health).
+5. **Done.** Quest item cycling (`kq8_core::quest_items`), and zoom on
+   Shift + wheel. Taking and putting back go through the bar's own click
+   rules. While choosing, the strip also shows the item in use, so the
+   pictures stand still under the gold outline; the original closes the
+   gap. A script or puzzle that refuses rocks leaves them out. If the
+   chosen item can't be taken any more, nothing changes. In first person
+   the wheel and X work too, but using the item there is still a click.
+6. **Done.** A menu page for the new keys. Options > Keyboard gets a second page,
+   reached by a tab beside the title; the thirteen original rows stay as
+   they are, because their page has no room left. It uses the same art,
+   prompt and refusal of a key in use. Rows: Interact (the same key as the
+   original's Toggle Cursor), draw or sheathe, previous and next healing,
+   use healing, previous and next item (a key as well as the wheel) and put
+   item back. With the Modern style the original page also refuses a key one
+   of these uses; with Classic it takes it, since they do nothing there.
+   Keys are saved in `kq8-artifacts/controls.json` (rule 6).
+
+Each step gets unit tests and an automated run that logs the action, the
+key behind it and its result. Step 3 is done only when an item in use opens
+its lock through Interact, with and without a weapon out; step 5 only when
+the same works from cycling alone, with no pointer. Feel and looks need the user's eyes.
+
+### Left for the gamepad step
+
+Reading the gamepad; stick movement in any direction (keys give eight);
+the map's pages, Go button, pan and zoom, which are mouse only; hearing an
+item's description, a right click today. The help box already takes arrow
+keys and Enter; the other menus and questions still need checking.
+
 ## M8 modern third-person camera and crosshair (2026-12-22)
 
 Add a second camera style, **Modern**, beside the original one, now

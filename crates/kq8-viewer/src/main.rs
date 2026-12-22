@@ -218,6 +218,8 @@ struct Args {
     smooth: bool,
     /// `--camera modern|classic`: instead of the saved style (M8).
     camera: Option<kq8_core::mouse_menu::CameraStyle>,
+    /// `--dev-keys`: the helper keys F, G, B, H and U work.
+    dev_keys: bool,
     /// `--sound on|off`: open the sound card (default on); off still runs
     /// the sound rules and `sound.log` (M3 3h-2).
     sound: bool,
@@ -265,6 +267,7 @@ fn parse_args() -> Result<Args, String> {
         dynamic: None,
         smooth: false,
         camera: None,
+        dev_keys: false,
         sound: true,
     };
     let mut it = std::env::args().skip(1);
@@ -427,6 +430,7 @@ fn parse_args() -> Result<Args, String> {
                 })
             }
             "--smooth" => a.smooth = true,
+            "--dev-keys" => a.dev_keys = true,
             "--lift" => a.lift = Some(value()?.parse().map_err(|_| "--lift needs a number".to_string())?),
             "--jump" => a.jump.push(value()?.parse().map_err(|_| "--jump needs an update number".to_string())?),
             "--turn" => {
@@ -518,6 +522,8 @@ Showing things:
   --corners on|off           bottom bar's corner panels at the window's edges (default off; F6)
 
 Used mostly for debugging:
+  --dev-keys                 helper keys: F flying camera, G / B lift Connor, H hidden objects,
+                             U ground view (F then no longer draws or sheathes)
   --model <file>             show one model, e.g. --model smlchest.KQS
   --palette <file>           another palette for --model
   --frames <number>          close the window by itself after that many frames
@@ -780,7 +786,7 @@ fn main() -> ExitCode {
         Scene::Ground(Some(read)) => { app.insert_resource(world_build::object_light(read, &opts)); }
         Scene::Ground(None) => {} // The loading screen installs Daventry's lights when New is selected.
     }
-    keyboard_input::register(&mut app, &opts.game);
+    keyboard_input::register(&mut app, &opts.game, args.dev_keys);
     object_light::add(&mut app);
     building_light::add(&mut app);
     ground_haze::add(&mut app);
@@ -839,6 +845,7 @@ fn main() -> ExitCode {
                 .insert_resource(door_view::AiOff(args.no_ai))
                 .insert_resource(door_view::GodStart(args.god))
                 .insert_resource(gui_view::KeyAt(args.key))
+                .init_resource::<gui_view::HealingSlot>()
                 // Game logic at the original's 15 updates per second
                 // (docs/DESIGN.md, M2 "Physics rate").
                 .insert_resource(Time::<Fixed>::from_hz(kq8_core::UPDATES_PER_SECOND))

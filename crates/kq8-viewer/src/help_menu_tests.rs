@@ -94,7 +94,7 @@ fn help_escape_main_return_and_game_time_wait_matrix() {
         .init_resource::<ButtonInput<KeyCode>>().init_resource::<ButtonInput<MouseButton>>()
         .init_resource::<KeyAt>().init_resource::<MenuRequest>().init_resource::<world_build::WorldChange>();
     app.insert_resource(gui_view::ScreenFrame([0., 0., 640., 480.]));
-    crate::keyboard_input::register(&mut app, &path);
+    crate::keyboard_input::register(&mut app, &path, false);
     app.world_mut().spawn((Window { resolution: [640, 480].into(), ..default() }, PrimaryWindow));
     {
         let mut change = app.world_mut().resource_mut::<world_build::WorldChange>();

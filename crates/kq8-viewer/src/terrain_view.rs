@@ -700,21 +700,24 @@ fn h_label_text(shown: bool) -> String {
     format!("Hidden objects: {} (H)", if shown { "SHOWN" } else { "hidden" })
 }
 
-pub fn setup_h_label(mut commands: Commands) {
-    commands.spawn((
-        Text::new(h_label_text(false)),
-        TextFont { font_size: FontSize::Px(16.0), ..default() },
-        TextColor(Color::WHITE),
-        Node { position_type: PositionType::Absolute, top: Val::Px(8.0), left: Val::Px(10.0), ..default() },
-        HLabel,
-    ));
-    commands.spawn((
-        Text::new(floor_label_text(0)),
-        TextFont { font_size: FontSize::Px(16.0), ..default() },
-        TextColor(Color::WHITE),
-        Node { position_type: PositionType::Absolute, top: Val::Px(30.0), left: Val::Px(10.0), ..default() },
-        FloorLabel,
-    ));
+pub fn setup_h_label(mut commands: Commands, keyboard: Res<crate::keyboard_input::Keyboard>) {
+    // Hints for keys that only work with `--dev-keys`.
+    if keyboard.dev_keys {
+        commands.spawn((
+            Text::new(h_label_text(false)),
+            TextFont { font_size: FontSize::Px(16.0), ..default() },
+            TextColor(Color::WHITE),
+            Node { position_type: PositionType::Absolute, top: Val::Px(8.0), left: Val::Px(10.0), ..default() },
+            HLabel,
+        ));
+        commands.spawn((
+            Text::new(floor_label_text(0)),
+            TextFont { font_size: FontSize::Px(16.0), ..default() },
+            TextColor(Color::WHITE),
+            Node { position_type: PositionType::Absolute, top: Val::Px(30.0), left: Val::Px(10.0), ..default() },
+            FloorLabel,
+        ));
+    }
     commands.spawn((
         Text::new(""),
         TextFont { font_size: FontSize::Px(16.0), ..default() },

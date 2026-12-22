@@ -1934,15 +1934,15 @@ pub enum CrosshairTarget {
 }
 
 impl DoorSim {
-    /// What a click along this line would act on, by the click's own
-    /// rules (`door_click_input`). Changes nothing.
-    pub fn crosshair_target(&self, origin: [f32; 3], dir: [f32; 3], connor: &ConnorSim, ctrl: bool,
+    /// What Attack or Interact along this line would act on, by the click's
+    /// own rules (`door_click_input`): an enemy the weapon out would aim
+    /// at, else what Interact meets. Changes nothing.
+    pub fn crosshair_target(&self, origin: [f32; 3], dir: [f32; 3], connor: &ConnorSim,
         objects: &[kq8_core::collide::BoxCollider], buildings: &[kq8_core::collide::BuildingCollider]) -> CrosshairTarget {
-        use kq8_core::weapons::{WorldClick, AIM_PICK, PLAIN_CLICK_BIT, SWING_PICK, TALK_PICK};
+        use kq8_core::weapons::{ClickAsk, WorldClick, AIM_PICK, PLAIN_CLICK_BIT, SWING_PICK, TALK_PICK};
         let w = &self.active.world;
         let blocked = connor.hands_off || connor.rock.is_some();
-        let action = w.world_click_action(ctrl, blocked);
-        let fights = match action {
+        let fights = match w.click_for(ClickAsk::Attack, blocked) {
             WorldClick::Blocked => return CrosshairTarget::Nothing,
             WorldClick::Swing => Some((SWING_PICK, SWING_PICK)),
             WorldClick::Shoot => Some((TALK_PICK, AIM_PICK)),
@@ -1952,8 +1952,9 @@ impl DoorSim {
             let friend = w.mask_pick(origin, dir, talk, objects, buildings)
                 .is_some_and(|h| h.character.is_some() && h.collision_type & PLAIN_CLICK_BIT != 0);
             if !friend {
-                return w.mask_pick(origin, dir, aim, objects, buildings).filter(|h| h.character.is_some())
-                    .map_or(CrosshairTarget::Nothing, |h| CrosshairTarget::Enemy(h.name));
+                if let Some(h) = w.mask_pick(origin, dir, aim, objects, buildings).filter(|h| h.character.is_some()) {
+                    return CrosshairTarget::Enemy(h.name);
+                }
             }
         }
         let walls = ClickBuildings { buildings, active: &self.active };
@@ -1974,6 +1975,9 @@ impl DoorSim {
 /// the ground is not tested), handled at the next update. `--aim NAME,N`
 /// does the same at update N with a line from the camera to the middle of
 /// NAME's box (a test option; `--click` skips the line).
+///
+/// While the Modern crosshair is up (M8 modern controls), Interact has its
+/// own key and the left button is Attack; both act at the crosshair.
 #[allow(clippy::too_many_arguments)]
 pub fn door_click_input(
     buttons: Res<ButtonInput<MouseButton>>,
@@ -1985,10 +1989,10 @@ pub fn door_click_input(
     mut aim: ResMut<AimAt>,
     cover: Res<crate::gui_view::GuiCover>,
     shared: Res<Shared>,
-    keys: Res<crate::keyboard_input::GameKeys>,
+    (keys, actions): (Res<crate::keyboard_input::GameKeys>, Res<crate::keyboard_input::Actions>),
     (objects, lookup): (Option<Res<crate::terrain_view::ObjectColliders>>, Option<Res<crate::terrain_view::GroundLookup>>),
     mut exit: MessageWriter<AppExit>,
-    modern: Option<Res<crate::modern_camera::ModernCamera>>,
+    (modern, mut gui): (Option<Res<crate::modern_camera::ModernCamera>>, Option<ResMut<crate::gui_view::Gui>>),
 ) {
     let Some(mut sim) = sim else { return };
     let crosshair = modern.as_ref().is_some_and(|m| m.captured());
@@ -2021,13 +2025,28 @@ pub fn door_click_input(
     } else {
         None
     };
-    if due.is_none() && !buttons.just_pressed(MouseButton::Left) {
+    let interact = due.is_none() && crosshair && actions.just_pressed(kq8_core::controls::Action::Interact);
+    if due.is_none() && !interact && !buttons.just_pressed(MouseButton::Left) {
         return;
     }
-    use kq8_core::weapons::WorldClick;
-    let ctrl = keys.change_cursor_held();
+    use kq8_core::weapons::{ClickAsk, WorldClick};
+    let ask = match (crosshair, interact) {
+        (true, true) => ClickAsk::Interact,
+        (true, false) => ClickAsk::Attack,
+        (false, _) => ClickAsk::Original { ctrl: keys.change_cursor_held() },
+    };
+    // M4 4c-2: a click on a shown panel is the interface's, not the world's.
+    let panel_at = |w: &Window, c: Vec2| {
+        let (x, y) = (c.x / w.width(), c.y / w.height());
+        cover.0.iter().find(|(_, [l, t, r, b])| x >= *l && x < *r && y >= *t && y < *b).map(|(n, _)| *n)
+    };
+    let on_panel = window.single().ok().filter(|_| due.is_none() && !crosshair).and_then(|w| panel_at(w, w.cursor_position()?));
+    // M8 modern controls rule 4: an item still being chosen is used now.
+    if let (Some(gui), None, None) = (gui.as_mut(), &due, on_panel) {
+        gui.use_pick(&mut sim.active.world, crate::gui_view::inventory_bar_owner(connor.as_deref()), true, "a click in the world");
+    }
     let blocked = connor.as_ref().is_some_and(|c| c.hands_off || c.rock.is_some() || matches!(c.walker.mode, kq8_core::connor::Mode::Dying | kq8_core::connor::Mode::Dead));
-    let action = sim.active.world.world_click_action(ctrl, blocked);
+    let action = sim.active.world.click_for(ask, blocked);
     if action == WorldClick::Blocked {
         return;
     }
@@ -2039,19 +2058,9 @@ pub fn door_click_input(
         WorldClick::Swing if swing_modifier.is_some() => Some(kq8_core::weapons::SWING_PICK),
         _ => None,
     };
-    // M4 4c-2: a click on a shown panel is the interface's, not the world's.
-    let panel_at = |w: &Window, c: Vec2| {
-        let (x, y) = (c.x / w.width(), c.y / w.height());
-        cover.0.iter().find(|(_, [l, t, r, b])| x >= *l && x < *r && y >= *t && y < *b).map(|(n, _)| *n)
-    };
-    if due.is_none() && !crosshair {
-        let on_panel = window.single().ok().and_then(|w| {
-            panel_at(w, w.cursor_position()?)
-        });
-        if let Some(panel) = on_panel {
-            sim.log.detail(format!("update {updates}: mouse click on the panel {panel}: not a world click"));
-            return;
-        }
+    if let Some(panel) = on_panel {
+        sim.log.detail(format!("update {updates}: mouse click on the panel {panel}: not a world click"));
+        return;
     }
     // Center clicks go through the same panel check and ray projection
     // as the mouse. Never send a world click if there is no usable pixel.
@@ -2068,7 +2077,7 @@ pub fn door_click_input(
         None
     };
     // talking.md rule 16: any click in the world counts, picked or not.
-    sim.world_clicks.push(if due.is_some() { "test --aim click".to_string() } else { "mouse click".to_string() });
+    sim.world_clicks.push(if due.is_some() { "test --aim click" } else if interact { "interact" } else { "mouse click" }.to_string());
     let Ok((camera, at)) = camera.single() else { return };
     // Bevy (x, y, z) = game (x, z, -y) / 100, so back: (x, -z, y) x 100.
     let to_game = |v: Vec3| [v.x, -v.z, v.y];
@@ -2191,7 +2200,7 @@ pub fn door_click_input(
             let Some(cursor) = at_cross.or_else(|| window.cursor_position()) else { return };
             let Ok(ray) = camera.viewport_to_world(at, cursor) else { return };
             (to_game(ray.origin * UNITS_PER_METRE), to_game(*ray.direction),
-                format!("{} at ({:.0}, {:.0}) px", if crosshair { "crosshair click" } else { "mouse click" }, cursor.x, cursor.y))
+                format!("{} at ({:.0}, {:.0}) px", if interact { "interact" } else if crosshair { "crosshair click" } else { "mouse click" }, cursor.x, cursor.y))
         }
     };
     // Modern camera (M8): nothing between it and Connor is meant.
@@ -2199,7 +2208,7 @@ pub fn door_click_input(
     let origin: [f32; 3] = std::array::from_fn(|k| origin[k] + dir[k] * skip);
     let walls = ClickBuildings { buildings: buildings.as_deref().map_or(&[][..], |b| &b.0[..]), active: &sim.active };
     let pick = sim.active.pick_line(origin, dir, &walls);
-    let from = format!("update {updates}: {how}{}: line from ({:.0}, {:.0}, {:.0})", if ctrl { " (Ctrl held)" } else { "" }, origin[0], origin[1], origin[2]);
+    let from = format!("update {updates}: {how}{}: line from ({:.0}, {:.0}, {:.0})", if ask == (ClickAsk::Original { ctrl: true }) { " (Ctrl held)" } else { "" }, origin[0], origin[1], origin[2]);
     let (line, picked, box_distance) = match pick {
         Pick::Seen { name, t } => (format!("{from} hits {name} first, at {t:.0} units (box)"), Some(name), Some(t)),
         Pick::Building { name, t, behind } => {
@@ -2355,7 +2364,13 @@ pub fn door_click_input(
         }
     }
     if let Some(name) = picked {
-        sim.pending.push((name, "mouse".into()));
+        // Interact with a rock in use: a target that takes rocks gets it by
+        // the rock's own rules, as a click there would; others refuse it.
+        let rock = interact && kq8_core::connor_inventory::hand(&mut sim.active.world)
+            .zip(connor.as_ref().map(|c| c.mover.position))
+            .is_some_and(|((_, kind), feet)| sim.active.world.rock_offer(&name, feet, &kind).is_some());
+        let how = if rock { "Rock" } else if interact { "interact" } else { "mouse" };
+        sim.pending.push((name, how.into()));
     }
     shared.log.lock().unwrap().summary(&line);
     sim.log.detail(line);

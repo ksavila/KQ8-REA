@@ -145,6 +145,27 @@ fn original_inventory_hud_binding_count_blink_render_and_dispatch_matrix() {
             render(&mut gui, panel, size, &specs);
         }
     }
+    // M8 modern controls: the selected healing slot gets a gold outline and
+    // nothing else in the bar changes.
+    {
+        let mut gui = app.world_mut().resource_mut::<Gui>();
+        let [l, t, r, b] = rect(&gui, Panel::Slots, "IDCTL_HEALTHBAR_1");
+        let (size, specs) = parts(&mut gui, Panel::Slots, 2500.0);
+        let plain = render(&mut gui, Panel::Slots, size, &specs);
+        gui.healing_mark = Some(0);
+        let (_, specs) = parts(&mut gui, Panel::Slots, 2500.0);
+        assert_eq!(text(&gui, Panel::Slots, &specs, "IDCTL_HEALTHBAR_1TEXT").as_deref(), Some("1"));
+        let marked = render(&mut gui, Panel::Slots, size, &specs);
+        gui.healing_mark = None;
+        let changed: Vec<_> = plain.chunks(4).zip(marked.chunks(4)).enumerate().filter(|(_, (a, b))| a != b)
+            .map(|(i, (_, new))| (i as i32 % size[0], i as i32 / size[0], new.to_vec())).collect();
+        println!("outline of [{l}, {t}, {r}, {b}] in {size:?}: {} pixels changed", changed.len());
+        assert!(changed.iter().all(|(x, y, new)| new[..] == [255, 209, 64, 255]
+            && (l..r).contains(x) && (t..b).contains(y)
+            && (*x < l + 2 || *x >= r - 2 || *y < t + 2 || *y >= b - 2)));
+        let whole = (4 * (r - l + b - t) - 16) as usize;
+        assert!(changed.len() * 10 >= whole * 9, "all four sides, but for the number: {} of {whole}", changed.len());
+    }
     // A retained zero-dose health item has neither its picture nor zero text.
     {
         let mut sim = app.world_mut().resource_mut::<DoorSim>();
@@ -175,5 +196,30 @@ fn original_inventory_hud_binding_count_blink_render_and_dispatch_matrix() {
     assert_eq!(app.world().resource::<DoorSim>().active.world.hand.as_deref(), Some(candle.as_str()));
     named(&mut app, "1"); // the now-empty health slot shares the clear action
     assert!(app.world().resource::<DoorSim>().active.world.hand.is_none());
+    // M8 modern controls: the item chosen with the wheel is outlined, stays
+    // in the strip while in use, and leaves it when the bar has gone.
+    {
+        let mut gui = app.world_mut().resource_mut::<Gui>();
+        let [l, t, r, b] = rect(&gui, Panel::Top, "IDCTL_INVBAR_QUEST1");
+        let look = |gui: &mut Gui, item: Option<&String>, pending| {
+            gui.pick = Some(QuestPick { item: item.cloned(), wait_ms: 0.0, pending });
+            let (size, specs) = parts(gui, Panel::Top, 2500.0);
+            (size[0], render(gui, Panel::Top, size, &specs))
+        };
+        let (_, plain) = look(&mut gui, None, true);
+        let (width, marked) = look(&mut gui, Some(&candle), true);
+        let changed: Vec<_> = plain.chunks(4).zip(marked.chunks(4)).enumerate().filter(|(_, (a, b))| a != b)
+            .map(|(i, (_, new))| (i as i32 % width, i as i32 / width, new.to_vec())).collect();
+        println!("outline of the chosen item [{l}, {t}, {r}, {b}]: {} pixels changed", changed.len());
+        assert!(!changed.is_empty() && changed.iter().all(|(x, y, new)| new[..] == [255, 209, 64, 255]
+            && (l..r).contains(x) && (t..b).contains(y)
+            && (*x < l + 2 || *x >= r - 2 || *y < t + 2 || *y >= b - 2)));
+        assert_eq!(look(&mut gui, Some(&candle), false).1, plain, "chosen but not in use: used up or refused");
+        gui.hand = Some(candle.clone());
+        assert_eq!(look(&mut gui, Some(&candle), false).1, marked, "in use: still shown and outlined");
+        gui.end_pick();
+        assert!(gui.strip().iter().all(|(n, _)| *n != candle), "then it leaves the strip, as in the original");
+        gui.hand = None;
+    }
     println!("HUD PASS: original tags/art CPU draw; empty counts; thresholds; shared phases; equipment identity; no count restart; held coins and named empty cells");
 }
