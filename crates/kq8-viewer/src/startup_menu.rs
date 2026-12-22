@@ -439,7 +439,7 @@ pub fn ordinary_launch(args: &[String]) -> bool {
     while let Some(flag) = iter.next() {
         match flag {
             "--game" | "--renderer" | "--sound" | "--light" | "--haze" | "--dynamic"
-            | "--corners" | "--palette" | "--display-profile" => {
+            | "--camera" | "--corners" | "--palette" | "--display-profile" => {
                 iter.next();
             }
             "--smooth" | "--windowed" | "--fullscreen" => {}
@@ -552,6 +552,8 @@ pub struct Menu {
 }
 
 impl Menu {
+    pub(crate) fn plays_movie(&self) -> bool { self.movie.is_some() }
+
     fn active_mask_frame(&self) -> Option<(&'static str, usize)> {
         if self.movie.is_some() || self.credits.is_some() || self.slot_page.is_some() {
             return None;
@@ -1213,7 +1215,7 @@ fn mouse_key(world: &mut World, key: Key) {
     };
     if settings != world.resource::<Preferences>().mouse {
         world.resource_mut::<Preferences>().mouse = settings;
-        log.lock().unwrap().summary(format!("mouse: camera sensitivity {}%",settings.camera_sensitivity_percent));
+        log.lock().unwrap().summary(format!("mouse: camera sensitivity {}%, style {}",settings.camera_sensitivity_percent,settings.camera_style.label()));
     }
     if action == mouse_menu::Action::Back {
         match world.resource_mut::<Preferences>().store() {

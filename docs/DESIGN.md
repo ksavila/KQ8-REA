@@ -1,5 +1,44 @@
 # Design
 
+## M8 modern third-person camera and crosshair (2026-12-22)
+
+Add a second camera style, **Modern**, beside the original one, now
+called **Classic**. Options > Mouse chooses between them. Classic stays
+exactly as recreated, because it is the reference for M7. Modern is the
+default for normal play. Timed test runs (`--frames`, `--updates`) use
+Classic unless `--camera modern` is given.
+
+How it works, in plain language:
+
+1. The original camera keeps running at 15 updates a second underneath.
+   Modern is a layer that replaces only what is drawn, on every drawn
+   frame. After each update the original camera is put where Modern is,
+   so cutscenes, saves and scripts start from the view the player sees.
+2. The view sits behind Connor's right shoulder. Moving the mouse turns
+   it, the wheel changes the distance, and C swings it behind him. Test
+   lines from Connor to the camera find walls and ground; the camera
+   moves in at once and eases back out.
+3. While looking around, the mouse pointer is hidden and held by the
+   window (captured). A left click then acts at the screen's centre,
+   through the same click rules as before. Objects between the camera
+   and Connor are skipped, since the player aims past him.
+4. The crosshair shows a dot; a ring appears for something usable (gold
+   in reach, grey too far) or an enemy (red, with a weapon ready).
+   An item in hand is shown beside it.
+5. Forward and the side keys move Connor relative to the view. Back
+   still steps backward, so he can retreat while facing an enemy.
+6. The pointer comes back for the map, menus and questions, when Z
+   brings up the bars, or with the middle mouse button.
+7. Modern steps aside for camera scenes set by scripts, conversations
+   with their own cameras, rope climbs, tile puzzles and first person.
+   It takes over again from wherever that view ended.
+
+Steps: core camera maths with unit tests; the viewer layer; clicks and
+crosshair; movement; the menu row. Check by unit tests, menu tests at both
+sizes and an automated run whose `modern-camera.log` records positions,
+wall contacts and crosshair targets. The feel of the camera and the
+crosshair's look need the user's eyes.
+
 ## Unattended M6 campaign checks (2026-12-13)
 
 Use a single PowerShell entry point to launch the existing automated

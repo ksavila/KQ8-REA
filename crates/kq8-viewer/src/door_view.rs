@@ -1923,6 +1923,52 @@ pub struct CharacterColliders {
     pub hits: Vec<String>,
 }
 
+/// What the Modern crosshair points at (M8).
+#[derive(Debug, Clone, PartialEq)]
+pub enum CrosshairTarget {
+    Nothing,
+    TooFar(String),
+    InReach(String),
+    /// A character the ready weapon would aim at.
+    Enemy(String),
+}
+
+impl DoorSim {
+    /// What a click along this line would act on, by the click's own
+    /// rules (`door_click_input`). Changes nothing.
+    pub fn crosshair_target(&self, origin: [f32; 3], dir: [f32; 3], connor: &ConnorSim, ctrl: bool,
+        objects: &[kq8_core::collide::BoxCollider], buildings: &[kq8_core::collide::BuildingCollider]) -> CrosshairTarget {
+        use kq8_core::weapons::{WorldClick, AIM_PICK, PLAIN_CLICK_BIT, SWING_PICK, TALK_PICK};
+        let w = &self.active.world;
+        let blocked = connor.hands_off || connor.rock.is_some();
+        let action = w.world_click_action(ctrl, blocked);
+        let fights = match action {
+            WorldClick::Blocked => return CrosshairTarget::Nothing,
+            WorldClick::Swing => Some((SWING_PICK, SWING_PICK)),
+            WorldClick::Shoot => Some((TALK_PICK, AIM_PICK)),
+            _ => None,
+        };
+        if let Some((talk, aim)) = fights {
+            let friend = w.mask_pick(origin, dir, talk, objects, buildings)
+                .is_some_and(|h| h.character.is_some() && h.collision_type & PLAIN_CLICK_BIT != 0);
+            if !friend {
+                return w.mask_pick(origin, dir, aim, objects, buildings).filter(|h| h.character.is_some())
+                    .map_or(CrosshairTarget::Nothing, |h| CrosshairTarget::Enemy(h.name));
+            }
+        }
+        let walls = ClickBuildings { buildings, active: &self.active };
+        let name = match self.active.pick_line(origin, dir, &walls) {
+            Pick::Seen { name, .. } | Pick::Building { name, .. } => name,
+            Pick::Nothing => return CrosshairTarget::Nothing,
+        };
+        match self.active.click_reach(&name, connor.mover.position, self.attack_dist) {
+            Some(true) => CrosshairTarget::InReach(name),
+            Some(false) => CrosshairTarget::TooFar(name),
+            None => CrosshairTarget::Nothing,
+        }
+    }
+}
+
 /// Left click: the click line from the camera through the mouse picks the
 /// nearest clickable box or clickable building (clicking.md rules 1-8;
 /// the ground is not tested), handled at the next update. `--aim NAME,N`
@@ -1942,8 +1988,10 @@ pub fn door_click_input(
     keys: Res<crate::keyboard_input::GameKeys>,
     (objects, lookup): (Option<Res<crate::terrain_view::ObjectColliders>>, Option<Res<crate::terrain_view::GroundLookup>>),
     mut exit: MessageWriter<AppExit>,
+    modern: Option<Res<crate::modern_camera::ModernCamera>>,
 ) {
     let Some(mut sim) = sim else { return };
+    let crosshair = modern.as_ref().is_some_and(|m| m.captured());
     let updates = sim.active.world.updates;
     let landmark = aim.landmark.as_ref().is_some_and(|route| updates >= route.update);
     let swing_modifier = aim
@@ -1996,7 +2044,7 @@ pub fn door_click_input(
         let (x, y) = (c.x / w.width(), c.y / w.height());
         cover.0.iter().find(|(_, [l, t, r, b])| x >= *l && x < *r && y >= *t && y < *b).map(|(n, _)| *n)
     };
-    if due.is_none() {
+    if due.is_none() && !crosshair {
         let on_panel = window.single().ok().and_then(|w| {
             panel_at(w, w.cursor_position()?)
         });
@@ -2139,11 +2187,16 @@ pub fn door_click_input(
         }
         (None, None) => {
             let Ok(window) = window.single() else { return };
-            let Some(cursor) = window.cursor_position() else { return };
+            let at_cross = camera.logical_viewport_rect().filter(|_| crosshair).map(|r| r.center());
+            let Some(cursor) = at_cross.or_else(|| window.cursor_position()) else { return };
             let Ok(ray) = camera.viewport_to_world(at, cursor) else { return };
-            (to_game(ray.origin * UNITS_PER_METRE), to_game(*ray.direction), format!("mouse click at ({:.0}, {:.0}) px", cursor.x, cursor.y))
+            (to_game(ray.origin * UNITS_PER_METRE), to_game(*ray.direction),
+                format!("{} at ({:.0}, {:.0}) px", if crosshair { "crosshair click" } else { "mouse click" }, cursor.x, cursor.y))
         }
     };
+    // Modern camera (M8): nothing between it and Connor is meant.
+    let skip = modern.as_ref().map_or(0.0, |m| m.pick_start());
+    let origin: [f32; 3] = std::array::from_fn(|k| origin[k] + dir[k] * skip);
     let walls = ClickBuildings { buildings: buildings.as_deref().map_or(&[][..], |b| &b.0[..]), active: &sim.active };
     let pick = sim.active.pick_line(origin, dir, &walls);
     let from = format!("update {updates}: {how}{}: line from ({:.0}, {:.0}, {:.0})", if ctrl { " (Ctrl held)" } else { "" }, origin[0], origin[1], origin[2]);

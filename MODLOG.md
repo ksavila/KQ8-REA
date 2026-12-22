@@ -1,5 +1,27 @@
 # MODLOG
 
+## 2026-12-22 — Modern third-person camera with a crosshair
+
+- Added a second camera style, Modern (the new default), beside the
+  original one (Classic): over the shoulder, turned by the mouse, wheel
+  zoom, kept out of walls, movement relative to the view. Options >
+  Mouse > Camera Style switches; `--camera modern|classic` overrides.
+- Clicks act at a crosshair, which shows whether the target is in reach,
+  too far or an enemy. The middle mouse button or Z frees the pointer.
+- Found and fixed while testing: each script that borrowed the camera
+  left the view tilted about 0.2 radians further down.
+- Checked: unit tests, the Mouse menu at both sizes, and automated runs
+  (movement, a wall, a scripted click, a sword hit, first person and
+  script handovers).
+- **Not tested:** real mouse feel, the crosshair's look, picking up an
+  item through the crosshair, conversations and Connor's body when a wall
+  pushes the camera very close.
+- Seen, not caused by this: three installed-data tests also fail without
+  the change. `change_view_while_drawing_the_crossbow_then_reload_mid_swap`
+  failed every time; `original_barren_hammer_dwarf_camera_fight` fails now
+  and then; in the crystal tomb route Connor sometimes dies on update 391
+  (3 of 8 runs without the change, 2 of 8 with it).
+
 ## 2026-12-14 — Verify the Normal campaign through its ending
 
 - Fixed the Temple 2 book cutscene and verified that the Light Key

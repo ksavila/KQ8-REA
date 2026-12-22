@@ -23,7 +23,8 @@ We aim to use [REA](https://github.com/morluto/rea) to help understand the origi
 - **Combat (M5):** Automated checks cover enemy attacks, elemental shots, deaths, drops and hazards. See the [combat audit](docs/m5-combat-completion-audit.md).
 - **Display (M8):** Windowed and fullscreen modes, seven aspect ratios, standard resolutions, a 15–120 Draw FPS cap and a live gameplay FPS counter are available.
 - **Graphics and menus (M8):** Anti-aliasing, anisotropic filtering, mouse sensitivity and clickable percentage sliders are available. Save and Load use their original menu colours.
-- **Keyboard:** W/S/D/A move, R toggles walk/run, Space jumps, Q switches weapons, C centers the camera, E toggles the cursor and Z opens the interface; saved bindings take precedence.
+- **Camera (M8):** A modern over-the-shoulder camera with an interaction crosshair is the default; the original camera remains under Options > Mouse. Its look and feel are not tested by hand.
+- **Keyboard:** W/S/D/A move, R toggles walk/run, Space jumps, Q switches weapons, C centers the camera, E toggles the cursor and Z opens the interface; with the modern camera, the middle mouse button frees the pointer; saved bindings take precedence.
 - **Current limits:** The game still updates at 15 Hz even when drawing faster. Fullscreen modes depend on the monitor; native ultrawide output and the higher drawing caps' visual feel are not tested.
 - **Campaign fixes** — Automated checks pass for the Swamp Hearing Horn, leaving the Prophet Tree, finishing the Temple 2 book scene and returning through the Temple 3 entrance with the Order Key. See the [Temple replay commands](scripts/m6-temples/README.md).
 - **More detail:** See the [current status](STATUS.md) and [completion plan](docs/DESIGN.md#kq8-rea-completion-plan-2026-11-05).

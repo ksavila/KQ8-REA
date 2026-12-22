@@ -13,6 +13,7 @@ pub mod modern_display;
 pub mod keyboard_menu;
 mod menu_layout;
 pub mod options_menu;
+pub mod orbit_camera;
 pub mod mouse_menu;
 pub mod save_menu;
 pub mod anim;

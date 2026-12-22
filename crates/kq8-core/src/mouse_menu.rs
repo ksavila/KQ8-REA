@@ -7,13 +7,30 @@ pub const MIN_PERCENT: u16 = 25;
 pub const MAX_PERCENT: u16 = 200;
 pub const STEP_PERCENT: u16 = 5;
 
+/// Modern: the over-the-shoulder view with a crosshair (ours). Classic: the
+/// original game's camera.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub enum CameraStyle { #[default] Modern, Classic }
+
+impl CameraStyle {
+    pub fn label(self) -> &'static str {
+        match self { Self::Modern => "Modern", Self::Classic => "Classic" }
+    }
+
+    pub fn other(self) -> Self {
+        match self { Self::Modern => Self::Classic, Self::Classic => Self::Modern }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct MouseSettings {
     pub camera_sensitivity_percent: u16,
+    #[serde(default)]
+    pub camera_style: CameraStyle,
 }
 
 impl Default for MouseSettings {
-    fn default() -> Self { Self { camera_sensitivity_percent: 100 } }
+    fn default() -> Self { Self { camera_sensitivity_percent: 100, camera_style: CameraStyle::Modern } }
 }
 
 impl MouseSettings {
@@ -26,7 +43,7 @@ impl MouseSettings {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Row { Sensitivity, Back }
+enum Row { Sensitivity, Style, Back }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Action { Stay, Back }
@@ -43,6 +60,7 @@ impl Screen {
         let mut layout = Layout::read(game, "Options.gui", "IDCTL_OPT_")?;
         layout.resize(art.size(),false);
         for key in ["BACKGROUND","OPTIONS","MUSICVOLUME_LABEL","MUSICVOLUME_VALUE",
+            "SFXVOLUME_LABEL","SFXVOLUME_VALUE",
             "BACKTOMAIN","CURSOR1","CURSOR2"] {
             if !layout.controls.contains_key(key) { return Err(format!("Options.gui lacks {key}")); }
         }
@@ -56,7 +74,8 @@ impl Screen {
             layout.draw(&mut out,art,key,key,layout.controls[key].rect,0,None);
         }
         for (key,caption) in [("OPTIONS","Mouse"),
-            ("MUSICVOLUME_LABEL","Camera Sensitivity")] {
+            ("MUSICVOLUME_LABEL","Camera Sensitivity"),
+            ("SFXVOLUME_LABEL","Camera Style")] {
             layout.draw(&mut out,art,key,key,layout.controls[key].rect,0,Some(caption));
         }
         out
@@ -90,15 +109,22 @@ impl Screen {
     pub fn input(&mut self, key: Key, settings: &mut MouseSettings) -> Action {
         match key {
             Key::Escape => return Action::Back,
-            Key::Up | Key::Down | Key::Tab => self.row = match self.row {
-                Row::Sensitivity => Row::Back, Row::Back => Row::Sensitivity,
+            Key::Down | Key::Tab => self.row = match self.row {
+                Row::Sensitivity => Row::Style, Row::Style => Row::Back, Row::Back => Row::Sensitivity,
+            },
+            Key::Up => self.row = match self.row {
+                Row::Sensitivity => Row::Back, Row::Style => Row::Sensitivity, Row::Back => Row::Style,
             },
             Key::Click(x,y) => {
                 let label = self.layout.controls["MUSICVOLUME_LABEL"].rect;
                 let value = self.layout.controls["MUSICVOLUME_VALUE"].rect;
                 let back = self.layout.controls["BACKTOMAIN"].rect;
                 if Self::hit(back,x,y) { self.row = Row::Back; return Action::Back; }
-                if Self::hit(label,x,y) || Self::hit(value,x,y) {
+                if ["SFXVOLUME_LABEL","SFXVOLUME_VALUE"].iter()
+                    .any(|key| Self::hit(self.layout.controls[*key].rect,x,y)) {
+                    self.row = Row::Style;
+                    settings.camera_style = settings.camera_style.other();
+                } else if Self::hit(label,x,y) || Self::hit(value,x,y) {
                     self.row = Row::Sensitivity;
                     self.dragging = Self::hit(value,x,y);
                     if self.dragging { self.set_x(x,settings); }
@@ -113,6 +139,9 @@ impl Screen {
             Key::Right if self.row == Row::Sensitivity => {
                 settings.camera_sensitivity_percent = settings.camera_sensitivity_percent
                     .saturating_add(STEP_PERCENT).min(MAX_PERCENT);
+            }
+            Key::Left | Key::Right | Key::Enter if self.row == Row::Style => {
+                settings.camera_style = settings.camera_style.other();
             }
             Key::Enter if self.row == Row::Back => return Action::Back,
             _ => {}
@@ -131,8 +160,10 @@ impl Screen {
         self.layout.draw(&mut out,art,key,key,[l+position,t,l+position+10,b],1,None);
         self.layout.draw_slider_percent(&mut out,art,"MUSICVOLUME_LABEL",
             [l,t,r,b],settings.camera_sensitivity_percent);
+        self.layout.draw(&mut out,art,"SFXVOLUME_LABEL","SFXVOLUME_LABEL",
+            self.layout.controls["SFXVOLUME_VALUE"].rect,0,Some(settings.camera_style.label()));
         let selected = self.layout.controls[match self.row {
-            Row::Sensitivity => "MUSICVOLUME_LABEL", Row::Back => "BACKTOMAIN",
+            Row::Sensitivity => "MUSICVOLUME_LABEL", Row::Style => "SFXVOLUME_LABEL", Row::Back => "BACKTOMAIN",
         }].rect;
         for key in ["CURSOR1","CURSOR2"] {
             let [cl,ct,cr,cb] = self.layout.controls[key].rect;
@@ -172,7 +203,7 @@ mod tests {
                 }
             }}
             assert!(visible > 0,"current percentage must be visible");
-            let changed_text = page.render(MouseSettings { camera_sensitivity_percent: 200 },&art,0);
+            let changed_text = page.render(MouseSettings { camera_sensitivity_percent: 200, ..Default::default() },&art,0);
             assert!((t..b).any(|y| (percent_rect[0]..percent_rect[2]).any(|x|
                 canvas.at(x as u32,y as u32) != changed_text.at(x as u32,y as u32))),
                 "the percentage must update beside the bar");
@@ -199,10 +230,47 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires KQ8_GAME_DIR"]
+    fn camera_style_row_is_drawn_and_switches_by_keyboard_and_mouse_at_both_sizes() {
+        let game = std::env::var_os("KQ8_GAME_DIR").expect("set KQ8_GAME_DIR");
+        let game = Path::new(&game);
+        let mut art = Art::open(game).unwrap();
+        for high in [false,true] {
+            art.resize(high);
+            let mut page = Screen::open(game,&art).unwrap();
+            let mut settings = MouseSettings::default();
+            assert_eq!(settings.camera_style,CameraStyle::Modern);
+            page.input(Key::Down,&mut settings);
+            let modern = page.render(settings,&art,0);
+            page.input(Key::Enter,&mut settings);
+            assert_eq!(settings.camera_style,CameraStyle::Classic);
+            let classic = page.render(settings,&art,0);
+            let [l,t,r,b] = page.layout.controls["SFXVOLUME_VALUE"].rect;
+            let differs = |a: &Canvas,b2: &Canvas,x: i32,y: i32| a.at(x as u32,y as u32) != b2.at(x as u32,y as u32);
+            assert!((t..b).any(|y| (l..r).any(|x| differs(&modern,&classic,x,y))),"the style name must change");
+            // Both names fit: nothing is drawn against the box's edges.
+            for page_image in [&modern,&classic] {
+                assert!((t..b).all(|y| !differs(page_image,&page.background,l,y) && !differs(page_image,&page.background,r-1,y)));
+            }
+            page.input(Key::Click(l+2,(t+b)/2),&mut settings);
+            assert_eq!(settings.camera_style,CameraStyle::Modern);
+            assert_eq!(settings.camera_sensitivity_percent,100);
+            page.input(Key::Down,&mut settings);
+            assert_eq!(page.input(Key::Enter,&mut settings),Action::Back);
+        }
+    }
+
+    #[test]
+    fn a_mouse_file_from_before_the_style_row_still_loads() {
+        let old: MouseSettings = serde_json::from_str(r#"{"camera_sensitivity_percent":135}"#).unwrap();
+        assert_eq!(old,MouseSettings { camera_sensitivity_percent: 135, camera_style: CameraStyle::Modern });
+    }
+
+    #[test]
     fn default_gain_is_twenty_five_percent_faster_and_limits_are_valid() {
         assert_eq!(MouseSettings::default().camera_gain(),1.25);
-        assert_eq!(MouseSettings { camera_sensitivity_percent: MIN_PERCENT }.camera_gain(),0.3125);
-        assert_eq!(MouseSettings { camera_sensitivity_percent: MAX_PERCENT }.camera_gain(),2.5);
-        assert!(!MouseSettings { camera_sensitivity_percent: 0 }.valid());
+        assert_eq!(MouseSettings { camera_sensitivity_percent: MIN_PERCENT, ..Default::default() }.camera_gain(),0.3125);
+        assert_eq!(MouseSettings { camera_sensitivity_percent: MAX_PERCENT, ..Default::default() }.camera_gain(),2.5);
+        assert!(!MouseSettings { camera_sensitivity_percent: 0, ..Default::default() }.valid());
     }
 }

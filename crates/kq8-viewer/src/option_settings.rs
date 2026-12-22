@@ -280,7 +280,7 @@ mod tests {
     fn mouse_camera_preference_saves_separately_and_loads_with_validation() {
         let game = Path::new(".");
         let mut preferences = Preferences::isolated_for_test(game,Settings::default());
-        preferences.mouse = MouseSettings { camera_sensitivity_percent: 135 };
+        preferences.mouse = MouseSettings { camera_sensitivity_percent: 135, ..Default::default() };
         preferences.store().unwrap();
         assert!(!preferences.path.exists(),"mouse sensitivity must not write Options.cs");
         let bytes = std::fs::read(&preferences.mouse_path).unwrap();
@@ -288,8 +288,8 @@ mod tests {
         assert_eq!(read_mouse(&preferences.mouse_path),preferences.mouse);
         std::fs::write(&preferences.mouse_path,b"{\"camera_sensitivity_percent\":203}").unwrap();
         assert_eq!(read_mouse(&preferences.mouse_path),MouseSettings::default());
-        assert!(!MouseSettings { camera_sensitivity_percent: 0 }.valid());
-        assert!(!MouseSettings { camera_sensitivity_percent: 203 }.valid());
+        assert!(!MouseSettings { camera_sensitivity_percent: 0, ..Default::default() }.valid());
+        assert!(!MouseSettings { camera_sensitivity_percent: 203, ..Default::default() }.valid());
         std::fs::remove_file(&preferences.mouse_path).unwrap();
     }
 

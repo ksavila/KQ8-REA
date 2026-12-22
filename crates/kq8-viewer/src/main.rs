@@ -67,6 +67,7 @@ mod draw_distance;
 mod effects_view;
 mod fps_hud;
 mod game_camera;
+mod modern_camera;
 mod ground_haze;
 mod ground_anim_view;
 mod gui_view;
@@ -215,6 +216,8 @@ struct Args {
     dynamic: Option<bool>,
     /// `--smooth` (ours; DESIGN S-1): smooth animation on; without it, off.
     smooth: bool,
+    /// `--camera modern|classic`: instead of the saved style (M8).
+    camera: Option<kq8_core::mouse_menu::CameraStyle>,
     /// `--sound on|off`: open the sound card (default on); off still runs
     /// the sound rules and `sound.log` (M3 3h-2).
     sound: bool,
@@ -261,6 +264,7 @@ fn parse_args() -> Result<Args, String> {
         presentation: Default::default(),
         dynamic: None,
         smooth: false,
+        camera: None,
         sound: true,
     };
     let mut it = std::env::args().skip(1);
@@ -400,6 +404,14 @@ fn parse_args() -> Result<Args, String> {
             "--display-profile" => a.display_profile = graphics_runtime::Profile::parse(&value()?)?,
             "--windowed" => a.presentation = graphics_runtime::Presentation::Windowed,
             "--fullscreen" => a.presentation = graphics_runtime::Presentation::Fullscreen,
+            "--camera" => {
+                use kq8_core::mouse_menu::CameraStyle;
+                a.camera = Some(match value()?.to_ascii_lowercase().as_str() {
+                    "modern" => CameraStyle::Modern,
+                    "classic" => CameraStyle::Classic,
+                    v => return Err(format!("--camera needs modern or classic, not '{v}'")),
+                })
+            }
             "--sound" => {
                 a.sound = match value()?.as_str() {
                     "on" => true,
@@ -497,6 +509,7 @@ Showing things:
   --fullscreen              use the selected exclusive fullscreen resolution
   --windowed                use the selected windowed resolution (fresh install: 640x480)
   --game <folder>            where the game is (default MASK; or KQ8_GAME_DIR)
+  --camera modern|classic    camera style, instead of the saved one (timed tests: classic)
   --sound on|off             play sound through the sound card (default on)
   --light x1|x2|off          light of the ground and objects at the start (default x1; F7)
   --dynamic on|off           dynamic lights, instead of what Options.cs says
@@ -801,6 +814,11 @@ fn main() -> ExitCode {
                 app.add_systems(Startup, world_build::build_pending);
             }
             app.insert_resource(Settings { frame_limit: args.frames, update_limit: args.updates, started, last_report: Instant::now(), radius: 0.0 })
+                .insert_resource(modern_camera::ModernCamera::new(args.camera, !interactive_draw_cap))
+                .add_systems(world_build::BuildWorld, modern_camera::setup)
+                .add_systems(Update, modern_camera::input.before(game_camera::camera_input).run_if(world_build::running))
+                .add_systems(Update, (modern_camera::draw, modern_camera::draw_crosshair).chain().after(game_camera::camera_draw).before(terrain_view::toggle_markers).run_if(world_build::running))
+                .add_systems(Update, modern_camera::release.run_if(not(world_build::running)))
                 .insert_resource(connor_view::StartLift(args.lift))
                 .insert_resource(connor_view::HoldIntent(args.hold))
                 .insert_resource(args.route)

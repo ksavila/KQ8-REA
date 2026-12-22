@@ -1383,6 +1383,13 @@ impl Gui {
     /// `magic-map.md` rule 30 (M6 6d-3): the map key or a left click on
     /// the mini-map toggles the window, only if the map is active; nothing
     /// else is checked (not handsOff, not a conversation).
+    /// The key that shows and hides the bars was pressed this frame.
+    pub fn bar_key_pressed(&self, keys: &ButtonInput<KeyCode>) -> bool {
+        self.space_key.is_some_and(|k| keys.just_pressed(k))
+    }
+
+    pub fn holds_item(&self) -> bool { self.hand.is_some() }
+
     fn toggle_map(&mut self, how: &str) {
         if self.map.as_ref().is_some_and(|m| m.active) {
             self.panels.toggle_map(&format!("{how} (magic-map.md rule 30)"));
@@ -1935,7 +1942,7 @@ pub fn gui_draw(
     mut caption: ResMut<CaptionPlace>,
     frame: Res<ScreenFrame>,
     mut status_at: Local<Option<[i32; 4]>>,
-    (mut drag, change, mut seen, mut menu): (ResMut<MapDrag>, Res<crate::world_build::WorldChange>, Local<u64>, ResMut<crate::startup_menu::MenuRequest>),
+    (mut drag, change, mut seen, mut menu, modern): (ResMut<MapDrag>, Res<crate::world_build::WorldChange>, Local<u64>, ResMut<crate::startup_menu::MenuRequest>, Option<Res<crate::modern_camera::ModernCamera>>),
 ) {
     // A new world's panels (M6 6e-2): the status icons are placed again.
     if crate::world_build::new_world(&change, &mut seen) {
@@ -2120,10 +2127,14 @@ pub fn gui_draw(
     }
     cover.0 = covered;
     // The pointer: on the screen's 800 x 600 (or 640 x 480).
-    if let Ok(window) = window.single() {
+    // Modern camera (M8): behind the crosshair there is no pointer.
+    let crosshair = modern.is_some_and(|m| m.captured());
+    if crosshair {
+        follow_top_bar_pointer(&mut gui.panels, &gui.pointer, false, true, false);
+    } else if let Ok(window) = window.single() {
         follow_top_bar_window(&mut gui.panels, &gui.pointer, window, buttons.pressed(MouseButton::Right));
     }
-    let pointer = window.single().ok().and_then(|w| w.cursor_position());
+    let pointer = window.single().ok().filter(|_| !crosshair).and_then(|w| w.cursor_position());
     if let Some(c) = pointer {
         let (x, y) = ((c.x - fl) / k, (c.y - ft) / k);
         // inventory.md rules 6, 9, 10: clicks on the bars.

@@ -415,6 +415,30 @@ measures reach to its box in the building's own axes (Q75).
 
 ## The camera
 
+Options > Mouse > Camera Style chooses **Modern** (default) or **Classic**.
+Timed test runs use Classic unless `--camera modern` is given.
+
+### Modern (M8, not in the original)
+
+- **View:** over Connor's right shoulder. The mouse turns it, the wheel
+  zooms, C swings it behind him. Walls, ground and closed doors bring it
+  closer.
+- **Movement:** forward and the side keys go where the view points; back
+  steps backward while facing forward.
+- **Crosshair:** a left click acts at the middle of the view. A gold ring
+  marks something in reach, grey something too far, red an enemy while a
+  weapon is ready. An item in hand is shown beside it.
+- **Pointer:** comes back for menus, questions and the map, when Z shows
+  the bars, or with the middle mouse button. The right button then still
+  drags the view.
+- **Stepping aside:** scripted camera scenes, conversations with their
+  own cameras and first person use the original views.
+- Checked by automated runs (`modern-camera.log`). The feel, the
+  crosshair's look and Connor's body when a wall pushes the camera very
+  close are **not tested** by eye.
+
+### Classic
+
 Follows Connor like the original's: it trails behind him, keeps above the
 ground, and can be swung, zoomed and tilted. It doesn't go through walls,
 closed doors or hills: when a building gets between it and Connor it
@@ -1295,6 +1319,8 @@ repeated and checked in the logs. They do not change the game's rules.
   automatic turn it does not turn him again (as a held key in the
   original).
 - `--jump N`: press Jump once, before update N + 1 (repeatable).
+
+- `--camera modern|classic`: the camera style, instead of the saved one.
 
 ### Clicking and items (ground view only)
 

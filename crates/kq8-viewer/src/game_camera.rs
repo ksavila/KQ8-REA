@@ -91,6 +91,13 @@ pub fn view_blockers<'a>(
     }
 }
 
+impl Blockers<'_> {
+    /// The building whose solid `p` is in (for logs).
+    pub fn inside_building(&self, p: [f32; 3]) -> Option<String> {
+        self.buildings.iter().find(|b| b.solid_at(p)).map(|b| b.name.clone())
+    }
+}
+
 /// Which camera draws the view: the game camera or the free one.
 #[derive(Resource)]
 pub struct CameraChoice {
@@ -154,7 +161,45 @@ impl ViewBlockers for CutScene<'_> {
     fn surface_hit(&self, from: [f32; 3], to: [f32; 3]) -> Option<[f32; 3]> { (self.surface_line)(from,to) }
 }
 
+/// For the Modern camera (M8, `modern_camera`).
 impl GameCam {
+    /// Nothing scripted, no other view and no puzzle needs this camera.
+    pub fn free_for_modern(&self) -> bool {
+        self.following && self.places && self.aims && !self.cam.hold
+            && self.flight.is_none() && self.around.is_none() && self.first_person.is_none()
+            && !self.pending.contains(&"start (stand-in)")
+    }
+
+    #[cfg(test)]
+    pub(crate) fn started_for_test(&mut self) { self.pending.clear(); }
+
+    /// The view after the last update: position, tilt, heading.
+    pub fn drawn(&self) -> ([f32; 3], f32, f32) { self.current }
+
+    /// The farthest a script lets the camera go here.
+    pub fn farthest(&self) -> f32 { self.cam.range.1 }
+
+    pub fn centre_pressed(&self, keys: &ButtonInput<KeyCode>) -> bool { self.key_pressed(self.keys.reset, keys) }
+
+    /// Takes the Modern camera's place and view, so whatever comes next (a
+    /// cutscene, a save, Classic) starts from it. Returns the script
+    /// shake's angles; `None` (nothing changed) if a script just took over.
+    pub fn adopt(&mut self, eye: [f32; 3], tilt: f32, heading: f32) -> Option<[f32; 2]> {
+        if !self.free_for_modern() { return None; }
+        let [shaken_tilt, shaken_heading] = self.cam.offset_angles();
+        let shake = if self.shake.active() { [shaken_tilt - DEFAULT_TILT, shaken_heading] } else { [0.0; 2] };
+        self.cam.position = eye;
+        self.cam.placed();
+        self.cam.swing = None;
+        self.cam.heading = wrap(heading);
+        self.cam.view_tilt = tilt;
+        self.cam.heading_state = kq8_core::camera::HeadingState::Idle;
+        self.cam.turn_back = false;
+        self.view = View { tilt, heading: self.cam.heading, roll: 0.0, locked: false };
+        self.current = (eye, tilt, self.cam.heading);
+        Some(shake)
+    }
+
     /// The camera's position after the last update (game units).
     pub fn position(&self) -> [f32; 3] {
         if self.first_person.is_some() { self.current.0 } else { self.cam.position }
@@ -832,6 +877,7 @@ pub fn camera_input(
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     shared: Res<Shared>,
     map_drag: Res<crate::gui_view::MapDrag>,
+    modern: Option<Res<crate::modern_camera::ModernCamera>>,
 ) {
     let Some(mut game) = game else { return };
     game.update_input_reset(&keys, &buttons);
@@ -861,7 +907,9 @@ pub fn camera_input(
     // The mouse's own movement (not the cursor's place, so a drag doesn't
     // stop at the window's edge: our method) as a share of the window.
     // M6 6d-4: not while a drag that started on the magic map runs.
-    if let (true, Ok(w)) = (game.mouse_held(&buttons) && map_drag.0.is_none(), windows.single()) {
+    // The Modern camera has the mouse while it draws.
+    let modern = modern.is_some_and(|m| m.driving());
+    if let (true, Ok(w)) = (game.mouse_held(&buttons) && map_drag.0.is_none() && !modern, windows.single()) {
         let settings = mouse_settings.as_ref().map_or(
             kq8_core::mouse_menu::MouseSettings::default(),|settings|settings.mouse);
         game.mouse += camera_mouse_fraction(motion.delta,w,settings);
@@ -959,6 +1007,7 @@ pub fn camera_step(
     choice: Res<CameraChoice>,
     route_aim: Res<crate::door_view::AimAt>,
     shared: Res<Shared>,
+    modern: Option<ResMut<crate::modern_camera::ModernCamera>>,
 ) {
     let (Some(mut game), Some(sim), Some(lookup)) = (game, sim, lookup) else { return };
     let g = &mut *game;
@@ -1088,6 +1137,7 @@ pub fn camera_step(
         g.previous = g.current;
         g.glide_from = None;
     }
+    if let Some(mut modern) = modern { modern.hand_over(g); }
 }
 /// Draws the view from the game camera, blended between its last two
 /// updates: from its position, along its view heading and tilt.
@@ -1144,9 +1194,9 @@ mod sync_input_tests {
         let original = delta / Vec2::new(window.width(),window.height());
         assert_eq!(camera_mouse_fraction(delta,&window,MouseSettings::default()),original*1.25);
         assert_eq!(camera_mouse_fraction(delta,&window,
-            MouseSettings { camera_sensitivity_percent: 25 }),original*0.3125);
+            MouseSettings { camera_sensitivity_percent: 25, ..Default::default() }),original*0.3125);
         assert_eq!(camera_mouse_fraction(delta,&window,
-            MouseSettings { camera_sensitivity_percent: 200 }),original*2.5);
+            MouseSettings { camera_sensitivity_percent: 200, ..Default::default() }),original*2.5);
     }
 
     #[test]

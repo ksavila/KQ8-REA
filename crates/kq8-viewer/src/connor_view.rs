@@ -1963,7 +1963,34 @@ fn turn_key_event(sim: &mut ConnorSim, dir: i8, down: bool, what: &str, shared: 
     sim.log.detail(line);
 }
 
+/// Modern camera (M8, ours): the most Connor turns toward the way he is
+/// steered, radians per update (9 per second).
+const STEER_STEP: f32 = 9.0 / 15.0;
+
 impl ConnorSim {
+    /// Where he is drawn, `share` of the way through this update.
+    pub fn drawn_position(&self, share: f32) -> [f32; 3] {
+        let (a, b) = (self.previous.0, self.current.0);
+        std::array::from_fn(|k| a[k] + (b[k] - a[k]) * share)
+    }
+
+    /// Modern camera: the movement keys go by the view (`heading`), so the
+    /// turn keys become side steps. Only while he stands or moves freely;
+    /// a click's own turn is left to finish.
+    fn steer_by_view(&mut self, intent: &mut Intent, heading: f32) {
+        if self.hands_off || self.walker.mode != Mode::Free || self.choosing() || self.walker.animation_input_lock {
+            return;
+        }
+        let left = self.turn_keys.held_last().unwrap_or(0);
+        intent.turn = 0;
+        let Some((wanted, walk)) = kq8_core::orbit_camera::steer(heading, intent.forward, left) else { return };
+        intent.forward = walk;
+        if self.walker.auto.is_none() {
+            // Kept unwrapped: the drawing blends from the last heading.
+            self.walker.heading += kq8_core::connor_auto::wrap(wanted - self.walker.heading).clamp(-STEER_STEP, STEER_STEP);
+        }
+    }
+
     /// He can turn to face a listener (`talking.md` rule 7): in Wait,
     /// Move or the talk state.
     pub fn can_turn_to_listener(&self) -> bool {
@@ -3250,6 +3277,7 @@ pub fn connor_step(
     shared: Res<Shared>,
     mut characters: ResMut<crate::door_view::CharacterColliders>,
     mut doors: Option<ResMut<crate::door_view::DoorSim>>,
+    modern: Option<Res<crate::modern_camera::ModernCamera>>,
 ) {
     let (Some(mut sim), Some(lookup)) = (sim, lookup) else { return };
     let sim = &mut *sim;
@@ -3308,6 +3336,8 @@ pub fn connor_step(
     sim.scales_step(&mut intent);
     if sim.tile.is_some() || sim.secondary_tile.is_some() || sim.scales.is_some() {
         jump = false;
+    } else if let Some(heading) = modern.and_then(|m| m.steer_heading()) {
+        sim.steer_by_view(&mut intent, heading);
     }
     for l in choice_lines.into_iter().chain(tile_lines) {
         let l = format!("connor update {}: {l}", sim.updates);
