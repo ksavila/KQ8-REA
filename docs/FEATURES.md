@@ -456,6 +456,38 @@ Timed test runs use Classic unless `--camera modern` is given.
   wheel. Saved in `kq8-artifacts/controls.json`; deleting that file
   brings back the defaults. A key that one of the original thirteen
   actions already has stays theirs, and the page then shows None.
+- **Gamepad (Xbox layout):**
+
+  | Button | In play | On the map | In menus and questions |
+  | --- | --- | --- | --- |
+  | Left stick | walk, at any angle | pointer | pointer |
+  | Right stick | look | slide the map | |
+  | A | jump | click | press |
+  | B | open the inventory; hold to put the item in use back | close | back, or No |
+  | X | interact | | |
+  | Y | draw or sheathe | | |
+  | RT / LT | attack / power swing (hold) | zoom in / out | |
+  | LB / RB | previous / next healing item | page | |
+  | D-pad down | use the healing item | | choose |
+  | D-pad left / right | nothing | | choose |
+  | D-pad up | swap hand and ranged weapon | | choose |
+  | L3 / R3 | walk or run / centre the camera | | |
+  | View / Start | map / menu | close / menu | Start: back |
+
+  **Inventory:** B opens both bars, and the D-pad moves a white outline
+  over everything carried. A uses the item: a key item becomes the item in
+  use (or goes back) and the inventory closes; a healing item is used, a
+  weapon drawn; the mask opens the main menu. X has Connor describe it. B
+  closes the inventory. The game goes on meanwhile.
+
+  Pulling the left stick back turns Connor round; with a weapon out he
+  backs away instead. In menus A presses the row chosen with the D-pad, or
+  what the pointer is on after the stick moved it. The mouse sensitivity
+  also sets the right stick's speed. A new save without a name gets one.
+  In first person and script cameras X and RT click the middle of the view
+  and the right stick does nothing. The buttons can't be changed yet.
+  Checked with a made-up controller (`gamepad.log`); a real one is **not
+  tested**.
 - **Pointer:** comes back for menus, questions and the map, when Z shows
   the bars, or with the middle mouse button. The right button then still
   drags the view.

@@ -167,6 +167,8 @@ pub struct ConnorSim {
     /// The turn keys as events (M4 4a-7, `kq8_core::turn_keys`): the
     /// turn direction changes only on a key going down or up.
     pub turn_keys: kq8_core::turn_keys::TurnKeys,
+    /// The gamepad's stick, while he walks by the Modern camera's view (M8).
+    stick: Option<kq8_core::gamepad::Walk>,
     /// `--hold`'s turn key held now: its direction, 0 for none.
     hold_turn_down: i8,
     /// `--hold`'s run switch has been set (once, at the start).
@@ -1644,6 +1646,7 @@ pub fn spawn_connor(
         mouth: 0,
         jump_start_z: None,
         turn_keys: Default::default(),
+        stick: None,
         hold_turn_down: 0,
         hold_run_set: false,
         repeat: None,
@@ -1742,8 +1745,10 @@ pub fn connor_keys(
     mut jump_at: ResMut<JumpAt>,
     mut turn_at: ResMut<TurnAt>,
     lookup: Option<Res<GroundLookup>>,
+    pad: Option<Res<crate::gamepad_input::Pad>>,
 ) {
     let Some(mut sim) = sim else { return };
+    sim.stick = pad.and_then(|p| p.walk());
     if let (Some([x, y, heading]), Some(lookup)) = (start_at.0, &lookup) {
         start_at.0 = None;
         let line = match lookup.0.floor_at(x, y) {
@@ -1990,7 +1995,8 @@ impl ConnorSim {
         }
         let left = self.turn_keys.held_last().unwrap_or(0);
         intent.turn = 0;
-        let Some((wanted, walk)) = kq8_core::orbit_camera::steer(heading, intent.forward, left) else { return };
+        let stick = self.stick.filter(|_| intent.forward != 0).map(|s| kq8_core::orbit_camera::steer_to(heading, s.angle, s.back));
+        let Some((wanted, walk)) = stick.or_else(|| kq8_core::orbit_camera::steer(heading, intent.forward, left)) else { return };
         intent.forward = walk;
         if self.walker.auto.is_none() {
             // Kept unwrapped: the drawing blends from the last heading.

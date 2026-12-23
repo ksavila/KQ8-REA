@@ -116,6 +116,7 @@ pub fn input(
     mut window: Query<(&mut Window, &mut CursorOptions), With<PrimaryWindow>>,
     camera: Query<&Transform, With<Camera3d>>,
     (change, mut seen): (Res<crate::world_build::WorldChange>, Local<u64>),
+    pad: Option<Res<crate::gamepad_input::Pad>>,
 ) {
     let m = &mut *modern;
     let fresh = crate::world_build::new_world(&change, &mut seen);
@@ -148,6 +149,8 @@ pub fn input(
         if gui.bar_key_pressed(&keys) { m.pointer_free = !gui.panels.bottom_shown(); }
     }
     if buttons.just_pressed(MouseButton::Middle) { m.pointer_free = !m.pointer_free; }
+    // A gamepad has no use for a free pointer in play.
+    if pad.as_ref().is_some_and(|p| p.touched()) { m.pointer_free = false; }
     let map = gui.as_ref().is_some_and(|g| g.panels.shown(kq8_core::panels::Panel::Map));
     let Ok((mut window, mut cursor)) = window.single_mut() else { return };
     let captured = m.driving && !m.pointer_free && !map && (window.focused || m.unattended);
@@ -173,6 +176,7 @@ pub fn input(
         let share = motion.delta / window.height().max(1.0) * mouse.camera_gain();
         m.rig.look(share.x, share.y);
     }
+    if let Some(look) = pad.map(|p| p.look()).filter(|_| m.captured) { m.rig.turn(look.x, look.y); }
     // The wheel alone chooses the item in use (`keyboard_input`).
     if m.captured && scroll.delta.y != 0.0 && keys.modify_held() {
         let notches = crate::keyboard_input::wheel_notches(&scroll).clamp(-5.0, 5.0);

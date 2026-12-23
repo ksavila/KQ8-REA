@@ -1,5 +1,69 @@
 # MODLOG
 
+## 2026-12-22 — Gamepad: the inventory chooses key items
+
+- B opens the inventory (both bars). There A uses the outlined item, as a
+  left click does, and X describes it, as a right click does. A was
+  "describe" in the entries below.
+- Taking a key item, coins, rope or a rock closes the inventory, so X can
+  use it in the world. Healing items and weapons leave it open.
+- D-pad left and right no longer change the key item in play; they do
+  nothing there now. LB, RB and D-pad down still handle healing items. The
+  keyboard and mouse are unchanged.
+- Checked: unit tests and real-game runs with the made-up controller: using
+  two mushrooms, taking and putting back a key item, opening the keep door
+  with the key, drawing and putting away the crossbow, the mask's menu, and
+  describing every slot. **Not tested:** a real controller, and taking the
+  rope or a rock with A.
+- To try it: `cargo play --world Daventry`, B, D-pad, then A or X.
+
+## 2026-12-22 — Gamepad: B opens the bars at once
+
+- Pressing B now brings up both bars straight away. Holding it for 0.35 s
+  puts the item in use back and closes the bars. This swaps the press and
+  the hold of the entry below.
+- Checked: unit tests and the real-game runs with the made-up controller.
+  **Not tested:** a real controller.
+- To try it: `cargo play --world Daventry` and press B.
+
+## 2026-12-22 — Gamepad: hear what an item is
+
+- Hold B: both bars come in with a white outline on a slot. The D-pad moves
+  it over everything carried, A makes Connor describe it, B ends it. It
+  uses the same code as the mouse's right click.
+- Covers the key items (more than seven scroll), coins, mask, armour, hand
+  weapon, crossbow, rope, rocks and all eight healing items. Empty slots
+  are passed over.
+- A short press of B still puts the item back, now when it is let go.
+- Checked: unit tests and a real-game run with the made-up controller that
+  described each kind of item above, with its voice file found. **Not
+  tested:** a real controller, and hearing the voices.
+- To try it: `cargo play --world Daventry`, hold B, then D-pad and A.
+
+## 2026-12-22 — Gamepad support
+
+- An Xbox controller plays the game with the Modern camera: left stick
+  walks at any angle, right stick looks, and every button has a job (table
+  in `docs/FEATURES.md`). With a weapon out, pulling the stick back backs
+  Connor away facing the enemy; without one he turns round.
+- Menus, questions and the map work without a mouse: D-pad and A, or the
+  left stick as a pointer; B goes back. The map slides with the right stick
+  and zooms with the triggers. A new save gets a name by itself ("Daventry 1").
+- No new library: the engine already contains a gamepad reader. Presses and
+  what they caused are in `kq8-artifacts/logs/gamepad.log`.
+- Test runs use a made-up controller (`--key pad:...`) and ignore a real one.
+- Checked: unit tests, and real-game runs with the made-up controller:
+  walking, looking, sword, a lock, first person, map, saving, the portal
+  question, the key page and closing a failed film's message. The older
+  control, menu and help tests still pass. **Not tested:** a real
+  controller, how the sticks feel, skipping a film while it plays, talking
+  to characters, ropes and puzzles, the map's Go button.
+- Seen, not caused by this: films don't play on this computer. The FFmpeg
+  on the PATH is from January 2023 and refuses an option the viewer uses.
+- Not included: changing the buttons, vibration, button names in help texts,
+  looking around in first person, hearing an item's description.
+- To try it: plug in the controller, then `cargo play --world Daventry`.
+
 ## 2026-12-22 — A menu page for the modern keys
 
 - Options > Keyboard has a tab, Modern Keys, for Interact, draw or

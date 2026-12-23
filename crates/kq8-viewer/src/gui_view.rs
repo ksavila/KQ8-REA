@@ -273,6 +273,8 @@ struct InvView {
 pub enum BarAction {
     /// A left (`true`) or right click on a control showing item `item`.
     Item { item: String, left: bool, how: String },
+    /// The gamepad on the mask: the main menu.
+    Mask,
     /// The quest strip's arrows (`inventory.md` rule 6).
     Scroll { by: i32, how: String },
     /// Keys 1-8 (`interface.md` rule 40), slot 0-7.
@@ -506,14 +508,16 @@ enum Spec {
     /// world's map (the mini-map), else the one shown (6d-6).
     Map { rect: [i32; 4], version: u64, view: [f64; 4], arrow: Option<(String, usize, [i32; 2])>, own: bool },
     /// Ours (M8 modern controls): the outline of the selected healing slot
-    /// and of the item being chosen.
-    Mark { rect: [i32; 4] },
+    /// and of the item being chosen, and the gamepad's in the bars.
+    Mark { rect: [i32; 4], rgb: [u8; 3] },
 }
 
 /// The selected slot's outline: its width in screen pixels, and the gold
 /// of the crosshair's ring.
 const MARK_WIDTH: i32 = 2;
 const MARK_COLOR: [u8; 3] = [255, 209, 64];
+/// The outline while the player looks through the bars.
+const LOOK_COLOR: [u8; 3] = [255, 255, 255];
 
 /// The healing slot chosen last (M8 modern controls); the shown selection
 /// is `kq8_core::healing::selected`. Kept from world to world.
@@ -532,6 +536,14 @@ struct QuestPick {
     wait_ms: f64,
     /// Not yet the item in use.
     pending: bool,
+}
+
+/// Looking through the bars with the gamepad (M8 gamepad rule 9).
+struct BarLook {
+    /// The outlined slot's control.
+    control: String,
+    /// The bottom bar was away and goes away again.
+    bottom_was_away: bool,
 }
 
 /// The panels and what they show.
@@ -594,6 +606,10 @@ pub struct Gui {
     /// The selected healing slot, drawn with an outline; the Modern style's.
     healing_mark: Option<usize>,
     pick: Option<QuestPick>,
+    /// The player looks through the bars with the gamepad.
+    look: Option<BarLook>,
+    /// The slot looked at last.
+    looked_at: String,
     /// A choice ended: the strip closes its gap without blinking.
     strip_moved: bool,
     /// Connor's stats events already sent (rule 24).
@@ -802,6 +818,8 @@ pub fn load_gui(game: &GameDir, region: &crate::load::World, main: &mut Log) -> 
         corners: false,
         healing_mark: None,
         pick: None,
+        look: None,
+        looked_at: String::new(),
         strip_moved: false,
         stats_events: None,
         hands_off: false,
@@ -922,7 +940,7 @@ impl Gui {
 
     fn blank(&self, control: &str) -> bool {
         // While the player chooses, every picture stays visible.
-        let choosing = self.pick.is_some() && (control.starts_with("IDCTL_INVBAR_QUEST")
+        let choosing = self.shows_held() && (control.starts_with("IDCTL_INVBAR_QUEST")
             || matches!(control, "IDCTL_INVBAR_GOLD" | "IDCTL_INVBAR_ROPE" | "IDCTL_INVBAR_ROCKS"));
         !choosing && self.blinks.get(control).is_some_and(|blink| blink.blank())
     }
@@ -952,7 +970,7 @@ impl Gui {
         }).collect();
         self.blinks.retain(|control, _| next.contains_key(control));
         // Choosing with the wheel only moves pictures along the strip.
-        let quiet = std::mem::take(&mut self.strip_moved) || self.pick.is_some();
+        let quiet = std::mem::take(&mut self.strip_moved) || self.shows_held();
         for (control, identity) in &next {
             if quiet && control.starts_with("IDCTL_INVBAR_QUEST") { continue; }
             if self.inventory_bindings.get(control) != Some(identity) {
@@ -980,7 +998,7 @@ impl Gui {
     /// closing the gap (`inventory.md` rule 7). While the player chooses
     /// all are shown, so the strip stands still under the outline.
     fn strip(&self) -> Vec<(String, Option<String>)> {
-        self.inv.quest.iter().filter(|(n, _)| self.pick.is_some() || self.hand.as_deref() != Some(n.as_str())).cloned().collect()
+        self.inv.quest.iter().filter(|(n, _)| self.shows_held() || self.hand.as_deref() != Some(n.as_str())).cloned().collect()
     }
 
     /// What item a control shows (for clicks): its name.
@@ -1060,7 +1078,8 @@ impl Gui {
                 Kind::Bitmap(p) => {
                     let default = self.tags.string(p.bitmap).map(str::to_string);
                     // On top of the picture, as on the healing slots below.
-                    if self.pick_mark().is_some_and(|m| self.item_at(&name, false).as_deref() == Some(m)) { out.push(Spec::Mark { rect }); }
+                    if self.look.as_ref().is_some_and(|look| look.control == name) { out.push(Spec::Mark { rect, rgb: LOOK_COLOR }); }
+                    if self.pick_mark().is_some_and(|m| self.item_at(&name, false).as_deref() == Some(m)) { out.push(Spec::Mark { rect, rgb: MARK_COLOR }); }
                     let file = if let Some(k) = slot(&SLOT_PICTURES) {
                         // Rule 34: the worn item's picture, else the empty one.
                         (!self.blank(&name)).then(|| self.slot_files[k].clone()).flatten()
@@ -1071,7 +1090,7 @@ impl Gui {
                         // Rules 38-39: a stack at 0 shows the empty picture.
                         let item = self.inv.slots.get(k - 1).cloned().flatten().filter(|(_, n, _)| *n > 0).map(|(n, _, f)| (n, f));
                         // On top of the slot's picture, under its number.
-                        if self.healing_mark == Some(k - 1) { out.push(Spec::Mark { rect }); }
+                        if self.healing_mark == Some(k - 1) { out.push(Spec::Mark { rect, rgb: MARK_COLOR }); }
                         self.shown_file(&name, &item)
                     } else {
                         match name.as_str() {
@@ -1345,10 +1364,10 @@ impl Gui {
                     let Some(Some(f)) = self.fonts.get(&font.to_ascii_lowercase()) else { continue };
                     pieces.push(Piece::Text { rect: *rect, font: f, justification: *justification, text: text.clone() });
                 }
-                Spec::Mark { rect: [l, t, r, b] } => {
+                Spec::Mark { rect: [l, t, r, b], rgb } => {
                     let (l, t, r, b, w) = (*l, *t, *r, *b, MARK_WIDTH);
                     for rect in [[l, t, r, t + w], [l, b - w, r, b], [l, t, l + w, b], [r - w, t, r, b]] {
-                        pieces.push(Piece::Fill { rect, rgb: MARK_COLOR });
+                        pieces.push(Piece::Fill { rect, rgb: *rgb });
                     }
                 }
                 Spec::Map { rect, view, arrow, own, .. } => {
@@ -1483,12 +1502,98 @@ impl Gui {
     /// The item the outline shows: the choice, while it is still waiting or
     /// in use.
     fn pick_mark(&self) -> Option<&str> {
+        // The open inventory shows which item is in use.
+        if self.look.is_some() { return self.hand.as_deref(); }
         let pick = self.pick.as_ref()?;
         pick.item.as_deref().filter(|item| pick.pending || self.hand.as_deref() == Some(*item))
     }
 
     fn end_pick(&mut self) {
         if self.pick.take().is_some() { self.strip_moved = true; }
+    }
+
+    /// The item in hand keeps its picture in the strip meanwhile.
+    fn shows_held(&self) -> bool { self.pick.is_some() || self.look.is_some() }
+
+    pub fn inventory_open(&self) -> bool { self.look.is_some() }
+
+    /// The slots of both bars with something in them, and their places on
+    /// the screen.
+    fn filled_slots(&self) -> Vec<(String, [f32; 4])> {
+        let mut out = Vec::new();
+        for p in [Panel::Top, Panel::BottomLeft, Panel::Slots, Panel::BottomRight] {
+            let Some(dialog) = self.control(p.layout_id()) else { continue };
+            let [x, y, ..] = dialog.rect;
+            for (c, [l, t, r, b]) in self.controls(dialog) {
+                let name = self.name_of(c);
+                let slot = matches!(c.kind, Kind::Bitmap(_)) && (name == "IDCTL_INVBAR_MASK" || inventory_picture_control(&name));
+                if slot && self.item_at(&name, false).is_some() {
+                    out.push((name, [l + x, t + y, r + x, b + y].map(|v| v as f32)));
+                }
+            }
+        }
+        out
+    }
+
+    /// M8 gamepad rule 9.
+    fn look_input(&mut self, input: Option<kq8_core::gamepad::Inventory>, actions: &mut Vec<BarAction>) {
+        use kq8_core::gamepad::{next_slot, Inventory};
+        if self.look.is_some() && (self.hands_off || !self.panels.bottom_shown() || self.panels.shown(Panel::Map)) {
+            self.end_look("something else took the screen");
+        }
+        if input == Some(Inventory::Open) && self.look.is_none() && !self.hands_off && self.popup.is_none() {
+            self.end_pick();
+            let bottom_was_away = !self.panels.bottom_shown();
+            if bottom_was_away { self.panels.set(kq8_core::panels::Group::Bottom, true, "gamepad: inventory opened"); }
+            self.look = Some(BarLook { control: self.looked_at.clone(), bottom_was_away });
+            let slots = self.filled_slots();
+            self.note(format!("gamepad: inventory opened: {slots:?}"));
+        }
+        if self.look.is_none() { return; }
+        self.panels.hold_top(true, "gamepad: inventory opened");
+        let slots = self.filled_slots();
+        // What was in the outlined slot may be gone.
+        let mut at = slots.iter().position(|(name, _)| self.look.as_ref().is_some_and(|look| look.control == *name))
+            .or_else(|| slots.iter().position(|(name, _)| name == "IDCTL_INVBAR_QUEST1")).unwrap_or(0);
+        match input {
+            Some(Inventory::Step(way)) => {
+                // The strip shows seven of the key items: at its ends it moves.
+                let here = slots.get(at).map_or("", |(name, _)| name.as_str());
+                let more = self.inv.quest.len().saturating_sub(7);
+                if here == "IDCTL_INVBAR_QUEST7" && way[0] > 0 && self.quest_first < more {
+                    self.quest_first += 1;
+                } else if here == "IDCTL_INVBAR_QUEST1" && way[0] < 0 && self.quest_first > 0 {
+                    self.quest_first -= 1;
+                } else {
+                    let places: Vec<_> = slots.iter().map(|(_, place)| *place).collect();
+                    at = next_slot(&places, at, way).unwrap_or(at);
+                }
+            }
+            Some(Inventory::Close) => return self.end_look("B"),
+            _ => {}
+        }
+        let Some((control, _)) = slots.get(at).cloned() else { return };
+        let item = self.item_at(&control, false);
+        if matches!(input, Some(Inventory::Step(_))) { self.note(format!("gamepad: outline on {control}: {item:?}")); }
+        match (input, item) {
+            // The mask is the menu's button, as for the mouse.
+            (Some(Inventory::Use), _) if control == "IDCTL_INVBAR_MASK" => actions.push(BarAction::Mask),
+            (Some(Inventory::Use), Some(item)) => actions.push(BarAction::Item { item, left: true, how: format!("gamepad: use {control}") }),
+            (Some(Inventory::Describe), Some(item)) => actions.push(BarAction::Item { item, left: false, how: format!("gamepad: describe {control}") }),
+            _ => {}
+        }
+        self.looked_at = control.clone();
+        if let Some(look) = &mut self.look { look.control = control; }
+    }
+
+    fn end_look(&mut self, why: &str) {
+        let Some(look) = self.look.take() else { return };
+        self.strip_moved = true;
+        self.note(format!("gamepad: inventory closed ({why})"));
+        self.panels.hold_top(false, "gamepad: inventory closed");
+        if look.bottom_was_away && self.panels.bottom_shown() {
+            self.panels.set(kq8_core::panels::Group::Bottom, false, "gamepad: inventory closed; it was away before");
+        }
     }
 
     /// M8 modern controls rule 4: each step moves the choice, brings the top
@@ -1684,6 +1789,7 @@ pub fn gui_step(
                 && !name.starts_with("popup:")
                 && !name.starts_with("physical:")
                 && !name.starts_with("physical-hold:")
+                && !name.starts_with("pad")
                 && (!name.to_ascii_lowercase().starts_with("menu-ready:") || route_ready)
         });
     key_at.0 = later;
@@ -1799,7 +1905,14 @@ pub fn gui_step(
             },
             BarAction::Item { item, left, how } => {
                 let result = kq8_core::connor_inventory::bar_click_with_owner(w, &item, left, gui.hands_off, owner, &how);
+                // An item taken is wanted in the world.
+                use kq8_core::connor_inventory::BarResult;
+                if matches!(result, BarResult::Hold | BarResult::PutBack) { gui.end_look("an item taken or put back"); }
                 apply_bar_result(&mut menu, result);
+            }
+            BarAction::Mask => {
+                let result = mask_control_result("IDCTL_INVBAR_MASK", true, gui.hands_off);
+                apply_bar_result(&mut menu, result.unwrap_or(kq8_core::connor_inventory::BarResult::Nothing));
             }
             BarAction::Empty { how } => {
                 let result = kq8_core::connor_inventory::empty_bar_click(w, gui.hands_off, &how);
@@ -1824,6 +1937,8 @@ pub fn gui_step(
     // Rule 15: handsOff going on or off.
     let hands_off = connor.as_ref().is_some_and(|c| c.hands_off);
     gui.hands_off = hands_off;
+    // Before the panels note what was shown.
+    if hands_off { gui.end_look("handsOff"); }
     // azriel-hammer.md rule 3 (M6 6b-3): the hammer throw's handsOff
     // leaves the panels as they are (STAND-IN, Q148 e); clicks on them are
     // still ignored (`gui.hands_off`).
@@ -1885,6 +2000,7 @@ pub fn gui_step(
             // M4 4e-3: interface.md rule 16 (built in 4c-2).
             kq8_core::active::GuiOrder::Conversation { start, at } => {
                 gui.note(format!("update {updates}: {at}"));
+                if start { gui.end_look("a conversation"); }
                 gui.panels.conversation(start);
             }
         }
@@ -2099,6 +2215,7 @@ pub fn gui_draw(
     mut status_at: Local<Option<[i32; 4]>>,
     (mut drag, change, mut seen, mut menu, modern): (ResMut<MapDrag>, Res<crate::world_build::WorldChange>, Local<u64>, ResMut<crate::startup_menu::MenuRequest>, Option<Res<crate::modern_camera::ModernCamera>>),
     (named, healing, connor): (Option<Res<Actions>>, Option<ResMut<HealingSlot>>, Option<Res<ConnorSim>>),
+    pad: Option<Res<crate::gamepad_input::Pad>>,
 ) {
     // A new world's panels (M6 6e-2): the status icons are placed again.
     if crate::world_build::new_world(&change, &mut seen) {
@@ -2134,6 +2251,7 @@ pub fn gui_draw(
             gui.quest_input(&named, modern, &sim.active.world, inventory_bar_owner(connor.as_deref()), time.delta_secs_f64() * 1000.0);
         }
     }
+    gui.look_input(pad.as_ref().and_then(|p| p.inventory()), &mut actions.0);
     gui.panels.update(time.delta_secs_f64() * 1000.0);
     if gui.pick.as_ref().is_some_and(|p| !p.pending) && !gui.panels.visible(Panel::Top) { gui.end_pick(); }
     // Flashes that have played out (rule 33: once).
@@ -2386,6 +2504,20 @@ pub fn gui_draw(
             }
         }
     }
+    // M8: the gamepad moves the map without a pointer.
+    if let (Some(pad), Some(sim)) = (pad, sim.as_mut()) {
+        let (page, slide, zoom) = pad.map();
+        if page != 0 {
+            let at = format!("update {}: gamepad", sim.active.world.updates);
+            sim.active.world.map_page(page, &at);
+        }
+        let w = &mut sim.active.world;
+        if let Some(m) = w.map.as_mut().filter(|_| slide != Vec2::ZERO || zoom != 0.0) {
+            map_drag_motion(&mut m.view, true, [0.0; 2], slide.to_array());
+            map_drag_motion(&mut m.view, false, [0.0; 2], [zoom, 0.0]);
+            w.map_view = m.view;
+        }
+    }
     if gui.panels.away(Panel::Map) < 1.0 {
         if let (Some(area), Some(arrow_size), Some(w)) = (gui.map_area_rect(), gui.map_arrow_size(), sim.as_mut().map(|s| &mut s.active.world)) {
             if let Some(m) = w.map.as_mut() {
@@ -2622,6 +2754,7 @@ pub fn popup_step(
     mut menu: ResMut<crate::startup_menu::MenuRequest>,
     mut preferences: ResMut<crate::option_settings::Preferences>,
     bindings: Res<crate::keyboard_input::Keyboard>,
+    pad: Option<Res<crate::gamepad_input::Pad>>,
 ) {
     let (Some(mut gui), Some(mut sim)) = (gui, sim) else {
         return;
@@ -2733,6 +2866,10 @@ pub fn popup_step(
         if keys.just_pressed(key) {
             pressed.push(word.into());
         }
+    }
+    // The gamepad's B: No to the question, or the help page's own button.
+    if pad.is_some_and(|p| p.dismissed()) {
+        pressed.push(if asking { "no" } else { "yes" }.into());
     }
     let mut win = window.single_mut().ok();
     let cursor = win.as_ref().and_then(|w| w.cursor_position());

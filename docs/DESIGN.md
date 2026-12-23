@@ -1,5 +1,88 @@
 # Design
 
+## M8 gamepad (planned and built 2026-12-22)
+
+Goal: play with an Xbox controller alone, with the Modern camera style.
+The buttons are those of the table in "M8 modern controls" below. Bevy, the
+engine under the viewer, already contains a gamepad reader (`gilrs`), so no
+new library is needed. Keyboard and mouse keep working at the same time.
+
+### How it works
+
+One system reads the controller before the rest of the input
+(`gamepad_input`; its rules are in `kq8_core::gamepad`) and turns buttons
+into what the game already understands: a named action, one of the thirteen
+original actions, the left mouse button or a menu key. What a button does
+depends on the **place** the player is in:
+
+| | Play | Map | Question or help | Menus | Films |
+| --- | --- | --- | --- | --- | --- |
+| Left stick | walk | pointer | pointer | pointer | |
+| Right stick | look | slide the map | | | |
+| A | jump | click | press | press | |
+| B | open the inventory; hold: put item back | close | no, or close | back | skip |
+| D-pad | up: swap, down: heal | | choose | choose | |
+| LB / RB | healing item | page | | | |
+| LT / RT | power / attack | zoom out / in | | | |
+| View | open the map | close | | | |
+| Start | menu | menu | menu | back | skip |
+
+### Rules
+
+1. **Dead zone.** Sticks at rest are never exactly in the middle, so the
+   first 24% of their travel counts as nothing. Triggers act from 40% and
+   let go below 25%.
+2. **Walking.** Connor walks the way the stick points in the view, at any
+   angle. Pulled toward the player he turns round and walks to the camera;
+   with a weapon out he backs away instead, still facing the enemy. The
+   stick does not change his speed: L3 switches walk and run.
+3. **Looking.** Speed grows with the square of the stick's travel, so small
+   movements aim finely. Options > Mouse > sensitivity scales it too.
+4. **Where the view is not the Modern camera's** (first person, rope,
+   puzzles, script cameras) the left stick is the four movement keys, RT
+   clicks at the middle of the view and X is hold-to-interact with a
+   click there. The right stick does nothing.
+5. **A presses what the player last pointed at:** the row chosen with the
+   D-pad, or whatever is under the pointer after the left stick moved it.
+   Sliders repeat while the D-pad is held.
+6. **One press does one thing.** A button held while the place changes does
+   nothing until it is let go, so A on a question does not also jump.
+7. **Saving** needs a name. A on a new slot without one types the world's
+   name and a number.
+8. Nothing is read while the window is not in front. Timed test runs ignore
+   a real controller and use a made-up one (`--key pad:...`), which enters
+   where the real one does.
+9. **The inventory** (the user's design, 2026-12-22) is both bars together.
+   B opens it with a white outline on a slot, and the D-pad moves the
+   outline over everything carried; empty slots are passed over.
+   - A is the original's left click: a key item, coins, rope or a rock
+     becomes the item in use, or goes back if it is in use already, and
+     the inventory closes. A healing item is used and a weapon drawn, and
+     it stays open. On the mask A opens the main menu.
+   - X is the original's right click: Connor describes the item.
+   - B closes it. A bottom bar that was away goes away again.
+
+   Both clicks go through the mouse's own code. The item in use keeps its
+   picture in the bar, outlined in gold. Play does not pause and the other
+   buttons do what they always do. The map, a conversation or a script
+   that takes the controls closes it too; after a menu or a help page it
+   is still open. Holding B for 0.35 s puts the item in use back without
+   choosing it. The D-pad's left and right do nothing outside the
+   inventory: key items are not needed in a fight, unlike healing items,
+   so only those keep a quick way (LB, RB and D-pad down).
+
+### Steps
+
+1. **Rules and reader:** the place, dead zones and buttons; `gamepad.log`
+   names the controller, each press and what it caused.
+2. **Play:** walking by the stick, looking, and all buttons.
+3. **Menus, questions and films.**
+4. **The map.**
+5. **The inventory** (rule 9).
+
+Left out for now: changing the buttons, vibration, button names in the
+help texts, and first person look.
+
 ## M8 modern controls: weapons, items and healing without a pointer (planned 2026-12-22)
 
 **Status: approved 2026-12-22; all six steps are built.** Goal: every action in play is one
@@ -46,13 +129,14 @@ from the key that causes it. New code asks for actions, never for keys.
 | Previous / next healing item | , and . | LB / RB |
 | Use the selected healing item | V | D-pad down |
 | Use healing item 1-8 directly | 1-8 | none |
-| Previous / next quest item | mouse wheel | D-pad left / right |
-| Put the held item back | X | B |
+| Previous / next quest item | mouse wheel | in the inventory |
+| Put the held item back | X | hold B |
 | Walk or run / centre camera | R / C | L3 / R3 |
 | Map / main menu | Tab / Escape | View / Start |
 | Camera distance | Shift + wheel | none |
 
-This uses all 16 usual gamepad buttons. First person has no button left.
+On the gamepad B opens the inventory ("M8 gamepad" rule 9), which leaves
+the D-pad's left and right free. First person has no button yet.
 
 ### Rules
 
@@ -132,10 +216,7 @@ the same works from cycling alone, with no pointer. Feel and looks need the user
 
 ### Left for the gamepad step
 
-Reading the gamepad; stick movement in any direction (keys give eight);
-the map's pages, Go button, pan and zoom, which are mouse only; hearing an
-item's description, a right click today. The help box already takes arrow
-keys and Enter; the other menus and questions still need checking.
+Done in "M8 gamepad" above.
 
 ## M8 modern third-person camera and crosshair (2026-12-22)
 

@@ -205,10 +205,12 @@ fn read_actions(
     map: Res<Keyboard>,
     keys: Res<GameKeys>,
     scroll: Res<AccumulatedMouseScroll>,
+    pad: Option<Res<crate::gamepad_input::Pad>>,
     mut part: Local<f32>,
     mut actions: ResMut<Actions>,
 ) {
     actions.0.clear();
+    if let Some(pad) = pad { actions.0.extend_from_slice(pad.actions()); }
     // A plain turn of the wheel chooses the item in use; with the power
     // key (Shift) it is the camera's. Fine wheels send parts of a notch.
     let turned = if keys.modify_held() { 0.0 } else { wheel_notches(&scroll) };
@@ -279,17 +281,20 @@ pub fn register(app: &mut App, game: &Path, dev_keys: bool) {
         .init_resource::<Actions>()
         .add_systems(
             PreUpdate,
-            (scripted_key, translate, read_actions, report_action_keys)
+            (crate::gamepad_input::read, scripted_key, translate, read_actions, report_action_keys)
                 .chain()
                 .after(bevy::input::InputSystems),
-        );
+        )
+        .add_systems(PreUpdate, crate::gamepad_input::script.before(bevy::input::InputSystems));
 }
 
-fn translate(raw: Res<ButtonInput<KeyCode>>, map: Res<Keyboard>, mut keys: ResMut<GameKeys>) {
+fn translate(raw: Res<ButtonInput<KeyCode>>, map: Res<Keyboard>, pad: Option<Res<crate::gamepad_input::Pad>>, mut keys: ResMut<GameKeys>) {
     // Retain the make/break semantics when both left and right modifiers
     // map to the same control, or a complete tap happens within one frame.
     let mut pressed: Vec<_> = raw.get_pressed().filter_map(|k| map.logical(*k)).collect();
     pressed.extend(keys.route_held.iter().copied());
+    // The gamepad's, whatever keys the player chose for these rows.
+    if let Some(pad) = &pad { pressed.extend(pad.rows().iter().filter_map(|row| physical(map.installed.0[*row]))); }
     let old: Vec<_> = keys.get_pressed().copied().collect();
     keys.original = map.installed;
     keys.buttons.clear();

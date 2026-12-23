@@ -371,6 +371,13 @@ impl Panels {
         self.top_pop = Some(POP_MS);
     }
 
+    /// Ours (M8 gamepad): the top bar stays while the player looks through
+    /// the bars; it goes up at the end.
+    pub fn hold_top(&mut self, on: bool, why: &str) {
+        if self.shown(Panel::Top) != on { self.set(Group::Top, on, why); }
+        self.top_pop = on.then_some(POP_MS);
+    }
+
     /// Whether the top bar is in its popped time (rule 12).
     pub fn top_popped(&self) -> bool {
         self.top_pop.is_some()

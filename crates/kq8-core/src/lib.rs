@@ -40,6 +40,7 @@ pub mod door;
 pub mod emitter;
 pub mod events;
 pub mod fight;
+pub mod gamepad;
 pub mod ground_anim;
 pub mod hazer;
 pub mod healing;

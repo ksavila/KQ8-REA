@@ -554,6 +554,21 @@ pub struct Menu {
 impl Menu {
     pub(crate) fn plays_movie(&self) -> bool { self.movie.is_some() }
 
+    /// What a gamepad's buttons do here (M8).
+    pub(crate) fn pad_place(&self) -> kq8_core::gamepad::Place {
+        use kq8_core::gamepad::Place;
+        if self.movie.is_some() { return Place::Film; }
+        Place::Menu { choosing_key: self.keyboard.as_ref().is_some_and(|k| k.capture) }
+    }
+
+    /// Types a name for a new save, for a player without a keyboard (M8).
+    pub(crate) fn name_new_save(&mut self, world: &str) -> Option<String> {
+        let number = self.slot_page.as_ref()?.0.unnamed_slot().filter(|_| self.typed.is_empty())?;
+        let name = format!("{world} {number}");
+        self.typed.extend(name.chars());
+        Some(name)
+    }
+
     fn active_mask_frame(&self) -> Option<(&'static str, usize)> {
         if self.movie.is_some() || self.credits.is_some() || self.slot_page.is_some() {
             return None;

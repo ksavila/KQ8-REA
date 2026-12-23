@@ -111,6 +111,13 @@ impl Screen {
         self.pressed = false;
     }
 
+    /// The new slot is selected and has no name yet: its number. A
+    /// controller has no letters, so the viewer types a name (M8).
+    pub fn unnamed_slot(&self) -> Option<usize> {
+        let new = self.mode == Mode::Save && self.prompt.is_none() && self.selected >= self.slots.len();
+        (new && self.name.trim().is_empty()).then_some(self.slots.len() + 1)
+    }
+
     fn activate(&mut self) -> Command {
         let slot = self.slots.get(self.selected).map(|s| s.0);
         match (self.button, self.mode, slot) {

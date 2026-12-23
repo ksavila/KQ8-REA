@@ -87,12 +87,17 @@ impl Rig {
 
     /// Mouse movement in window heights: right turns right, down looks down.
     pub fn look(&mut self, right: f32, down: f32) {
+        self.turn(right * LOOK_PER_WINDOW, down * LOOK_PER_WINDOW);
+    }
+
+    /// The same in radians.
+    pub fn turn(&mut self, right: f32, down: f32) {
         if !(right.is_finite() && down.is_finite()) || (right == 0.0 && down == 0.0) {
             return;
         }
         self.centre_on = None;
-        self.yaw = wrap(self.yaw - right * LOOK_PER_WINDOW);
-        self.tilt = (self.tilt - down * LOOK_PER_WINDOW).clamp(TILT.0, TILT.1);
+        self.yaw = wrap(self.yaw - right);
+        self.tilt = (self.tilt - down).clamp(TILT.0, TILT.1);
     }
 
     /// Wheel steps: positive comes closer.
@@ -184,6 +189,13 @@ pub fn steer(yaw: f32, forward: i8, left: i8) -> Option<(f32, i8)> {
         _ => return None,
     };
     Some((wrap(yaw + PI + offset), walk))
+}
+
+/// The same for a stick, at any angle: 0 is away from the player, left
+/// positive; `back`: he walks backward, so he faces the other way.
+pub fn steer_to(yaw: f32, angle: f32, back: bool) -> (f32, i8) {
+    use std::f32::consts::PI;
+    if back { (wrap(yaw + angle), -1) } else { (wrap(yaw + PI + angle), 1) }
 }
 
 #[cfg(test)]
@@ -291,6 +303,13 @@ mod tests {
             assert!((went[0] - want[0]).abs() < 0.001 && (went[1] - want[1]).abs() < 0.001, "{forward} {left}: {went:?}");
         }
         assert_eq!(steer(1.0, 0, 0), None);
+        // A stick at the keys' angles does what the keys do.
+        use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+        for (forward, left, angle) in [(1, 0, 0.0), (1, 1, FRAC_PI_4), (0, -1, -FRAC_PI_2), (-1, 0, PI), (-1, 1, PI - FRAC_PI_4)] {
+            let (keys, walk) = steer(0.7, forward, left).unwrap();
+            let (stick, back) = steer_to(0.7, angle, forward < 0);
+            assert!(wrap(keys - stick).abs() < 1e-5 && walk == back, "{forward} {left}: {keys} {stick}");
+        }
         // Back alone keeps facing where the view looks.
         assert_eq!(steer(0.3, -1, 0).unwrap().0, steer(0.3, 1, 0).unwrap().0);
     }
