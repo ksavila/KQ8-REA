@@ -94,6 +94,8 @@ pub enum Effect {
     OpenInventory,
     /// Once: something in the bars.
     Inventory(Inventory),
+    /// Once: as F2, into first person or back.
+    FirstPerson,
 }
 
 /// Looking through the bars.
@@ -190,6 +192,17 @@ pub fn effect(button: Button, place: Place, by_pointer: bool) -> Option<Effect> 
             _ => return None,
         },
     })
+}
+
+/// Pressed twice in play it changes to first person and back.
+pub const FIRST_PERSON: Button = Button::R3;
+/// The second press comes at most this long after the first, seconds.
+pub const TWICE_WITHIN: f64 = 0.35;
+
+/// What the second of two quick presses does instead of `effect`. The first
+/// one has already acted: waiting for a second would delay it every time.
+pub fn effect_twice(button: Button, place: Place) -> Option<Effect> {
+    (button == FIRST_PERSON && place.in_play().is_some()).then_some(Effect::FirstPerson)
 }
 
 /// The button that causes this in play, for the player to read.
@@ -310,6 +323,18 @@ mod tests {
         }
         assert!(Place::Play { crosshair: true }.same_kind(Place::Play { crosshair: false }));
         assert!(!menu.same_kind(Place::Question) && !choosing.has_pointer());
+    }
+
+    #[test]
+    fn only_r3_twice_in_play_is_first_person() {
+        for b in Button::ALL {
+            for place in [Place::Play { crosshair: true }, Place::Play { crosshair: false }, Place::Inventory { crosshair: true }] {
+                assert_eq!(effect_twice(b, place), (b == Button::R3).then_some(Effect::FirstPerson), "{b:?}");
+            }
+            for place in [Place::Away, Place::Map, Place::Question, Place::Menu { choosing_key: false }, Place::Film] {
+                assert_eq!(effect_twice(b, place), None, "{b:?} in {place:?}");
+            }
+        }
     }
 
     #[test]

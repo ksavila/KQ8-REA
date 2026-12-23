@@ -878,6 +878,7 @@ pub fn camera_input(
     shared: Res<Shared>,
     map_drag: Res<crate::gui_view::MapDrag>,
     modern: Option<Res<crate::modern_camera::ModernCamera>>,
+    pad: Option<Res<crate::gamepad_input::Pad>>,
 ) {
     let Some(mut game) = game else { return };
     game.update_input_reset(&keys, &buttons);
@@ -896,7 +897,7 @@ pub fn camera_input(
     if !choice.game {
         return;
     }
-    if game.key_pressed(game.keys.first_person, &keys) {
+    if game.key_pressed(game.keys.first_person, &keys) || pad.is_some_and(|p| p.first_person()) {
         if let (Some(connor), Some(mut doors)) = (connor, doors) {
             let changed = doors.active.world.first_person_key(connor.hands_off || connor.walker.animation_input_lock);
             if changed {

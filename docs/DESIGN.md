@@ -124,6 +124,8 @@ depends on the **place** the player is in:
 | LT / RT | power / attack | zoom out / in | | | |
 | View | open the map | close | | | |
 | Start | menu | menu | menu | back | skip |
+| L3 | walk or run | | | | |
+| R3 | centre the camera; twice: first person and back | | | | |
 
 ### Rules
 
@@ -169,6 +171,11 @@ depends on the **place** the player is in:
    on one button got in each other's way). The D-pad's left and right do nothing outside the
    inventory: key items are not needed in a fight, unlike healing items,
    so only those keep a quick way (LB, RB and D-pad down).
+10. **R3 twice within 0.35 s** goes to first person or back, exactly as F2,
+    with the same locks (the user's request, 2026-12-23). The first press
+    centres the camera at once; waiting to see whether a second one comes
+    would delay every centring. The second press only changes the view, and
+    a third starts again. Another button between the two breaks the pair.
 
 ### Steps
 
@@ -231,11 +238,12 @@ from the key that causes it. New code asks for actions, never for keys.
 | Previous / next quest item | mouse wheel | in the inventory |
 | Put the held item back | X | B |
 | Walk or run / centre camera | R / C | L3 / R3 |
+| First person and back | F2 | R3 twice |
 | Map / main menu | Tab / Escape | View / Start |
 | Camera distance | Shift + wheel | none |
 
 On the gamepad B opens the inventory ("M8 gamepad" rule 9), which leaves
-the D-pad's left and right free. First person has no button yet.
+the D-pad's left and right free.
 
 ### Rules
 

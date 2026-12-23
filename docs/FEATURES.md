@@ -475,6 +475,7 @@ Timed test runs use Classic unless `--camera modern` is given.
   | D-pad left / right | nothing | | choose |
   | D-pad up | swap hand and ranged weapon | | choose |
   | L3 / R3 | walk or run / centre the camera | | |
+  | R3 twice | first person and back, as F2 | | |
   | View / Start | map / menu | close / menu | Start: back |
 
   **Inventory:** B opens both bars, and the D-pad moves a white outline

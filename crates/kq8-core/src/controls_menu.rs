@@ -74,11 +74,13 @@ enum Caption {
 enum Pad {
     Stick(&'static str),
     Button(Effect),
+    /// Two quick presses.
+    Twice(gamepad::Button),
     /// The buttons for the item before and the one after.
     Pair(Effect, Effect),
 }
 
-const CLASSIC_PAD: [(Caption, Pad); 11] = [
+const CLASSIC_PAD: [(Caption, Pad); 12] = [
     (Caption::Ours("Move"), Pad::Stick("Left Stick")),
     (Caption::Ours("Attack"), Pad::Button(Effect::Click)),
     (Caption::Original(gamepad::POWER), Pad::Button(Effect::Row(gamepad::POWER))),
@@ -88,11 +90,12 @@ const CLASSIC_PAD: [(Caption, Pad); 11] = [
     (Caption::Ours("Inventory"), Pad::Button(Effect::OpenInventory)),
     (Caption::Original(gamepad::RUN), Pad::Button(Effect::Row(gamepad::RUN))),
     (Caption::Original(gamepad::CENTRE), Pad::Button(Effect::Row(gamepad::CENTRE))),
+    (Caption::Ours("First Person"), Pad::Twice(gamepad::FIRST_PERSON)),
     (Caption::Original(gamepad::MAP), Pad::Button(Effect::Row(gamepad::MAP))),
     (Caption::Ours("Menu"), Pad::Button(Effect::Key(gamepad::MenuKey::Escape))),
 ];
 
-const MODERN_PAD: [(Caption, Pad); 16] = [
+const MODERN_PAD: [(Caption, Pad); 17] = [
     (Caption::Ours("Move"), Pad::Stick("Left Stick")),
     (Caption::Ours("Look"), Pad::Stick("Right Stick")),
     (Caption::Ours("Attack"), Pad::Button(Effect::Click)),
@@ -108,6 +111,7 @@ const MODERN_PAD: [(Caption, Pad); 16] = [
     (Caption::Ours("Put Item Back"), Pad::Button(Effect::OpenInventory)),
     (Caption::Original(gamepad::RUN), Pad::Button(Effect::Row(gamepad::RUN))),
     (Caption::Original(gamepad::CENTRE), Pad::Button(Effect::Row(gamepad::CENTRE))),
+    (Caption::Ours("First Person"), Pad::Twice(gamepad::FIRST_PERSON)),
     (Caption::Original(gamepad::MAP), Pad::Button(Effect::Row(gamepad::MAP))),
     (Caption::Ours("Menu"), Pad::Button(Effect::Key(gamepad::MenuKey::Escape))),
 ];
@@ -487,6 +491,7 @@ impl Screen {
         match pad {
             Pad::Stick(name) => name.into(),
             Pad::Button(effect) => button(effect).into(),
+            Pad::Twice(button) => format!("{} Twice", button.label()),
             Pad::Pair(before, after) => format!("{} / {}", button(before), button(after)),
         }
     }
@@ -607,7 +612,7 @@ mod tests {
             for (action, value) in keys.iter().chain(&pads) { println!("{action} | {value}"); }
             assert!(pads.iter().all(|w| !w.1.contains(NOTHING) || w.1.starts_with("D-pad")), "every row has a button");
             for (name, button) in [("Move", "Left Stick"), ("Attack", "RT"), ("Modify Action", "LT"), ("Jump", "A"), ("Interact", "X"), ("Switch Weapon", "D-pad Up"),
-                ("Inventory", "B"), ("Walk/Run", "L3"), ("Center Camera", "R3"), ("Open/Close Map", "View"), ("Menu", "Start")] {
+                ("Inventory", "B"), ("Walk/Run", "L3"), ("Center Camera", "R3"), ("First Person", "R3 Twice"), ("Open/Close Map", "View"), ("Menu", "Start")] {
                 assert_eq!(of(&pads, name), some(button), "{name}");
             }
             for (name, button) in [("Look", "Right Stick"), ("Draw or Sheathe", "Y"), ("Choose Healing Item", "LB / RB"), ("Use Healing Item", "D-pad Down"), ("Put Item Back", "B")] {
@@ -660,8 +665,8 @@ mod tests {
                 f.input(Key::Down);
                 assert_eq!((f.input(Key::Enter), f.page.capture), (Action::None, false));
             }
-            assert_eq!((f.page.at, f.page.first), (At::Row(15), 3));
-            assert_eq!((f.input(middle(f.page.line(4))), f.page.at, f.page.capture), (Action::None, At::Row(5), false));
+            assert_eq!((f.page.at, f.page.first), (At::Row(16), 4));
+            assert_eq!((f.input(middle(f.page.line(4))), f.page.at, f.page.capture), (Action::None, At::Row(6), false));
             assert_eq!(f.input(middle(f.page.tab_rect(Tab::Keyboard))), Action::Shows(Tab::Keyboard));
             assert_eq!(f.input(Key::Enter), Action::Shows(Tab::Gamepad));
             assert_eq!(f.input(Key::Enter), Action::Shows(Tab::Keyboard));

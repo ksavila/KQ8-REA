@@ -95,6 +95,34 @@ fn b_opens_the_bars_at_once_and_only_once() {
 }
 
 #[test]
+fn r3_twice_quickly_changes_the_view_and_once_centres_it() {
+    let (mut app, c) = app();
+    playing(&mut app);
+    // A press after `wait` ms, let go one frame later: (centred, first person).
+    let press = |app: &mut App, button: Button, wait: u64| {
+        app.world_mut().resource_mut::<Time<Real>>().update_with_duration(std::time::Duration::from_millis(wait));
+        set(app, c, button, 1.0);
+        frame(app);
+        let pad = app.world().resource::<Pad>();
+        let seen = (pad.rows().contains(&gamepad::CENTRE), pad.first_person());
+        frame(app);
+        assert!(!app.world().resource::<Pad>().first_person(), "held: it happens once");
+        set(app, c, button, 0.0);
+        frame(app);
+        seen
+    };
+    let (centres, changes) = ((true, false), (false, true));
+    assert_eq!(press(&mut app, Button::R3, 1000), centres);
+    assert_eq!(press(&mut app, Button::R3, 200), changes);
+    assert_eq!(press(&mut app, Button::R3, 200), centres, "a third press starts again");
+    assert_eq!(press(&mut app, Button::R3, 200), changes);
+    assert_eq!(press(&mut app, Button::R3, 1000), centres);
+    assert_eq!(press(&mut app, Button::R3, 500), centres, "too slow");
+    press(&mut app, Button::L3, 100);
+    assert_eq!(press(&mut app, Button::R3, 100), centres, "another button between them");
+}
+
+#[test]
 fn hints_follow_the_device_in_use_and_only_in_play() {
     let (mut app, c) = app();
     playing(&mut app);

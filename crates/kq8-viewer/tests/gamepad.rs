@@ -68,6 +68,21 @@ fn x_opens_a_lock_with_the_item_chosen_in_the_inventory_and_in_first_person() {
 
 #[test]
 #[ignore = "requires KQ8_GAME_DIR and a Windows graphics device"]
+fn r3_twice_goes_to_first_person_and_back() {
+    // Two slow presses, then two quick pairs.
+    let mut args = KEEP.to_vec();
+    args.extend(["--key", "pad:r3,40", "--key", "pad:r3,50", "--key", "pad:r3,80", "--key", "pad:r3,83",
+        "--key", "pad:r3,110", "--key", "pad:r3,113", "--updates", "140"]);
+    let logs = run("first-person", &args);
+    let (viewer, pad) = (read(&logs, "viewer.log"), read(&logs, "gamepad.log"));
+    let views: Vec<bool> = viewer.lines().filter_map(|l| l.split("CameraFirstPerson: first person ").nth(1)?.trim().parse().ok()).collect();
+    assert_eq!(views, [true, false], "inspect {}", logs.display());
+    assert_eq!(pad.matches("r3 twice in Play").count(), 2, "inspect {}", logs.display());
+    assert_eq!(pad.matches(": Some(Row(7))").count(), 5, "the other presses centre; inspect {}", logs.display());
+}
+
+#[test]
+#[ignore = "requires KQ8_GAME_DIR and a Windows graphics device"]
 fn everything_in_both_bars_is_described_without_a_pointer() {
     let quest = ["KeepKey", "Candle", "KeyToDeathMaze", "Ashes", "GoodSkull", "LadyBell", "Feather", "RingOfLight"];
     let given = [("Crossbow", 1), ("BroadSword", 1), ("LeatherArmor", 1), ("SilverCoins", 5), ("Rock", 5), ("RopeAndHook", 1), ("Mushroom", 3),

@@ -1,5 +1,20 @@
 # MODLOG
 
+## 2026-12-23 — Gamepad: R3 twice for first person
+
+- Two presses of R3 within 0.35 s go to first person or back, by the same
+  code and locks as F2. The first press still centres the camera at once, so
+  a single R3 is as quick as before. The time is `TWICE_WITHIN` in
+  `gamepad.rs`.
+- Options > Controls, Gamepad tab: a new row, First Person, "R3 Twice".
+- Unchanged: in first person the right stick does nothing; the left stick
+  walks and turns.
+- Checked: unit tests, and a real-game run with the made-up controller (slow
+  presses only centre; a quick pair goes in, another comes back). **Not
+  tested:** by hand, and whether 0.35 s feels right.
+- To try it: `cargo play --world Daventry --camera modern --god`, then press
+  R3 twice quickly, and again to come back.
+
 ## 2026-12-23 — Controls: a plain scroll bar
 
 - The bar is one dim gold strip, 6 pixels wide, with a brighter handle of the

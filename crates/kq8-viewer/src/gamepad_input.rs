@@ -42,6 +42,8 @@ pub struct Pad {
     /// What each held button started; it lasts until the button is let go
     /// or the place changes.
     held: Vec<(Button, Effect)>,
+    /// The last button pressed and when, for two quick presses.
+    last_press: Option<(Button, f64)>,
     repeat_in: f32,
     /// The stick moved the pointer after the last D-pad press.
     by_pointer: bool,
@@ -62,6 +64,7 @@ pub struct Pad {
     slide: Vec2,
     zoom: f32,
     inventory: Option<Inventory>,
+    first_person: bool,
     touched: bool,
 }
 
@@ -69,9 +72,9 @@ impl Pad {
     pub fn new(unattended: bool) -> Self {
         Pad {
             unattended, scripted: None, known: Vec::new(), place: Place::Away, down: Vec::new(), held: Vec::new(),
-            repeat_in: 0.0, by_pointer: false, pointer: None, in_use: false, keys_down: Vec::new(), click_down: false,
+            last_press: None, repeat_in: 0.0, by_pointer: false, pointer: None, in_use: false, keys_down: Vec::new(), click_down: false,
             since_log: 0.0, log: Log::create("gamepad").ok(), rows: Vec::new(), actions: Vec::new(), look: Vec2::ZERO,
-            walk: None, dismiss: false, page: 0, slide: Vec2::ZERO, zoom: 0.0, inventory: None, touched: false,
+            walk: None, dismiss: false, page: 0, slide: Vec2::ZERO, zoom: 0.0, inventory: None, first_person: false, touched: false,
         }
     }
 
@@ -95,6 +98,9 @@ impl Pad {
 
     /// What to do in the bars the player looks through.
     pub fn inventory(&self) -> Option<Inventory> { self.inventory }
+
+    /// To first person or back, as F2.
+    pub fn first_person(&self) -> bool { self.first_person }
 
     fn note(&mut self, line: String) {
         if let Some(log) = &mut self.log { log.detail(line); }
@@ -186,6 +192,7 @@ pub fn read(
     p.actions.clear();
     p.rows.clear();
     p.inventory = None;
+    p.first_person = false;
     (p.look, p.slide, p.zoom, p.page, p.dismiss, p.touched) = (Vec2::ZERO, Vec2::ZERO, 0.0, 0, false, false);
 
     // Which controllers there are.
@@ -223,6 +230,7 @@ pub fn read(
         if !p.known.is_empty() { p.note(format!("connor update {update}: place {:?} -> {place:?}", p.place)); }
         if !place.same_kind(p.place) {
             p.held.clear();
+            p.last_press = None;
             p.by_pointer = false;
             p.pointer = None;
         }
@@ -236,8 +244,13 @@ pub fn read(
     if raw.get_just_pressed().next().is_some() { p.in_use = false; }
     if !new.is_empty() || left != [0.0; 2] || right != [0.0; 2] { p.in_use = true; }
     for button in new {
-        let effect = gamepad::effect(button, place, p.by_pointer);
-        p.note(format!("connor update {update}: {} in {place:?}: {effect:?}", button.name()));
+        let at = time.elapsed_secs_f64();
+        let quick = p.last_press.take().is_some_and(|(b, before)| b == button && at - before <= gamepad::TWICE_WITHIN);
+        let twice = if quick { gamepad::effect_twice(button, place) } else { None };
+        // After a pair the count starts again: a third press is a first one.
+        if twice.is_none() { p.last_press = Some((button, at)); }
+        let effect = twice.or_else(|| gamepad::effect(button, place, p.by_pointer));
+        p.note(format!("connor update {update}: {}{} in {place:?}: {effect:?}", button.name(), if twice.is_some() { " twice" } else { "" }));
         match effect {
             None => {}
             Some(Effect::Do(action)) => p.actions.push(action),
@@ -245,6 +258,7 @@ pub fn read(
             Some(Effect::MapPage(by)) => p.page = by,
             Some(Effect::OpenInventory) => p.inventory = Some(Inventory::Open),
             Some(Effect::Inventory(what)) => p.inventory = Some(what),
+            Some(Effect::FirstPerson) => p.first_person = true,
             Some(lasting) => {
                 // Without the crosshair a click acts at the pointer, which
                 // may be anywhere: a controller aims at the middle.
@@ -271,7 +285,7 @@ pub fn read(
             Effect::Click => click = true,
             Effect::InteractClick => { click = true; p.rows.push(gamepad::HOLD_TO_INTERACT); }
             Effect::Key(key) => keys.push(menu_key(key)),
-            Effect::Do(_) | Effect::Dismiss | Effect::MapPage(_) | Effect::OpenInventory | Effect::Inventory(_) => {}
+            Effect::Do(_) | Effect::Dismiss | Effect::MapPage(_) | Effect::OpenInventory | Effect::Inventory(_) | Effect::FirstPerson => {}
         }
     }
     for key in &p.keys_down { if !keys.contains(key) { raw.release(*key); } }
