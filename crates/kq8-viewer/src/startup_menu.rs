@@ -1,6 +1,7 @@
 //! Bevy input and display for the original startup menu.
 use crate::keyboard_input::Keyboard;
 use crate::option_settings::Preferences;
+use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::window::{CursorIcon, CustomCursor, CustomCursorImage, Monitor, OnMonitor, PrimaryMonitor, PrimaryWindow};
@@ -8,8 +9,9 @@ use kq8_audio::{Command, Output};
 use kq8_core::credits;
 use kq8_core::graphics_menu;
 use kq8_core::modern_display::{Choice as DisplayChoice, Ratio, ViewMode};
-use kq8_core::mouse_menu;
+use kq8_core::controls_menu;
 use kq8_core::keyboard_menu;
+use kq8_core::mouse_menu::CameraStyle;
 pub use kq8_core::main_menu::Key;
 use kq8_core::main_menu::{Action, Art, Choice};
 use kq8_core::options_menu;
@@ -38,8 +40,8 @@ mod software_surface_tests;
 #[path = "graphics_lifecycle_tests.rs"]
 mod graphics_lifecycle_tests;
 #[cfg(test)]
-#[path = "mouse_menu_tests.rs"]
-mod mouse_menu_tests;
+#[path = "controls_menu_tests.rs"]
+mod controls_menu_tests;
 #[cfg(all(test, windows))]
 #[path = "graphics_profile_frontend_tests.rs"]
 mod graphics_profile_frontend_tests;
@@ -180,8 +182,7 @@ pub fn open_ending_credits(world: &mut World) -> Result<(), String> {
         menu.state.set_saves(has_saves);
         menu.options = None;
         menu.graphics = None;
-        menu.mouse = None;
-        menu.keyboard = None;
+        menu.controls = None;
         menu.slot_page = None;
         menu.credits = Some(page);
         credit_status(world, "doCredits");
@@ -242,8 +243,7 @@ fn end_credits(world: &mut World) {
     menu.credits = None;
     menu.options = None;
     menu.graphics = None;
-    menu.mouse = None;
-    menu.keyboard = None;
+    menu.controls = None;
     menu.slot_page = None;
     menu.state = choice;
     if let Ok((slots, corrupt)) = &slots {
@@ -530,8 +530,7 @@ pub struct Menu {
     slot_page: Option<(save_menu::Screen, save_menu::Art)>,
     options: Option<options_menu::Screen>,
     graphics: Option<graphics_menu::Screen>,
-    mouse: Option<mouse_menu::Screen>,
-    keyboard: Option<keyboard_menu::Screen>,
+    controls: Option<controls_menu::Screen>,
     movie: Option<MoviePage>,
     credits: Option<credits::Screen>,
     main_clock: std::time::Instant,
@@ -558,7 +557,7 @@ impl Menu {
     pub(crate) fn pad_place(&self) -> kq8_core::gamepad::Place {
         use kq8_core::gamepad::Place;
         if self.movie.is_some() { return Place::Film; }
-        Place::Menu { choosing_key: self.keyboard.as_ref().is_some_and(|k| k.capture) }
+        Place::Menu { choosing_key: self.controls.as_ref().is_some_and(|c| c.capture) }
     }
 
     /// Types a name for a new save, for a player without a keyboard (M8).
@@ -575,10 +574,8 @@ impl Menu {
         }
         let (page, clock) = if self.graphics.is_some() {
             ("Graphics", self.child_clock)
-        } else if self.mouse.is_some() {
-            ("Mouse", self.child_clock)
-        } else if self.keyboard.is_some() {
-            ("Keyboard", self.child_clock)
+        } else if self.controls.is_some() {
+            ("Controls", self.child_clock)
         } else if self.options.is_some() {
             ("Options", self.option_clock)
         } else {
@@ -603,8 +600,7 @@ impl Menu {
             slot_page: None,
             options: None,
             graphics: None,
-            mouse: None,
-            keyboard: None,
+            controls: None,
             movie: None,
             credits: None,
             main_clock: std::time::Instant::now(),
@@ -865,11 +861,10 @@ fn redraw(world: &mut World) {
         canvas_image(page.render())
     } else if let Some(page) = &menu.graphics {
         canvas_image(page.render(&world.resource::<Preferences>().settings.graphics, &menu.art, menu.mask_frame))
-    } else if let Some(page) = &menu.mouse {
-        canvas_image(page.render(world.resource::<Preferences>().mouse,&menu.art,menu.mask_frame))
-    } else if let Some(page) = &menu.keyboard {
+    } else if let Some(page) = &menu.controls {
         canvas_image(page.render(
             &world.resource::<Keyboard>().active,
+            world.resource::<Preferences>().mouse,
             &menu.art,
             menu.mask_frame,
         ))
@@ -906,8 +901,7 @@ pub(crate) fn resize_presentation(world: &mut World, size: [u32; 2]) {
         if !page.has_device_inventory() { page.set_high_resolution_available(high_available); }
         page.resize(&menu.art);
     }
-    if let Some(page) = &mut menu.mouse { page.resize(&menu.art); }
-    if let Some(page) = &mut menu.keyboard { page.resize(&menu.art); }
+    if let Some(page) = &mut menu.controls { page.resize(&menu.art); }
     if let Some((_, art)) = &mut menu.slot_page { art.resize(size); }
     redraw(world);
     refresh_cursor(world, true);
@@ -985,11 +979,11 @@ pub fn palette_changed(world: &mut World, values: crate::live_palette::Values, w
     if !world.contains_resource::<Menu>() { return; }
     let (handle,cursor) = {
         let mut menu = world.resource_mut::<Menu>();
-        let Menu { art,graphics,mouse,options,slot_page,.. } = &mut *menu;
+        let Menu { art,graphics,controls,options,slot_page,.. } = &mut *menu;
         art.set_palette(values.brightness,values.output);
         if let Some((_, page_art)) = slot_page { page_art.set_palette(values.brightness, values.output); }
         if let Some(page) = graphics { page.palette_changed(art); }
-        if let Some(page) = mouse { page.palette_changed(art); }
+        if let Some(page) = controls { page.palette_changed(art); }
         if let Some(page) = options { page.palette_changed(art); }
         (menu.image.clone(),canvas_image(menu.art.cursor_frame(menu.cursor_frame)))
     };
@@ -1016,9 +1010,11 @@ fn option_key(world: &mut World, key: Key) {
     let log = world.resource::<crate::Shared>().log.clone();
     let old = world.resource::<Preferences>().settings.clone();
     let mut settings = old.clone();
-    let back = {
+    let (back, style) = {
         let mut menu = world.resource_mut::<Menu>();
-        let back = menu.options.as_mut().unwrap().input(key, &mut settings);
+        let page = menu.options.as_mut().unwrap();
+        let back = page.input(key, &mut settings);
+        let style = page.camera_style;
         if settings != old {
             settings.apply_groups(&mut menu.audio.groups);
             if old.volume[0] != settings.volume[0] {
@@ -1039,10 +1035,14 @@ fn option_key(world: &mut World, key: Key) {
             Key::Click(_, _) | Key::Enter => menu.audio.play("intrface.aud"),
             _ => {}
         }
-        back
+        (back, style)
     };
     if settings != old {
         world.resource_mut::<Preferences>().settings = settings.clone();
+    }
+    if style != world.resource::<Preferences>().mouse.camera_style {
+        world.resource_mut::<Preferences>().mouse.camera_style = style;
+        log.lock().unwrap().summary(format!("options: camera style {}", style.label()));
     }
     if back == options_menu::Destination::Credits {
         match credits_screen(world) {
@@ -1084,36 +1084,19 @@ fn option_key(world: &mut World, key: Key) {
             }
             Err(e) => log.lock().unwrap().summary(format!("graphics: could not open: {e}")),
         }
-    } else if back == options_menu::Destination::Mouse {
+    } else if back == options_menu::Destination::Controls {
         let source = &world.resource::<Source>().game;
-        match mouse_menu::Screen::open(source,&world.resource::<Menu>().art) {
-            Ok(screen) => {
-                let mut menu = world.resource_mut::<Menu>();
-                menu.child_clock = std::time::Instant::now();
-                menu.mask_frame = 0;
-                menu.mouse = Some(screen);
-                log.lock().unwrap().summary("mouse: opened Camera Sensitivity settings");
-            }
-            Err(error) => log.lock().unwrap().summary(format!("mouse: could not open: {error}")),
-        }
-    } else if back == options_menu::Destination::Keyboard {
-        let source = &world.resource::<Source>().game;
-        match keyboard_menu::Screen::open(source, &world.resource::<Menu>().art) {
+        let modern = style == CameraStyle::Modern;
+        match controls_menu::Screen::open(source, &world.resource::<Menu>().art, modern) {
             Ok(mut screen) => {
                 screen.keys = world.resource::<Keyboard>().keys;
-                screen.modern_style = world.resource::<Preferences>().mouse.camera_style == mouse_menu::CameraStyle::Modern;
                 let mut menu = world.resource_mut::<Menu>();
                 menu.child_clock = std::time::Instant::now();
                 menu.mask_frame = 0;
-                menu.keyboard = Some(screen);
-                log.lock()
-                    .unwrap()
-                    .summary("keyboard: opened original movekey.gui (13 actions)");
+                menu.controls = Some(screen);
+                log.lock().unwrap().summary(format!("controls: opened with the {} camera's actions", style.label()));
             }
-            Err(e) => log
-                .lock()
-                .unwrap()
-                .summary(format!("keyboard: could not open: {e}")),
+            Err(e) => log.lock().unwrap().summary(format!("controls: could not open: {e}")),
         }
     } else if back == options_menu::Destination::Back {
         match world.resource_mut::<Preferences>().store() {
@@ -1217,68 +1200,48 @@ fn graphics_key(world: &mut World, key: Key) {
     redraw(world);
 }
 
-fn mouse_key(world: &mut World, key: Key) {
+fn controls_key(world: &mut World, key: Key) {
+    use controls_menu::Action;
     let log = world.resource::<crate::Shared>().log.clone();
+    let mut bindings = world.resource::<Keyboard>().active;
     let mut settings = world.resource::<Preferences>().mouse;
-    let action = {
+    let (action, own_keys) = {
         let mut menu = world.resource_mut::<Menu>();
-        let action = menu.mouse.as_mut().unwrap().input(key,&mut settings);
+        let Menu { art, controls, .. } = &mut *menu;
+        let page = controls.as_mut().unwrap();
+        let action = page.input(key, &mut bindings, &mut settings, art);
+        let own_keys = page.keys;
         match key {
             Key::Up | Key::Down | Key::Left | Key::Right | Key::Tab => menu.audio.play("click.aud"),
-            Key::Click(_,_) | Key::Enter => menu.audio.play("intrface.aud"),
+            Key::Enter | Key::Click(_, _) | Key::Physical(_) => menu.audio.play("intrface.aud"),
             _ => {}
         }
-        action
+        (action, own_keys)
     };
     if settings != world.resource::<Preferences>().mouse {
         world.resource_mut::<Preferences>().mouse = settings;
-        log.lock().unwrap().summary(format!("mouse: camera sensitivity {}%, style {}",settings.camera_sensitivity_percent,settings.camera_style.label()));
-    }
-    if action == mouse_menu::Action::Back {
-        match world.resource_mut::<Preferences>().store() {
-            Ok(()) => log.lock().unwrap().summary("mouse: returned to Options; saved local preference"),
-            Err(error) => log.lock().unwrap().summary(format!("mouse: could not save preference: {error}")),
-        }
-        world.resource_mut::<Menu>().mouse = None;
-    }
-    redraw(world);
-}
-
-fn keyboard_key(world: &mut World, key: Key) {
-    use keyboard_menu::Action;
-    let log = world.resource::<crate::Shared>().log.clone();
-    let mut bindings = world.resource::<Keyboard>().active;
-    let mut menu = world.resource_mut::<Menu>();
-    let action = menu.keyboard.as_mut().unwrap().input(key, &mut bindings);
-    let own_keys = menu.keyboard.as_ref().unwrap().keys;
-    match key {
-        Key::Up | Key::Down | Key::Tab => menu.audio.play("click.aud"),
-        Key::Enter | Key::Click(_, _) | Key::Physical(_) => menu.audio.play("intrface.aud"),
-        _ => {}
+        log.lock().unwrap().summary(format!("controls: camera sensitivity {}%", settings.camera_sensitivity_percent));
     }
     match action {
-        Action::Capture => log.lock().unwrap().summary("keyboard: press desired key"),
-        Action::Rejected => log.lock().unwrap().summary("keyboard: key in use; retry"),
+        Action::Capture => log.lock().unwrap().summary("controls: press desired key"),
+        Action::Rejected => log.lock().unwrap().summary("controls: key in use; retry"),
         Action::Bound(row, v) => {
             world.resource_mut::<Keyboard>().active = bindings;
-            log.lock()
-                .unwrap()
-                .summary(format!("keyboard: assigned row {row} to Windows key {v}"));
+            log.lock().unwrap().summary(format!("controls: assigned row {row} to Windows key {v}"));
         }
         Action::Assigned(action, v) => {
             world.resource_mut::<Keyboard>().keys = own_keys;
-            log.lock().unwrap().summary(format!("keyboard: assigned {} to Windows key {v}", action.name()));
+            log.lock().unwrap().summary(format!("controls: assigned {} to Windows key {v}", action.name()));
         }
-        Action::Page(modern) => log.lock().unwrap().summary(format!("keyboard: shows the {} keys", if modern { "modern" } else { "original" })),
+        Action::Shows(tab) => log.lock().unwrap().summary(format!("controls: shows the {tab:?} tab")),
         Action::Back => {
-            menu.keyboard = None;
-            match world.resource_mut::<Keyboard>().store() {
-                Ok(()) => log.lock().unwrap().summary("keyboard: returned to Options"),
-                Err(e) => log
-                    .lock()
-                    .unwrap()
-                    .summary(format!("keyboard: could not store bindings: {e}")),
-            }
+            world.resource_mut::<Menu>().controls = None;
+            let keys = world.resource_mut::<Keyboard>().store();
+            let sensitivity = world.resource_mut::<Preferences>().store();
+            log.lock().unwrap().summary(match keys.and(sensitivity) {
+                Ok(()) => "controls: returned to Options".to_owned(),
+                Err(e) => format!("controls: returned to Options; could not save: {e}"),
+            });
         }
         Action::None => {}
     }
@@ -1458,9 +1421,10 @@ pub fn step(world: &mut World) {
     let keys = world.resource::<ButtonInput<KeyCode>>();
     let capturing = world
         .resource::<Menu>()
-        .keyboard
+        .controls
         .as_ref()
         .is_some_and(|s| s.capture);
+    let turned = world.get_resource::<AccumulatedMouseScroll>().map_or(0.0, crate::keyboard_input::wheel_notches);
     if capturing {
         for &code in keys.get_just_pressed() {
             let key = if code == KeyCode::Escape {
@@ -1513,7 +1477,7 @@ pub fn step(world: &mut World) {
                     .is_some_and(|s| s.dragging)
                 || world
                     .resource::<Menu>()
-                    .mouse
+                    .controls
                     .as_ref()
                     .is_some_and(|s| s.dragging()))
         {
@@ -1524,7 +1488,7 @@ pub fn step(world: &mut World) {
         && (world.resource::<Menu>().slot_page.is_some()
             || world.resource::<Menu>().options.is_some()
             || world.resource::<Menu>().graphics.is_some()
-            || world.resource::<Menu>().mouse.is_some())
+            || world.resource::<Menu>().controls.is_some())
     {
         input.push((Key::MouseUp, true));
     }
@@ -1535,6 +1499,11 @@ pub fn step(world: &mut World) {
     );
     if let Some(key) = world.resource_mut::<Menu>().keys.pop_front() {
         input.push((key, false));
+    }
+    // Three rows for each notch of the wheel, as in most lists.
+    if turned != 0.0 && !capturing {
+        if let Some(page) = &mut world.resource_mut::<Menu>().controls { page.scroll(-3.0 * turned); }
+        if world.resource::<Menu>().controls.is_some() { redraw(world); }
     }
     if input.is_empty() {
         return;
@@ -1564,12 +1533,8 @@ pub fn step(world: &mut World) {
             }
             continue;
         }
-        if world.resource::<Menu>().keyboard.is_some() {
-            keyboard_key(world, key);
-            continue;
-        }
-        if world.resource::<Menu>().mouse.is_some() {
-            mouse_key(world, key);
+        if world.resource::<Menu>().controls.is_some() {
+            controls_key(world, key);
             continue;
         }
         if world.resource::<Menu>().options.is_some() {
@@ -1677,7 +1642,8 @@ pub fn step(world: &mut World) {
                 &world.resource::<Source>().game,
                 &world.resource::<Menu>().art,
             ) {
-                Ok(page) => {
+                Ok(mut page) => {
+                    page.camera_style = world.resource::<Preferences>().mouse.camera_style;
                     let mut menu = world.resource_mut::<Menu>();
                     menu.options = Some(page);
                     menu.option_clock = std::time::Instant::now();

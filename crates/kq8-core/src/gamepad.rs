@@ -19,6 +19,17 @@ impl Button {
     pub fn named(word: &str) -> Option<Button> {
         Self::ALL.into_iter().find(|b| b.name().eq_ignore_ascii_case(word))
     }
+
+    /// Its name for the player.
+    pub fn label(self) -> &'static str {
+        match self {
+            Button::A => "A", Button::B => "B", Button::X => "X", Button::Y => "Y",
+            Button::Lb => "LB", Button::Rb => "RB", Button::Lt => "LT", Button::Rt => "RT",
+            Button::Up => "D-pad Up", Button::Down => "D-pad Down",
+            Button::Left => "D-pad Left", Button::Right => "D-pad Right",
+            Button::L3 => "L3", Button::R3 => "R3", Button::View => "View", Button::Start => "Start",
+        }
+    }
 }
 
 /// Where the player is, as far as the buttons are concerned.
@@ -33,7 +44,7 @@ pub enum Place {
     Map,
     /// A help page or the portal's question.
     Question,
-    /// `choosing_key`: the Keyboard page takes the next key as the new one.
+    /// `choosing_key`: the Controls page takes the next key as the new one.
     Menu { choosing_key: bool },
     Film,
 }
@@ -105,12 +116,12 @@ pub const FORWARD: usize = 0;
 pub const BACK: usize = 1;
 pub const RIGHT: usize = 2;
 pub const LEFT: usize = 3;
-const RUN: usize = 4;
-const JUMP: usize = 5;
-const SWAP_WEAPON: usize = 6;
-const CENTRE: usize = 7;
-const MAP: usize = 8;
-const POWER: usize = 9;
+pub const RUN: usize = 4;
+pub const JUMP: usize = 5;
+pub const SWAP_WEAPON: usize = 6;
+pub const CENTRE: usize = 7;
+pub const MAP: usize = 8;
+pub const POWER: usize = 9;
 pub const HOLD_TO_INTERACT: usize = 10;
 
 /// `by_pointer`: the stick moved the pointer after the last D-pad press, so A
@@ -179,6 +190,11 @@ pub fn effect(button: Button, place: Place, by_pointer: bool) -> Option<Effect> 
             _ => return None,
         },
     })
+}
+
+/// The button that causes this in play, for the player to read.
+pub fn button_for(wanted: Effect, crosshair: bool) -> Option<&'static str> {
+    Button::ALL.into_iter().find(|b| effect(*b, Place::Play { crosshair }, false) == Some(wanted)).map(Button::label)
 }
 
 /// Travel of a stick that counts as none: at rest it is never quite in the

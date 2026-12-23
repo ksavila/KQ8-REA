@@ -415,7 +415,7 @@ measures reach to its box in the building's own axes (Q75).
 
 ## The camera
 
-Options > Mouse > Camera Style chooses **Modern** (default) or **Classic**.
+Options > Camera Style chooses **Modern** (default) or **Classic**.
 Timed test runs use Classic unless `--camera modern` is given.
 
 ### Modern (M8, not in the original)
@@ -430,7 +430,7 @@ Timed test runs use Classic unless `--camera modern` is given.
   red an enemy while a weapon is out. The item in use is shown beside it.
 - **E (Interact):** opens, talks, picks up, or uses the item in use on the
   target, weapon out or not. It has the same key as the original's Toggle
-  Cursor in the Keyboard menu.
+  Cursor, which is what Options > Controls calls it with Classic.
 - **Left button (Attack):** swings or shoots with a weapon out, even with
   an item in use; throws a rock in use; with nothing out it does what E
   does. As in the original, clicking a friend talks instead of attacking.
@@ -452,12 +452,13 @@ Timed test runs use Classic unless `--camera modern` is given.
   with a weapon out.
 - **F:** draws the weapon put away last, or puts away the one that is out
   (Q still swaps, Alt still puts away).
-- **Changing these keys:** Options > Keyboard, then the Modern Keys tab
-  beside the title (Up from the first row reaches it). A key already in
-  use is refused. Previous and Next Item can have a key as well as the
-  wheel. Saved in `kq8-artifacts/controls.json`; deleting that file
-  brings back the defaults. A key that one of the original thirteen
-  actions already has stays theirs, and the page then shows None.
+- **Changing the keys:** Options > Controls, Keyboard tab. Choose a row and
+  press the new key; one already in use is refused. The list scrolls
+  (arrows, wheel or the bar at the right). Left and Right change the tab. Previous and Next Item can have a key as well as the wheel. The
+  actions the original lacks are saved in `kq8-artifacts/controls.json`;
+  deleting that file brings back their defaults. A key that one of the
+  original thirteen actions already has stays theirs, and the page then
+  shows "-". With Classic only the original's thirteen are listed.
 - **Gamepad (Xbox layout):**
 
   | Button | In play | On the map | In menus and questions |
@@ -489,10 +490,11 @@ Timed test runs use Classic unless `--camera modern` is given.
 
   Pulling the left stick back turns Connor round; with a weapon out he
   backs away instead. In menus A presses the row chosen with the D-pad, or
-  what the pointer is on after the stick moved it. The mouse sensitivity
+  what the pointer is on after the stick moved it. Camera Sensitivity
   also sets the right stick's speed. A new save without a name gets one.
   In first person and script cameras X and RT click the middle of the view
-  and the right stick does nothing. The buttons can't be changed yet.
+  and the right stick does nothing. The buttons are listed in Options > Controls,
+  Gamepad tab, and can't be changed yet.
   Checked with a made-up controller (`gamepad.log`); a real one is **not
   tested**.
 - **Pointer:** comes back for menus, questions and the map, when Z shows

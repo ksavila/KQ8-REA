@@ -40,27 +40,28 @@ fn remapped_physical_keys_reach_connor_and_the_interface_after_restart() {
         log
     };
     let startup=run("startup",&["--menu-input",
-        "down,enter,release,click=310x145,click=344x181,bind=w,bind=t,click=344x407,bind=p,click=360x450,click=315x451",
-        "--frames","66"]);
+        // Controls; up twice is the last row, Open/Close Interface; then Walk/Run.
+        "down,enter,release,click=310x125,up,up,enter,bind=p,down,down,down,click=344x217,bind=w,bind=t,click=360x450,click=315x451",
+        "--frames","100"]);
     let prefs = dir.join("kq8-artifacts/movekeys.kq");
     let saved = Bindings::read(&fs::read(&prefs).unwrap()).unwrap();
     assert_eq!((saved.0[4], saved.0[12]), (b'T', b'P'));
     for s in [
-        "keyboard: opened original movekey.gui (13 actions)",
-        "keyboard: key in use; retry",
-        "keyboard: assigned row 4 to Windows key 84",
-        "keyboard: assigned row 12 to Windows key 80",
-        "keyboard: returned to Options",
+        "controls: opened with the Modern camera's actions",
+        "controls: key in use; retry",
+        "controls: assigned row 4 to Windows key 84",
+        "controls: assigned row 12 to Windows key 80",
+        "controls: returned to Options",
         "options: back to main",
     ] {
         assert!(startup.contains(s), "{s}");
     }
     let world=run("world",&["--world","Daventry",
         "--key","physical:end,9","--key","physical:r,13","--key","physical:t,17","--key","physical:z,23","--key","physical:p,29",
-        "--key","menu:down:down:down:enter:release:click=310x145:click=344x181:bind=g:escape:escape:escape,36",
+        "--key","menu:down:down:down:enter:release:click=310x125:click=344x217:bind=g:escape:escape:escape,36",
         "--key","physical:t,44","--key","physical:g,51","--frames","280"]);
     let (before, after) = world
-        .split_once("keyboard: assigned row 4 to Windows key 71")
+        .split_once("controls: assigned row 4 to Windows key 71")
         .expect("rebound Run while paused");
     assert_eq!(before.matches(": run switch ").count(), 1);
     assert_eq!(after.matches(": run switch ").count(), 1);
@@ -86,8 +87,8 @@ fn remapped_physical_keys_reach_connor_and_the_interface_after_restart() {
     assert_eq!(fs::read(original_path).unwrap(), original);
 }
 
-/// The second page: refuse a key in use, assign three, save them, and use
-/// them in a fresh process with the Modern camera.
+/// Refuse a key in use, assign three actions that are not in movekeys.kq,
+/// save them, and use them in a fresh process with the Modern camera.
 #[test]
 #[ignore = "requires the original game and a graphics device"]
 fn modern_keys_are_assigned_saved_and_used_after_restart() {
@@ -103,11 +104,12 @@ fn modern_keys_are_assigned_saved_and_used_after_restart() {
         assert!(output.status.success() && log.contains("RESULT: PASS"), "see {}", dir.display());
         log
     };
-    // The tab, then Draw or Sheathe, Previous Healing and Next Item.
-    let menu = run(&["--menu-input", "down,enter,release,click=310x145,click=540x30,\
-        click=344x102,bind=w,bind=t,click=344x130,bind=f,click=344x242,bind=j,escape,escape", "--frames", "110"]);
-    for s in ["keyboard: shows the modern keys", "keyboard: key in use; retry", "keyboard: assigned draw or sheathe to Windows key 84",
-        "keyboard: assigned previous healing item to Windows key 70", "keyboard: assigned next quest item to Windows key 74", "keyboard: returned to Options"] {
+    // To the Gamepad tab and back; then Draw or Sheathe, Previous Healing and,
+    // further down, Next Item.
+    let menu = run(&["--menu-input", "down,enter,release,click=310x125,click=450x97,left,\
+        click=344x290,bind=w,bind=t,click=344x387,bind=f,down,down,down,down,enter,bind=j,escape,escape", "--frames", "110"]);
+    for s in ["controls: shows the Gamepad tab", "controls: shows the Keyboard tab", "controls: key in use; retry", "controls: assigned draw or sheathe to Windows key 84",
+        "controls: assigned previous healing item to Windows key 70", "controls: assigned next quest item to Windows key 74", "controls: returned to Options"] {
         assert!(menu.contains(s), "{s}; see {}", dir.display());
     }
     let saved = fs::read_to_string(dir.join("kq8-artifacts/controls.json")).unwrap();
@@ -137,7 +139,7 @@ fn original_selection_masks_advance_on_each_menu_screen() {
         ("Main", None),
         ("Options", Some("down,enter,release")),
         ("Graphics", Some("down,enter,release,enter,release")),
-        ("Keyboard", Some("down,enter,release,click=310x145")),
+        ("Controls", Some("down,enter,release,click=310x125")),
     ] {
         let dir = root.join(page);
         fs::create_dir_all(&dir).unwrap();

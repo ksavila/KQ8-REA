@@ -40,7 +40,7 @@ pub fn key_named(word: &str) -> Option<u8> {
         .or_else(|| crate::keyboard_menu::virtual_key(word))
 }
 
-/// What a key is called on the Modern Keys page, where the original's
+/// What a key is called on the Controls page, where the original's
 /// message file has no name for it.
 pub fn key_label(key: u8, label: impl FnMut(u8) -> Option<String>) -> String {
     match key {

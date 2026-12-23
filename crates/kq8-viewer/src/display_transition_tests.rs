@@ -113,15 +113,17 @@ fn display_transition_grouped_window_menu_hud_caption_pointer_and_state() {
     menu.options = Some(options_menu::Screen::open(&path, &menu.art).unwrap());
     menu.graphics = Some(graphics_menu::Screen::open(&path, &menu.art).unwrap());
     let mut keys = keyboard_menu::Bindings::default();
-    let mut keyboard = keyboard_menu::Screen::open(&path, &menu.art).unwrap();
-    keyboard.input(Key::Down, &mut keys);
-    keyboard.input(Key::Down, &mut keys);
+    let mut mouse = kq8_core::mouse_menu::MouseSettings::default();
+    let mut controls = controls_menu::Screen::open(&path, &menu.art, true).unwrap();
+    for _ in 0..4 {
+        controls.input(Key::Down, &mut keys, &mut mouse, &menu.art);
+    }
     assert_eq!(
-        keyboard.input(Key::Enter, &mut keys),
-        keyboard_menu::Action::Capture
+        controls.input(Key::Enter, &mut keys, &mut mouse, &menu.art),
+        controls_menu::Action::Capture
     );
-    let keyboard_before = keyboard.render(&keys, &menu.art, 0);
-    menu.keyboard = Some(keyboard);
+    let controls_before = controls.render(&keys, mouse, &menu.art, 0);
+    menu.controls = Some(controls);
     menu.state = Choice::in_game();
     let choice_before = menu.state.clone();
     let clocks_before = (menu.main_clock, menu.option_clock, menu.child_clock);
@@ -334,18 +336,18 @@ fn display_transition_grouped_window_menu_hud_caption_pointer_and_state() {
     );
     {
         let menu = &mut *world.resource_mut::<Menu>();
-        let keyboard = menu.keyboard.as_mut().unwrap();
+        let controls = menu.controls.as_mut().unwrap();
         assert!(
-            keyboard.capture,
+            controls.capture,
             "resize retains the existing key-capture state"
         );
         assert_eq!(
-            keyboard.render(&keys, &menu.art, 0).rgba,
-            keyboard_before.rgba
+            controls.render(&keys, mouse, &menu.art, 0).rgba,
+            controls_before.rgba
         );
         assert_eq!(
-            keyboard.input(Key::Physical(b'Z'), &mut keys),
-            keyboard_menu::Action::Bound(2, b'Z')
+            controls.input(Key::Physical(b'Z'), &mut keys, &mut mouse, &menu.art),
+            controls_menu::Action::Bound(2, b'Z')
         );
     }
     assert!(world.get_entity(retained).is_ok());

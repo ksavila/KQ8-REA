@@ -1,5 +1,47 @@
 # MODLOG
 
+## 2026-12-23 — Controls: a plain scroll bar
+
+- The bar is one dim gold strip, 6 pixels wide, with a brighter handle of the
+  same width and color. It was the volume slider's art, which is uneven when
+  stretched tall.
+- Checked: unit test at both menu sizes, pixel by pixel (one width, one color
+  each for strip and handle). **Not tested:** by hand.
+- To try it: `cargo play`, then Options > Controls.
+
+## 2026-12-23 — Controls: a Keyboard tab and a Gamepad tab
+
+- The two columns of the entry below were too much on one screen (the user).
+  Now one tab shows at a time, under Camera Sensitivity; the other tab's name
+  is drawn darker. Left and Right, a click or Enter on the tabs change it.
+- The Gamepad tab has its own rows instead of the keyboard's: moving is one
+  row, and Look, Attack and Menu are new. 16 rows with Modern, 11 with
+  Classic. It still only shows the buttons.
+- Checked: unit tests at both menu sizes, and real-game runs that change the
+  tab and then keys. **Not tested:** by hand, and how the tabs look.
+- To try it: `cargo play`, then Options > Controls, Down once, Right.
+
+## 2026-12-23 — One Controls page, and Camera Style moves to Options
+
+- Options now has Graphics, Controls and Camera Style (switched right there).
+  The Mouse and Keyboard pages and the Modern Keys tab are gone.
+- Controls is one table: action, key, gamepad button. All 20 actions with the
+  Modern camera, the original's 13 with Classic. 13 rows show at once; the
+  rest scroll with the arrows, the D-pad, the wheel or the bar at the edge.
+- Camera Sensitivity is on the same page, since it also sets the right stick.
+- The gamepad column only shows the buttons; they can't be changed yet. "-"
+  is an action without a button. An action without a key also shows "-"
+  (before: None).
+- Saved files are the same as before, so earlier settings stay.
+- Checked: unit tests at both menu sizes (every text fits its column,
+  scrolling, dragging, keys refused and assigned), and real-game runs that
+  change keys on the page and use them after a restart. **Not tested:** by
+  hand, and how the page and its scroll bar look.
+- Seen in the full run: `original_movies_display_every_interval_at_the_stream_clock`
+  fails ("FFmpeg ended after 0 of 1609 intervals"), alone too. It is in the
+  film code, which this does not touch; not run without the change.
+- To try it: `cargo play`, then Options > Controls.
+
 ## 2026-12-23 — The healing slots stay on the screen, the selected one bright
 
 - Modern camera style: the eight slots stay up while the rest of the bar is

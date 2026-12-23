@@ -4,6 +4,7 @@ use crate::{
     gui_draw::Canvas,
     main_menu::{Art as MenuArt, Key},
     menu_layout::Layout,
+    mouse_menu::CameraStyle,
     sound::Groups,
 };
 use std::path::Path;
@@ -118,8 +119,10 @@ impl Settings {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Row {
     Graphics,
-    Mouse,
+    /// The Controls page (M8); the original's Keyboard.
     Keys,
+    /// Camera Style (M8), only on the modern page.
+    Camera,
     Music,
     Effects,
     Speech,
@@ -151,7 +154,7 @@ const ACTIVE: [Row; 9] = [
     Row::Credits,
     Row::Back,
 ];
-const MODERN_ROWS: [Row; 10] = [Row::Graphics,Row::Mouse,Row::Keys,
+const MODERN_ROWS: [Row; 10] = [Row::Graphics,Row::Keys,Row::Camera,
     Row::Music,Row::Effects,Row::Speech,Row::Subtitles,Row::Help,
     Row::Credits,Row::Back];
 
@@ -159,8 +162,9 @@ impl Row {
     fn label(self) -> &'static str {
         match self {
             Self::Graphics => "MODE_LABEL",
-            Self::Mouse => "MODE_LABEL",
             Self::Keys => "REMAP_MOVEKEYS",
+            // Drawn like Subtitles, in its own place.
+            Self::Camera => "SUBTITLES_LABEL",
             Self::Music => "MUSICVOLUME_LABEL",
             Self::Effects => "SFXVOLUME_LABEL",
             Self::Speech => "SPEECHVOLUME_LABEL",
@@ -177,6 +181,7 @@ impl Row {
             Self::Speech => "SPEECHVOLUME_VALUE",
             Self::Subtitles => "SUBTITLES_VALUE",
             Self::Help => "STARTHELP_VALUE",
+            Self::Camera => "SUBTITLES_VALUE",
             _ => return None,
         })
     }
@@ -196,28 +201,35 @@ pub struct Screen {
     row: Row,
     pub dragging: bool,
     modern: bool,
+    /// The Camera Style row; the owner sets it and takes it over.
+    pub camera_style: CameraStyle,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Destination {
     Stay,
     Graphics,
-    Mouse,
-    Keyboard,
+    Controls,
     Credits,
     Back,
 }
 
 impl Screen {
     fn row_rect(layout: &Layout, modern: bool, row: Row) -> [i32; 4] {
-        if modern && matches!(row, Row::Mouse | Row::Keys) {
-            let graphics = layout.controls[Row::Graphics.label()].rect;
-            let keys = layout.controls[Row::Keys.label()].rect;
-            let height = keys[3]-keys[1];
-            let top = graphics[3] + if row == Row::Keys { height } else { 0 };
-            return [keys[0],top,keys[2],top+height];
-        }
-        layout.controls[row.label()].rect
+        Self::moved(layout, modern, row, layout.controls[row.label()].rect)
+    }
+
+    /// The two rows between Graphics and the volumes on the modern page.
+    fn moved(layout: &Layout, modern: bool, row: Row, [l, t, r, b]: [i32; 4]) -> [i32; 4] {
+        if !modern || !matches!(row, Row::Keys | Row::Camera) { return [l, t, r, b]; }
+        let keys = layout.controls[Row::Keys.label()].rect;
+        let height = keys[3]-keys[1];
+        let top = layout.controls[Row::Graphics.label()].rect[3] + if row == Row::Camera { height } else { 0 };
+        [l, top, r, top+height]
+    }
+
+    fn value_rect(&self, row: Row) -> Option<[i32; 4]> {
+        row.value().map(|key| Self::moved(&self.layout, self.modern, row, self.layout.controls[key].rect))
     }
 
     fn active(&self) -> &'static [Row] {
@@ -251,6 +263,7 @@ impl Screen {
             row: Row::Graphics,
             dragging: false,
             modern: false,
+            camera_style: CameraStyle::default(),
         })
     }
 
@@ -285,7 +298,7 @@ impl Screen {
             Key::Click(x, y) => {
                 for &row in self.active() {
                     if Self::hit(Self::row_rect(&self.layout,self.modern,row), x, y)
-                        || row.value().is_some_and(|k| Self::hit(self.layout.controls[k].rect,x,y))
+                        || self.value_rect(row).is_some_and(|r| Self::hit(r,x,y))
                     {
                         self.row = row;
                         if row.slider().is_some() {
@@ -322,13 +335,13 @@ impl Screen {
         Destination::Stay
     }
 
-    fn toggle(&self, s: &mut Settings) -> Destination {
+    fn toggle(&mut self, s: &mut Settings) -> Destination {
         match self.row {
             Row::Subtitles => s.subtitles = !s.subtitles,
             Row::Help => { if !s.help_locked { s.help = !s.help; } },
-            Row::Keys => return Destination::Keyboard,
+            Row::Keys => return Destination::Controls,
+            Row::Camera => self.camera_style = self.camera_style.other(),
             Row::Graphics => return Destination::Graphics,
-            Row::Mouse => return Destination::Mouse,
             Row::Credits => return Destination::Credits,
             Row::Back => return Destination::Back,
             _ => {}
@@ -350,8 +363,10 @@ impl Screen {
         for &row in rows {
             let key = row.label();
             let row_rect = Self::row_rect(layout,modern,row);
-            if row == Row::Mouse {
-                draw(&mut out,key,row_rect,0,Some("Mouse"));
+            if modern && row == Row::Keys {
+                draw(&mut out,key,row_rect,0,Some("Controls"));
+            } else if row == Row::Camera {
+                draw(&mut out,key,row_rect,0,Some("Camera Style"));
             } else if ACTIVE.contains(&row) {
                 draw(&mut out, key, row_rect, 0, None);
             } else {
@@ -403,6 +418,9 @@ impl Screen {
                 }
             }
         }
+        if let Some(r) = self.value_rect(Row::Camera).filter(|_| self.modern) {
+            draw(&mut out, "SUBTITLES_VALUE", r, 0, Some(self.camera_style.label()));
+        }
         let selected = Self::row_rect(&self.layout,self.modern,self.row);
         for k in ["CURSOR1", "CURSOR2"] {
             let [l, t, r, b] = rect(k);
@@ -447,7 +465,7 @@ mod tests {
 
     #[test]
     #[ignore = "requires KQ8_GAME_DIR"]
-    fn modern_options_mouse_row_is_visible_and_navigates_at_both_sizes() {
+    fn modern_options_has_controls_and_camera_style_at_both_sizes() {
         let dir = std::env::var_os("KQ8_GAME_DIR").unwrap();
         let game = Path::new(&dir);
         let mut menu = MenuArt::open(game).unwrap();
@@ -456,19 +474,32 @@ mod tests {
             let mut page = Screen::open_modern(game,&menu).unwrap();
             let mut settings = Settings::default();
             let graphics = Screen::row_rect(&page.layout,true,Row::Graphics);
-            let mouse = Screen::row_rect(&page.layout,true,Row::Mouse);
             let keys = Screen::row_rect(&page.layout,true,Row::Keys);
+            let camera = Screen::row_rect(&page.layout,true,Row::Camera);
+            let value = page.value_rect(Row::Camera).unwrap();
             let music = Screen::row_rect(&page.layout,true,Row::Music);
-            assert_eq!(mouse[1],graphics[3]);
-            assert_eq!(keys[1],mouse[3]);
-            assert!(keys[3] < music[1]);
+            assert_eq!(keys[1],graphics[3]);
+            assert_eq!(camera[1],keys[3]);
+            assert!(camera[3] < music[1]);
+            assert_eq!([camera[1],camera[3]],[value[1],value[3]]);
+            assert_eq!(value[0],page.value_rect(Row::Subtitles).unwrap()[0],"in line with the other answers");
             assert_eq!(page.render(&settings,&menu,0).width,menu.size()[0]);
             page.input(Key::Down,&mut settings);
-            assert_eq!(page.input(Key::Enter,&mut settings),Destination::Mouse);
+            assert_eq!(page.input(Key::Enter,&mut settings),Destination::Controls);
             assert_eq!(page.input(Key::Click((keys[0]+keys[2])/2,(keys[1]+keys[3])/2),
-                &mut settings),Destination::Keyboard);
-            assert_eq!(page.input(Key::Click((mouse[0]+mouse[2])/2,(mouse[1]+mouse[3])/2),
-                &mut settings),Destination::Mouse);
+                &mut settings),Destination::Controls);
+            page.input(Key::Down,&mut settings);
+            let modern = page.render(&settings,&menu,0);
+            for (key,style) in [(Key::Enter,CameraStyle::Classic),(Key::Left,CameraStyle::Modern),(Key::Right,CameraStyle::Classic)] {
+                assert_eq!(page.input(key,&mut settings),Destination::Stay);
+                assert_eq!(page.camera_style,style);
+            }
+            let classic = page.render(&settings,&menu,0);
+            let changed = |x: i32,y: i32| modern.at(x as u32,y as u32) != classic.at(x as u32,y as u32);
+            assert!((value[1]..value[3]).any(|y| (value[0]..value[2]).any(|x| changed(x,y))),"the style's name changes");
+            assert_eq!(page.input(Key::Click(value[0]+4,(value[1]+value[3])/2),&mut settings),Destination::Stay);
+            assert_eq!(page.camera_style,CameraStyle::Modern);
+            assert_eq!(settings,Settings::default(),"the original's settings are not touched");
             assert_eq!(page.input(Key::Click((graphics[0]+graphics[2])/2,(graphics[1]+graphics[3])/2),
                 &mut settings),Destination::Graphics);
         }

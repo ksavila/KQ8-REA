@@ -1,5 +1,47 @@
 # Design
 
+## M8 one Controls page (planned and built 2026-12-23)
+
+Goal, from the user: the options for playing were scattered. Camera Style sat
+under Mouse although it has nothing to do with the mouse, and the modern
+camera's keys were a page inside the Keyboard page. Now there is one
+**Controls** page, and the camera has a row of its own.
+
+### Rules
+
+1. **Options** has Graphics, Controls and Camera Style, then the original's
+   rows. Camera Style is switched right there (Modern or Classic), with no
+   page behind it. The Mouse and Keyboard pages are gone.
+2. **Controls has two tabs, Keyboard and Gamepad,** each a list of actions.
+   (The first version had both as columns of one table; the user found that
+   too much on one screen, 2026-12-23.) Left and Right change the tab from
+   anywhere but the slider; so do a click on its name and Enter on the tabs.
+   The tab that is not open is drawn darker.
+3. **The rows follow the camera style.** With Modern the Keyboard tab has all
+   20 actions, related ones together. With Classic it has the original's 13,
+   in its order and words, since the other seven do nothing there.
+4. **More rows than fit scroll.** 13 fit under Camera Sensitivity and the
+   tabs. Up and Down, the mouse wheel and the bar at the right edge move the
+   list; the bar shows only if there is more. It is a plain strip of one
+   width, dim gold, with a handle in the text's gold.
+5. **Keys** are changed as before: choose the row, press the key; a key in
+   use is refused. The files stay `movekeys.kq` and `controls.json`.
+6. **The Gamepad tab has its own rows:** moving is one row, and looking,
+   attacking and the menu are there too, which have no row among the keys.
+   Its buttons are read from the rules they follow (`gamepad::effect`), so
+   it can't say something else than they do. It only shows: buttons can't be
+   changed yet.
+7. **Camera Sensitivity** stands above the tabs because it sets both the mouse
+   and the right stick.
+
+### Steps
+
+1. **Done.** The page (`kq8_core::controls_menu`), drawn with the original
+   Keyboard page's fonts and prompts and the Options page's slider.
+2. **Done.** The Options rows, and the viewer's part: opening, saving, the
+   wheel and dragging.
+3. Not built: changing the gamepad's buttons.
+
 ## M8 button hints (planned and built 2026-12-22)
 
 Goal: while playing with a controller, see which button does what at the
@@ -93,7 +135,7 @@ depends on the **place** the player is in:
    with a weapon out he backs away instead, still facing the enemy. The
    stick does not change his speed: L3 switches walk and run.
 3. **Looking.** Speed grows with the square of the stick's travel, so small
-   movements aim finely. Options > Mouse > sensitivity scales it too.
+   movements aim finely. Options > Controls > Camera Sensitivity scales it too.
 4. **Where the view is not the Modern camera's** (first person, rope,
    puzzles, script cameras) the left stick is the four movement keys, RT
    clicks at the middle of the view and X is hold-to-interact with a
@@ -263,7 +305,8 @@ the D-pad's left and right free. First person has no button yet.
    use healing, previous and next item (a key as well as the wheel) and put
    item back. With the Modern style the original page also refuses a key one
    of these uses; with Classic it takes it, since they do nothing there.
-   Keys are saved in `kq8-artifacts/controls.json` (rule 6).
+   Keys are saved in `kq8-artifacts/controls.json` (rule 6). Replaced on
+   2026-12-23 by one list, "M8 one Controls page".
 
 Each step gets unit tests and an automated run that logs the action, the
 key behind it and its result. Step 3 is done only when an item in use opens
@@ -277,7 +320,7 @@ Done in "M8 gamepad" above.
 ## M8 modern third-person camera and crosshair (2026-12-22)
 
 Add a second camera style, **Modern**, beside the original one, now
-called **Classic**. Options > Mouse chooses between them. Classic stays
+called **Classic**. Options > Camera Style chooses between them. Classic stays
 exactly as recreated, because it is the reference for M7. Modern is the
 default for normal play. Timed test runs (`--frames`, `--updates`) use
 Classic unless `--camera modern` is given.

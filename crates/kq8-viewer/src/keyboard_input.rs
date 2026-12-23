@@ -107,7 +107,7 @@ pub struct Keyboard {
 const KEYS_FILE: &str = "kq8-artifacts/controls.json";
 
 impl Keyboard {
-    fn load(game: &Path, dev_keys: bool) -> Self {
+    pub(crate) fn load(game: &Path, dev_keys: bool) -> Self {
         let original = GameDir::open(game)
             .ok()
             .and_then(|game| game.find("movekeys.kq"))

@@ -227,7 +227,7 @@ mod graphics_probe {
     #[test]
     #[ignore = "requires KQ8_GAME_DIR; headless original-data menu matrix"]
     fn original_interface_menu_matrix() {
-        use crate::{graphics_menu, keyboard_menu, main_menu, options_menu, save_menu};
+        use crate::{controls_menu, graphics_menu, keyboard_menu, main_menu, mouse_menu, options_menu, save_menu};
         let game = std::env::var_os("KQ8_GAME_DIR").expect("set KQ8_GAME_DIR");
         let path = Path::new(&game);
         let mut art = MenuArt::open(path).unwrap();
@@ -237,7 +237,8 @@ mod graphics_probe {
             let size = art.size();
             let mut options = options_menu::Screen::open(path, &art).unwrap();
             let mut graphics = graphics_menu::Screen::open(path, &art).unwrap();
-            let mut keyboard = keyboard_menu::Screen::open(path, &art).unwrap();
+            let mut controls = controls_menu::Screen::open(path, &art, false).unwrap();
+            let mut mouse = mouse_menu::MouseSettings::default();
             let mut settings = options_menu::Settings::default();
             let mut bindings = keyboard_menu::Bindings::default();
             let center = |r: [i32; 4]| main_menu::Key::Click((r[0] + r[2]) / 2, (r[1] + r[3]) / 2);
@@ -253,9 +254,9 @@ mod graphics_probe {
             assert_eq!(graphics.input(main_menu::Key::Click((l+r)/2, b+1), &mut settings.graphics), graphics_menu::Action::Stay);
             assert_eq!(graphics.input(main_menu::Key::Click((l+r)/2, b), &mut settings.graphics), graphics_menu::Action::Back, "Graphics row bottom is inclusive");
             let keys_layout = layout("movekey.gui", "IDCTL_MOVEKEYS_");
-            assert_eq!(keyboard.input(center(keys_layout.controls["TO_MAIN"].rect), &mut bindings), keyboard_menu::Action::Back);
+            assert_eq!(controls.input(center(keys_layout.controls["TO_MAIN"].rect), &mut bindings, &mut mouse, &art), controls_menu::Action::Back);
             let mut canvases = vec![art.render(&main_menu::Choice::default()), options.render(&settings, &art, 0),
-                graphics.render(&settings.graphics, &art, 0), keyboard.render(&bindings, &art, 0)];
+                graphics.render(&settings.graphics, &art, 0), controls.render(&bindings, mouse, &art, 0)];
             for (mode, file, prefix) in [(save_menu::Mode::Save, "Savegame.gui", "IDCTL_SAVE_"), (save_menu::Mode::Load, "Loadgame.gui", "IDCTL_LOAD_")] {
                 let mut slots_art = save_menu::Art::open(path, mode).unwrap();
                 slots_art.resize(size);
