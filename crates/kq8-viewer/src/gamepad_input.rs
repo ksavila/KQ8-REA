@@ -42,9 +42,6 @@ pub struct Pad {
     /// What each held button started; it lasts until the button is let go
     /// or the place changes.
     held: Vec<(Button, Effect)>,
-    /// How long B has been down since it opened the bars, seconds; `None`
-    /// once it is let go or has put the item back.
-    back_for: Option<f32>,
     repeat_in: f32,
     /// The stick moved the pointer after the last D-pad press.
     by_pointer: bool,
@@ -72,7 +69,7 @@ impl Pad {
     pub fn new(unattended: bool) -> Self {
         Pad {
             unattended, scripted: None, known: Vec::new(), place: Place::Away, down: Vec::new(), held: Vec::new(),
-            back_for: None, repeat_in: 0.0, by_pointer: false, pointer: None, in_use: false, keys_down: Vec::new(), click_down: false,
+            repeat_in: 0.0, by_pointer: false, pointer: None, in_use: false, keys_down: Vec::new(), click_down: false,
             since_log: 0.0, log: Log::create("gamepad").ok(), rows: Vec::new(), actions: Vec::new(), look: Vec2::ZERO,
             walk: None, dismiss: false, page: 0, slide: Vec2::ZERO, zoom: 0.0, inventory: None, touched: false,
         }
@@ -92,6 +89,9 @@ impl Pad {
     pub fn dismissed(&self) -> bool { self.dismiss }
     /// The map's page step, and its slide (layout pixels) and zoom drag.
     pub fn map(&self) -> (i32, Vec2, f32) { (self.page, self.slide, self.zoom) }
+
+    /// The player plays with the controller now, so its buttons are shown.
+    pub fn wants_hints(&self) -> bool { self.in_use && matches!(self.place, Place::Play { .. }) }
 
     /// What to do in the bars the player looks through.
     pub fn inventory(&self) -> Option<Inventory> { self.inventory }
@@ -223,7 +223,6 @@ pub fn read(
         if !p.known.is_empty() { p.note(format!("connor update {update}: place {:?} -> {place:?}", p.place)); }
         if !place.same_kind(p.place) {
             p.held.clear();
-            p.back_for = None;
             p.by_pointer = false;
             p.pointer = None;
         }
@@ -232,20 +231,6 @@ pub fn read(
 
     // Buttons: what was let go, then what is new.
     p.held.retain(|(b, _)| now.down.contains(b));
-    if let Some(held) = p.back_for {
-        if !now.down.contains(&Button::B) {
-            p.back_for = None;
-        } else if held + dt >= gamepad::HOLD_TO_PUT_BACK {
-            p.back_for = None;
-            if doors.as_ref().is_some_and(|d| d.active.world.hand.is_some()) {
-                p.actions.push(Action::PutBack);
-                p.inventory = Some(Inventory::Close);
-                p.note(format!("connor update {update}: b held: put the item back"));
-            }
-        } else {
-            p.back_for = Some(held + dt);
-        }
-    }
     let new: Vec<Button> = now.down.iter().copied().filter(|b| !p.down.contains(b)).collect();
     let (left, right) = (gamepad::pull(now.left), gamepad::pull(now.right));
     if raw.get_just_pressed().next().is_some() { p.in_use = false; }
@@ -258,10 +243,7 @@ pub fn read(
             Some(Effect::Do(action)) => p.actions.push(action),
             Some(Effect::Dismiss) => p.dismiss = true,
             Some(Effect::MapPage(by)) => p.page = by,
-            Some(Effect::OpenInventory) => {
-                p.inventory = Some(Inventory::Open);
-                p.back_for = Some(0.0);
-            }
+            Some(Effect::OpenInventory) => p.inventory = Some(Inventory::Open),
             Some(Effect::Inventory(what)) => p.inventory = Some(what),
             Some(lasting) => {
                 // Without the crosshair a click acts at the pointer, which

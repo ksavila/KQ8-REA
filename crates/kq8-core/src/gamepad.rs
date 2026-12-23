@@ -78,8 +78,8 @@ pub enum Effect {
     Dismiss,
     /// Once: the map's page before or after.
     MapPage(i32),
-    /// Once: the player looks through the bars. Held on for
-    /// `HOLD_TO_PUT_BACK` with an item in use: it goes back instead.
+    /// Once: the item in use goes back; with none, the player looks through
+    /// the bars.
     OpenInventory,
     /// Once: something in the bars.
     Inventory(Inventory),
@@ -88,6 +88,7 @@ pub enum Effect {
 /// Looking through the bars.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Inventory {
+    /// Or, with an item in use, only put that back.
     Open,
     Close,
     /// To the next slot: right and down are positive.
@@ -98,9 +99,6 @@ pub enum Inventory {
     /// As a right click: Connor describes what is in it.
     Describe,
 }
-
-/// How long B is held to put the item in use back, seconds.
-pub const HOLD_TO_PUT_BACK: f32 = 0.35;
 
 /// Rows of `movekeys.kq`.
 pub const FORWARD: usize = 0;

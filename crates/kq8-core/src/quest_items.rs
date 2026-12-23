@@ -55,12 +55,12 @@ pub fn take(w: &mut WorldState, item: Option<&str>, hands_off: bool, owner: BarO
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::active::Active;
     use crate::item::{Items, Place};
 
-    fn active(carried: &[&str]) -> (Active, Vec<String>) {
+    pub(crate) fn active(carried: &[&str]) -> (Active, Vec<String>) {
         let rows = [
             ("INVITEM_Mushroom", 1, "HealthItem", "none"), ("INVITEM_RopeAndHook", 0, "Rope", "IDBMA_CURS"),
             ("INVITEM_Rock", 1, "Rock", "IDBMA_CURS"), ("INVITEM_SilverCoins", 1, "Money", "IDBMA_CURS"),

@@ -463,7 +463,7 @@ Timed test runs use Classic unless `--camera modern` is given.
   | Left stick | walk, at any angle | pointer | pointer |
   | Right stick | look | slide the map | |
   | A | jump | click | press |
-  | B | open the inventory; hold to put the item in use back | close | back, or No |
+  | B | put the item in use back; with none, open the inventory | close | back, or No |
   | X | interact | | |
   | Y | draw or sheathe | | |
   | RT / LT | attack / power swing (hold) | zoom in / out | |
@@ -479,6 +479,12 @@ Timed test runs use Classic unless `--camera modern` is given.
   use (or goes back) and the inventory closes; a healing item is used, a
   weapon drawn; the mask opens the main menu. X has Connor describe it. B
   closes the inventory. The game goes on meanwhile.
+
+  **Hints:** while the controller is in use, the buttons that matter show
+  beside the crosshair (X with what it does to the target or with the item
+  in use, B to cancel it) and on the healing slot D-pad down would
+  use, or in the bottom left corner while the bar is away. Potions are
+  amber. Logged in `hints.log`; how they look is **not tested**.
 
   Pulling the left stick back turns Connor round; with a weapon out he
   backs away instead. In menus A presses the row chosen with the D-pad, or

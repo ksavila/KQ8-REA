@@ -1467,6 +1467,24 @@ impl Gui {
         std::array::from_fn(|k| self.inv.slots[k].as_ref().is_some_and(|(_, count, _)| *count > 0))
     }
 
+    /// For the button hints: the healing slot used next, how many are left,
+    /// and the middle of the slot's top edge in the window (`frame`: the
+    /// game's screen there) while the slots show.
+    pub fn healing_to_use(&self, frame: [f32; 4]) -> Option<(usize, i64, Option<[f32; 2]>)> {
+        let slot = self.healing_mark?;
+        let count = self.inv.slots[slot].as_ref()?.1;
+        let place = || {
+            let dialog = self.control(Panel::Slots.layout_id()).filter(|_| self.panels.visible(Panel::Slots))?;
+            let name = format!("IDCTL_HEALTHBAR_{}", slot + 1);
+            let [l, t, r, _] = self.controls(dialog).into_iter().find(|(c, _)| self.name_of(c) == name)?.1.map(|v| v as f32);
+            let screen = self.screen.map(|v| v as f32);
+            let (x, y) = kq8_core::panels::place(Panel::Slots, dialog.rect.map(|v| v as f32), screen, self.panels.away(Panel::Slots));
+            let scale = frame[2] / screen[0];
+            Some([frame[0] + (x + (l + r) / 2.0) * scale, frame[1] + (y + t) * scale])
+        };
+        Some((slot, count, place()))
+    }
+
     /// M8 modern controls rule 3: cycling selects and uses nothing; using
     /// goes the way of the slot's own number key.
     fn healing_input(&mut self, pressed: impl Fn(Action) -> bool, modern: bool, slot: &mut usize, actions: &mut Vec<BarAction>) {
@@ -1535,13 +1553,19 @@ impl Gui {
         out
     }
 
-    /// M8 gamepad rule 9.
-    fn look_input(&mut self, input: Option<kq8_core::gamepad::Inventory>, actions: &mut Vec<BarAction>) {
+    /// M8 gamepad rule 9. `held`: the item in use.
+    fn look_input(&mut self, input: Option<kq8_core::gamepad::Inventory>, held: Option<String>, actions: &mut Vec<BarAction>) {
         use kq8_core::gamepad::{next_slot, Inventory};
         if self.look.is_some() && (self.hands_off || !self.panels.bottom_shown() || self.panels.shown(Panel::Map)) {
             self.end_look("something else took the screen");
         }
         if input == Some(Inventory::Open) && self.look.is_none() && !self.hands_off && self.popup.is_none() {
+            // As a click on it in the bar.
+            if let Some(item) = held {
+                self.note(format!("gamepad: B cancels {item}"));
+                actions.push(BarAction::Item { item, left: true, how: "gamepad: cancel".into() });
+                return;
+            }
             self.end_pick();
             let bottom_was_away = !self.panels.bottom_shown();
             if bottom_was_away { self.panels.set(kq8_core::panels::Group::Bottom, true, "gamepad: inventory opened"); }
@@ -2251,7 +2275,8 @@ pub fn gui_draw(
             gui.quest_input(&named, modern, &sim.active.world, inventory_bar_owner(connor.as_deref()), time.delta_secs_f64() * 1000.0);
         }
     }
-    gui.look_input(pad.as_ref().and_then(|p| p.inventory()), &mut actions.0);
+    let held = sim.as_ref().and_then(|s| s.active.world.hand.clone());
+    gui.look_input(pad.as_ref().and_then(|p| p.inventory()), held, &mut actions.0);
     gui.panels.update(time.delta_secs_f64() * 1000.0);
     if gui.pick.as_ref().is_some_and(|p| !p.pending) && !gui.panels.visible(Panel::Top) { gui.end_pick(); }
     // Flashes that have played out (rule 33: once).

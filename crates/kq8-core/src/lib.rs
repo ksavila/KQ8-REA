@@ -44,6 +44,7 @@ pub mod gamepad;
 pub mod ground_anim;
 pub mod hazer;
 pub mod healing;
+pub mod hints;
 pub mod gui_draw;
 pub mod inventory;
 pub mod item;

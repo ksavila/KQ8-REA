@@ -1,5 +1,51 @@
 # Design
 
+## M8 button hints (planned and built 2026-12-22)
+
+Goal: while playing with a controller, see which button does what at the
+moment it matters. Asked for by the user after testing the rope: with an
+item in hand it was not clear that X uses it, and D-pad down used strong
+potions by accident.
+
+A **hint** is a drawn button (no game art) with a few words beside it. The
+rules are in `kq8_core::hints`, the drawing in the viewer's
+`button_hints`. Hints only read the game; they never change what a button
+does. They show when the controller was used last, and go away with the
+keyboard, menus, the map, questions, cutscenes and conversations.
+
+### Rules
+
+1. **Beside the crosshair, nothing in hand:** X with what it would do to
+   the target in reach: Pick up, Open, Take, Talk, else Interact.
+2. **With an item in use:** X and "Use", grey while nothing is in reach;
+   below it B and "Cancel", which puts it back. Other cases:
+   - the rope: just "Use", always ready, since any click starts the climb.
+     Not "Climb": what the rope is for is the player's to find out;
+   - a rock: RT Throw;
+   - aimed at something lying on the ground or a chest: only "Cancel",
+     because the original refuses any item there ("This will not work").
+3. **A hint names a button, never what to try.** It speaks only of what the
+   player aims at or has taken in hand. At a rope place there is no hint
+   until the rope is in hand; the original's hook icon says enough. (The
+   user's decision, 2026-12-22, after trying a hint that said to open the
+   inventory for the rope.) This holds for later hints too.
+4. **The healing item D-pad down would use** always has its hint: a D-pad
+   with the lower arm lit, the item's name and how many are left. It stands
+   on the item's slot while the slots show, else in the bottom left corner.
+   The four potions are amber, the healing items white. Captions stand in
+   the same place, so it hides while one shows.
+5. The item in use is not named: its picture is beside the crosshair, and
+   X in the inventory has Connor describe it. The eight healing slots have
+   names written by us.
+
+### Steps
+
+1. **Done.** Hints beside the crosshair (rules 1-3).
+2. **Done.** The healing hint (rule 4).
+3. Not built: hints in the inventory (A use, X describe, B close), on the
+   map, in menus and questions.
+4. Not built: the same hints with key names for keyboard and mouse.
+
 ## M8 gamepad (planned and built 2026-12-22)
 
 Goal: play with an Xbox controller alone, with the Modern camera style.
@@ -20,7 +66,7 @@ depends on the **place** the player is in:
 | Left stick | walk | pointer | pointer | pointer | |
 | Right stick | look | slide the map | | | |
 | A | jump | click | press | press | |
-| B | open the inventory; hold: put item back | close | no, or close | back | skip |
+| B | put the item in use back; with none, open the inventory | close | no, or close | back | skip |
 | D-pad | up: swap, down: heal | | choose | choose | |
 | LB / RB | healing item | page | | | |
 | LT / RT | power / attack | zoom out / in | | | |
@@ -66,8 +112,9 @@ depends on the **place** the player is in:
    picture in the bar, outlined in gold. Play does not pause and the other
    buttons do what they always do. The map, a conversation or a script
    that takes the controls closes it too; after a menu or a help page it
-   is still open. Holding B for 0.35 s puts the item in use back without
-   choosing it. The D-pad's left and right do nothing outside the
+   is still open. With an item in use B only puts that back; the next press
+   opens the inventory (the user's decision, 2026-12-23: a press and a hold
+   on one button got in each other's way). The D-pad's left and right do nothing outside the
    inventory: key items are not needed in a fight, unlike healing items,
    so only those keep a quick way (LB, RB and D-pad down).
 
@@ -130,7 +177,7 @@ from the key that causes it. New code asks for actions, never for keys.
 | Use the selected healing item | V | D-pad down |
 | Use healing item 1-8 directly | 1-8 | none |
 | Previous / next quest item | mouse wheel | in the inventory |
-| Put the held item back | X | hold B |
+| Put the held item back | X | B |
 | Walk or run / centre camera | R / C | L3 / R3 |
 | Map / main menu | Tab / Escape | View / Start |
 | Camera distance | Shift + wheel | none |

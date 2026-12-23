@@ -68,6 +68,7 @@ mod effects_view;
 mod fps_hud;
 mod game_camera;
 mod modern_camera;
+mod button_hints;
 mod ground_haze;
 mod ground_anim_view;
 mod gui_view;
@@ -829,6 +830,8 @@ fn main() -> ExitCode {
                 .add_systems(Update, modern_camera::input.before(game_camera::camera_input).run_if(world_build::running))
                 .add_systems(Update, (modern_camera::draw, modern_camera::draw_crosshair).chain().after(game_camera::camera_draw).before(terrain_view::toggle_markers).run_if(world_build::running))
                 .add_systems(Update, modern_camera::release.run_if(not(world_build::running)))
+                .init_resource::<button_hints::HintLog>()
+                .add_systems(Update, button_hints::draw.after(gui_view::gui_draw).after(modern_camera::draw_crosshair))
                 .insert_resource(connor_view::StartLift(args.lift))
                 .insert_resource(connor_view::HoldIntent(args.hold))
                 .insert_resource(args.route)

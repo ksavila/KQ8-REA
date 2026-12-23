@@ -1,5 +1,50 @@
 # MODLOG
 
+## 2026-12-23 — Gamepad: B cancels first, then opens the inventory
+
+- With an item in hand, B puts it back and nothing else; the next press
+  opens the inventory. With empty hands B opens it at once. Holding B does
+  nothing extra any more, and the hint reads "B Cancel".
+- Checked: unit tests and real-game runs with the made-up controller
+  (cancel, open, close, with B held on the cancel; the rope and a key).
+  **Not tested:** by hand.
+- To try it: `cargo play --world Daventry --at "217400,279300,3.14159" --god --command "KQMonster::inventory Connor INVITEM_KeepKey 1,8"`,
+  take the key from the inventory, then B twice.
+
+## 2026-12-23 — Gamepad hints: plainer words
+
+- With an item in hand the hint says just "Use": no "Climb" for the rope, so
+  it does not give away what happens, and no item names, since the picture is
+  there and X in the inventory describes it. "Put back" is now "Cancel".
+- Checked: unit tests and real-game runs with the made-up controller.
+  **Not tested:** by hand.
+- To try it: `cargo play --world Daventry --at "147646,207586,-1.57" --god --command "KQMonster::inventory Connor INVITEM_RopeAndHook 1,1"`,
+  then take the rope from the inventory.
+
+## 2026-12-22 — Gamepad hints: no more telling what to try
+
+- Removed the hint at a rope place that said to open the inventory for the
+  rope (in the entry below). With the rope in hand, X Climb still shows.
+- Checked: unit tests and a real-game run with the made-up controller: no
+  hint at the rope place before the rope is taken. **Not tested:** by hand.
+- To try it: the command of the entry below.
+
+## 2026-12-22 — Gamepad: hints for the buttons
+
+- Beside the crosshair: X with what it would do (Pick up, Open, Take, Talk,
+  Interact); with an item in use "X Use ..." (rope: Climb, rock: RT Throw)
+  and "Hold B Put back"; at a rope place, B for the inventory.
+- D-pad down's hint names the healing item it would use and how many are
+  left, on its slot or in the bottom left corner. Potions are amber.
+- They show only in play and only while the controller was used last. No
+  button does anything new.
+- Checked: unit tests and real-game runs with the made-up controller: the
+  rope up to the climb, the keep door with and without its key, coins picked
+  up, and the healing hint with the bar shown and away (`hints.log`).
+  **Not tested:** a real controller, how the hints look, and Talk, Take and
+  Throw in the real game.
+- To try it: `cargo play --world Daventry --at "147646,207586,-1.57" --god --command "KQMonster::inventory Connor INVITEM_RopeAndHook 1,1" --command "KQMonster::inventory Connor INVITEM_Mushroom 2,2" --command "KQMonster::inventory Connor INVITEM_Strength 2,2"`
+
 ## 2026-12-22 — Gamepad: the inventory chooses key items
 
 - B opens the inventory (both bars). There A uses the outlined item, as a

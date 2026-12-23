@@ -77,10 +77,6 @@ fn everything_in_both_bars_is_described_without_a_pointer() {
         args.extend(["--command".into(), format!("KQMonster::inventory Connor INVITEM_{item} {count},8")]);
     }
     let mut key = |what: &str, at: u32| args.extend(["--key".into(), format!("{what},{at}")]);
-    // One key item in use: it can be described like the rest. Holding B at
-    // the end puts it back.
-    key("pad:b", 57);
-    key("pad:a", 61);
     key("pad:b", 70);
     let mut at = 80;
     for way in ["left"; 3].into_iter().chain(["right"; 16]).chain(["down"]).chain(["left"; 14]).chain(["right"; 14]) {
@@ -91,7 +87,6 @@ fn everything_in_both_bars_is_described_without_a_pointer() {
     key("pad:x", at);
     key("pad-stick:left:0:-1:300", 285);
     key("pad:b", 300);
-    key("pad-hold:b:328", 312);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let logs = run("describe", &args);
     let (items, gui) = (read(&logs, "items.log"), read(&logs, "gui.log"));
@@ -104,29 +99,67 @@ fn everything_in_both_bars_is_described_without_a_pointer() {
     assert!(!items.contains("slot used"), "listening uses nothing");
     let end = gui.split("inventory closed (B)").nth(1).expect("B ends it");
     assert!(end.contains("it was away before"), "inspect {}", logs.display());
-    let put_back = items.rfind("returns to its inventory slot").expect("holding B puts the item back");
-    assert!(put_back > items.rfind("bar click right").unwrap(), "a press does not");
     assert!(!items.lines().any(|l| l.contains("bar click right") && l.contains("no voice file")));
-    assert_eq!(gui.matches("inventory closed (B)").count(), 2, "holding B leaves no bars behind");
+    assert_eq!(gui.matches("inventory closed (B)").count(), 1);
     assert!(read(&logs, "gamepad.log").contains("place Inventory { crosshair: true } -> Play"));
 }
 
 #[test]
 #[ignore = "requires KQ8_GAME_DIR and a Windows graphics device"]
-fn a_in_the_inventory_heals_takes_and_puts_back() {
+fn a_in_the_inventory_heals_and_takes_and_b_cancels_before_it_opens_again() {
     let logs = run("use", &["--world", "Daventry", "--updates", "130", "--command", "KQMonster::inventory Connor INVITEM_Mushroom 3,8",
         // Nothing in play any more: the D-pad's sides.
         "--key", "pad:right,57",
         "--key", "pad:b,62", "--key", "pad:down,66", "--key", "pad:right,70", "--key", "pad:a,74", "--key", "pad:a,78",
         "--key", "pad:up,82", "--key", "pad:a,86",
-        "--key", "pad:b,96", "--key", "pad:a,100", "--key", "pad:a,115"]);
+        // Cancel, open, close; held, B still does one thing.
+        "--key", "pad-hold:b:103,96", "--key", "pad:b,106", "--key", "pad:b,110", "--key", "pad:a,115"]);
     let (items, gui, pad) = (read(&logs, "items.log"), read(&logs, "gui.log"), read(&logs, "gamepad.log"));
     assert!(pad.contains("right in Play { crosshair: true }: None"), "inspect {}", logs.display());
     assert!(items.contains("x3 -> x2") && items.contains("x2 -> x1"), "it stays open for the next mushroom");
     let took = items.find("IDCTL_INVBAR_QUEST1): now the item in hand").expect("A takes a key item");
-    assert!(items[took..].contains("it is the item in hand: put back"), "A on it puts it back");
-    assert_eq!(gui.matches("inventory closed (an item taken or put back)").count(), 2);
+    assert!(items[took..].contains("it is the item in hand: put back"), "B cancels it; inspect {}", logs.display());
+    let steps: Vec<&str> = gui.lines().filter_map(|l| ["inventory opened:", "inventory closed (an item taken", "B cancels", "inventory closed (B)"].into_iter().find(|s| l.starts_with("gamepad:") && l.contains(s))).collect();
+    assert_eq!(steps, ["inventory opened:", "inventory closed (an item taken", "B cancels", "inventory opened:", "inventory closed (B)"], "inspect {}", logs.display());
     assert!(pad.contains("a in Play { crosshair: true }: Some(Row(5))"), "A jumps again");
+}
+
+/// What `hints.log` says a place showed, in order, without its position.
+fn hinted(logs: &Path, place: &str) -> Vec<String> {
+    let mut all: Vec<String> = read(logs, "hints.log").lines()
+        .filter_map(|l| Some(l.split_once(&format!(": {place}: "))?.1.split(" at (").next()?.to_string())).collect();
+    all.dedup();
+    all
+}
+
+#[test]
+#[ignore = "requires KQ8_GAME_DIR and a Windows graphics device"]
+fn hints_name_the_button_for_the_rope_a_key_an_item_and_a_potion() {
+    // From the foot of the rope at the wizard's house to the climb.
+    let logs = run("hints-rope", &["--world", "Daventry", "--at", "147646,207586,-1.57",
+        "--command", "KQMonster::inventory Connor INVITEM_RopeAndHook 1,1", "--key", "pad:r3,20", "--key", "pad:b,110",
+        "--key", "pad:down,114", "--key", "pad:right,118", "--key", "pad:a,122", "--key", "pad:x,150", "--updates", "200"]);
+    let shown = hinted(&logs, "crosshair 1");
+    // The rope is not given away before the player takes it (the view may
+    // pass over something else meanwhile), nor is there a word on the climb.
+    assert!(shown.contains(&"x \"Use\" (Ready)".into()) && !shown.iter().any(|s| s.starts_with("b ")), "{shown:?}; inspect {}", logs.display());
+    assert_eq!(shown.last().unwrap(), "none");
+    assert!(read(&logs, "rope.log").contains("the rope state is asked for"));
+
+    let mut args = KEEP.to_vec();
+    args.extend(["--command", "KQMonster::inventory Connor INVITEM_KeepKey 1,8", "--command", "KQMonster::inventory Connor INVITEM_Strength 2,9",
+        "--key", "pad:b,60", "--key", "pad:right,64", "--key", "pad:a,68", "--updates", "85"]);
+    let logs = run("hints-key", &args);
+    let shown = hinted(&logs, "crosshair 1");
+    assert!(shown.contains(&"x \"Open\" (Ready)".into()) && shown.contains(&"x \"Use\" (Ready)".into()), "{shown:?}; inspect {}", logs.display());
+    assert_eq!(hinted(&logs, "crosshair 2").last().unwrap(), "b \"Cancel\" (Ready)");
+    assert_eq!(hinted(&logs, "healing").last().unwrap(), "down \"Strength Potion x2\" (Potion)");
+
+    let mut args = KEEP.to_vec();
+    args.extend(["--command", "KQMonster::inventory world SilverCoins 2 217850 279300 20560 0 0 0,8", "--key", "pad:x,60", "--updates", "85"]);
+    let logs = run("hints-item", &args);
+    assert!(hinted(&logs, "crosshair 1").contains(&"x \"Pick up\" (Ready)".into()), "inspect {}", logs.display());
+    assert!(read(&logs, "items.log").contains("INVITEM_SilverCoins 0 -> 2"));
 }
 
 #[test]

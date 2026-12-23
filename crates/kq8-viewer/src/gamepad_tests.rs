@@ -95,6 +95,28 @@ fn b_opens_the_bars_at_once_and_only_once() {
 }
 
 #[test]
+fn hints_follow_the_device_in_use_and_only_in_play() {
+    let (mut app, c) = app();
+    playing(&mut app);
+    frame(&mut app);
+    assert!(!app.world().resource::<Pad>().wants_hints(), "connected, but not used");
+    set(&mut app, c, Button::R3, 1.0);
+    frame(&mut app);
+    set(&mut app, c, Button::R3, 0.0);
+    frame(&mut app);
+    assert!(app.world().resource::<Pad>().wants_hints(), "they stay when the button is let go");
+    app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::KeyW);
+    app.world_mut().run_system_once(read).unwrap();
+    assert!(!app.world().resource::<Pad>().wants_hints(), "the keyboard took over");
+    set(&mut app, c, Button::R3, 1.0);
+    frame(&mut app);
+    assert!(app.world().resource::<Pad>().wants_hints());
+    app.world_mut().query::<&mut Window>().single_mut(app.world_mut()).unwrap().focused = false;
+    frame(&mut app);
+    assert!(!app.world().resource::<Pad>().wants_hints(), "not in play");
+}
+
+#[test]
 fn a_timed_test_run_ignores_the_real_controller() {
     let (mut app, c) = app();
     playing(&mut app);

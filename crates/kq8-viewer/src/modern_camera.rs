@@ -71,6 +71,14 @@ impl ModernCamera {
     /// The player chose the Modern style, so its controls apply.
     pub fn modern_style(&self) -> bool { self.style == CameraStyle::Modern }
 
+    /// What Interact would act on now, if it is in reach.
+    pub fn in_reach(&self) -> Option<&str> {
+        match &self.target {
+            CrosshairTarget::InReach(name) if self.driving && self.captured => Some(name),
+            _ => None,
+        }
+    }
+
     /// The view's heading while Connor moves relative to it.
     pub fn steer_heading(&self) -> Option<f32> {
         self.driving.then_some(self.rig.yaw)
@@ -280,6 +288,12 @@ pub enum Mark { Dot, Ring, Held }
 const DOT: f32 = 4.0;
 const RING: f32 = 24.0;
 const HELD: f32 = 32.0;
+
+/// From the crosshair's middle to where the button hints start: right of
+/// the picture of the item in use, if there is one.
+pub fn held_corner(held: bool) -> Vec2 {
+    Vec2::new(RING / 2.0 + if held { HELD } else { 0.0 } + 6.0, RING / 2.0)
+}
 
 pub fn setup(mut commands: Commands) {
     let node = |size: f32, border: f32| Node {
