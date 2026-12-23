@@ -63,6 +63,9 @@ pub enum Piece<'a> {
     /// A rectangle of one colour (4c-8: the black behind the meters'
     /// bars, the user's check).
     Fill { rect: [i32; 4], rgb: [u8; 3] },
+    /// What is drawn below it in a rectangle, at `percent` of its
+    /// brightness (M8, ours: the healing slots not selected).
+    Dim { rect: [i32; 4], percent: u32 },
     /// The magic map (M6 6d-3, `magic-map.md` rules 6, 18): a 460 × 460
     /// picture drawn at `view` (left, top, right, bottom in layout pixels
     /// from the centre of `rect`), nearest pixel, cut to `rect`; the arrow
@@ -281,6 +284,18 @@ impl Canvas {
         }
     }
 
+    /// Darkens the layout rectangle `rect` (see [`Piece::Dim`]).
+    pub fn dim(&mut self, rect: [i32; 4], percent: u32, scale: f32) {
+        let [l, t, r, b] = rect.map(|v| scaled(v, scale));
+        let [ox, oy] = self.offset;
+        for y in (t - oy).max(0)..(b - oy).min(self.height as i32) {
+            for x in (l - ox).max(0)..(r - ox).min(self.width as i32) {
+                let at = ((y as u32 * self.width + x as u32) * 4) as usize;
+                for v in &mut self.rgba[at..at + 3] { *v = (u32::from(*v) * percent / 100) as u8; }
+            }
+        }
+    }
+
     /// Draws the magic map (see [`Piece::Map`]); `rect` in layout pixels
     /// where the panel stands.
     pub fn map(&mut self, rect: [i32; 4], pixels: &[u8], view: [f64; 4], arrow: Option<(Pic, [i32; 2])>, scale: f32, content_scale: f32, palette: &[Rgb; 256]) {
@@ -359,6 +374,7 @@ pub fn draw(origin: [i32; 2], size: [i32; 2], scale: f32, pieces: &[Piece], pale
             Piece::Lower { rect, pic, rows } => c.picture_lower(at(rect), *pic, *rows, scale, palette),
             Piece::Text { rect, font, justification, text } => c.text(at(rect), font, *justification, text, scale, palette),
             Piece::Fill { rect, rgb } => c.fill(at(rect), *rgb, scale),
+            Piece::Dim { rect, percent } => c.dim(at(rect), *percent, scale),
             Piece::Map { rect, pixels, view, arrow, content_scale } => c.map(at(rect), pixels, *view, *arrow, scale, *content_scale, palette),
         }
     }

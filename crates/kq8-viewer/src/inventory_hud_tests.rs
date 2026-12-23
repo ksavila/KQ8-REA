@@ -156,7 +156,25 @@ fn original_inventory_hud_binding_count_blink_render_and_dispatch_matrix() {
         let (_, specs) = parts(&mut gui, Panel::Slots, 2500.0);
         assert_eq!(text(&gui, Panel::Slots, &specs, "IDCTL_HEALTHBAR_1TEXT").as_deref(), Some("1"));
         let marked = render(&mut gui, Panel::Slots, size, &specs);
+        // The other seven dimmed: their numbers too, this one not.
+        gui.slots_dim = true;
+        let (_, specs) = parts(&mut gui, Panel::Slots, 2500.0);
+        let dimmed = render(&mut gui, Panel::Slots, size, &specs);
+        gui.slots_dim = false;
         gui.healing_mark = None;
+        let mut darker = [0; 8];
+        for (i, (a, b)) in marked.chunks(4).zip(dimmed.chunks(4)).enumerate() {
+            let (x, y) = (i as i32 % size[0], i as i32 / size[0]);
+            let other = (0..8).find(|k| {
+                let [l, t, r, b] = rect(&gui, Panel::Slots, &format!("IDCTL_HEALTHBAR_{}", k + 1));
+                *k > 0 && (l..r).contains(&x) && (t..b).contains(&y)
+            });
+            let want = |v: u8| if other.is_some() { (u32::from(v) * DIM_PERCENT / 100) as u8 } else { v };
+            assert_eq!(b, [want(a[0]), want(a[1]), want(a[2]), a[3]], "at {x}, {y}");
+            if let Some(k) = other.filter(|_| a != b) { darker[k] += 1; }
+        }
+        println!("dimmed pixels by slot: {darker:?}");
+        assert!(darker[0] == 0 && darker[1..].iter().all(|n| *n > 100));
         let changed: Vec<_> = plain.chunks(4).zip(marked.chunks(4)).enumerate().filter(|(_, (a, b))| a != b)
             .map(|(i, (_, new))| (i as i32 % size[0], i as i32 / size[0], new.to_vec())).collect();
         println!("outline of [{l}, {t}, {r}, {b}] in {size:?}: {} pixels changed", changed.len());

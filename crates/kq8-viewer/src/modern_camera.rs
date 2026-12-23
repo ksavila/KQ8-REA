@@ -71,6 +71,8 @@ impl ModernCamera {
     /// The player chose the Modern style, so its controls apply.
     pub fn modern_style(&self) -> bool { self.style == CameraStyle::Modern }
 
+    pub fn pointer_free(&self) -> bool { self.pointer_free }
+
     /// What Interact would act on now, if it is in reach.
     pub fn in_reach(&self) -> Option<&str> {
         match &self.target {

@@ -437,8 +437,10 @@ Timed test runs use Classic unless `--camera modern` is given.
 - **Healing items:** , and . select the previous or next one carried
   (potions too) and use nothing; V uses the selected one, outlined in
   gold. 1-8 still use a slot at once and select it. A used-up item hands
-  over to the next one carried. With the bar hidden the eight slots come
-  up for 1.5 s.
+  over to the next one carried. The eight slots stay up while the bar is
+  hidden, as long as one of them holds something; not in cutscenes and
+  conversations. The slots not selected are dimmed; all are bright while
+  choosing, in the open inventory and while the mouse pointer is free.
 - **Item in use:** the mouse wheel goes through no item, the quest items,
   coins, rocks and, at a rope place, the rope. The top bar comes down with
   the choice outlined in gold and goes up 1.5 s after the last step. The
@@ -482,9 +484,8 @@ Timed test runs use Classic unless `--camera modern` is given.
 
   **Hints:** while the controller is in use, the buttons that matter show
   beside the crosshair (X with what it does to the target or with the item
-  in use, B to cancel it) and on the healing slot D-pad down would
-  use, or in the bottom left corner while the bar is away. Potions are
-  amber. Logged in `hints.log`; how they look is **not tested**.
+  in use, B to cancel it), and a D-pad stands on the healing slot that
+  D-pad down would use. Logged in `hints.log`; how they look is **not tested**.
 
   Pulling the left stick back turns Connor round; with a weapon out he
   backs away instead. In menus A presses the row chosen with the D-pad, or

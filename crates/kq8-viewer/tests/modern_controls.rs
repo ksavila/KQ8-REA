@@ -207,10 +207,11 @@ fn healing_items_are_selected_without_use_and_used_with_one_key() {
     // The start; next; the emptied Crystal hands over; the key 1; previous
     // goes around; next; next with the bar away skips the empty slot 2.
     assert_eq!(marks, ["1", "2", "3", "1", "7", "1", "3"], "inspect {}", logs.display());
-    assert!(gui.contains("eight slots alone show (next healing item)") && gui.contains("eight slots alone hide (pop-up over"));
+    assert!(gui.contains("eight slots alone show (kept up") && !gui.contains("eight slots alone hide"), "inspect {}", logs.display());
+    assert!(gui.contains("eight slots: only the selected one bright") && gui.contains("eight slots: all bright"));
 
     let mut args = HEALING.to_vec();
     args.extend(["--camera", "classic"]);
     let logs = run("healing-classic", &args);
-    assert!(!read(&logs, "gui.log").contains("healing"), "Classic keeps the original keys; inspect {}", logs.display());
+    assert!(!["healing", "eight slots alone", "eight slots: "].iter().any(|s| read(&logs, "gui.log").contains(s)), "Classic keeps the original keys; inspect {}", logs.display());
 }

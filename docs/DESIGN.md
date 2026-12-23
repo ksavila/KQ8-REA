@@ -29,19 +29,29 @@ keyboard, menus, the map, questions, cutscenes and conversations.
    until the rope is in hand; the original's hook icon says enough. (The
    user's decision, 2026-12-22, after trying a hint that said to open the
    inventory for the rope.) This holds for later hints too.
-4. **The healing item D-pad down would use** always has its hint: a D-pad
-   with the lower arm lit, the item's name and how many are left. It stands
-   on the item's slot while the slots show, else in the bottom left corner.
-   The four potions are amber, the healing items white. Captions stand in
-   the same place, so it hides while one shows.
-5. The item in use is not named: its picture is beside the crosshair, and
-   X in the inventory has Connor describe it. The eight healing slots have
-   names written by us.
+4. **The item D-pad down would use** has a D-pad with the lower arm lit
+   just above its slot, without words: the slot's own art and number say
+   what it is and how many are left. Captions stand in the same place, so
+   it hides while one shows.
+5. **The eight slots stay on the screen** (Modern camera style, also with
+   keyboard and mouse) while the rest of the bar is away and at least one
+   of their items is carried; not in cutscenes and conversations.
+6. **Only the selected slot is bright;** the other seven are drawn at 45 %
+   of their brightness, also while the whole bar shows. Choosing with LB or
+   RB (comma or period), the open inventory and a free mouse pointer make
+   all eight bright until 1.5 s later.
+7. The item in use is not named: its picture is beside the crosshair, and
+   X in the inventory has Connor describe it.
+
+Rules 4 to 6 are the user's idea of 2026-12-23: the item's own art in place
+of our words ("Mushroom x2", potions in amber, in the corner while the bar
+was away).
 
 ### Steps
 
 1. **Done.** Hints beside the crosshair (rules 1-3).
-2. **Done.** The healing hint (rule 4).
+2. **Done.** The healing hint (rule 4), reworked with rules 5 and 6: the
+   panels keep the slots up, the slots' picture is dimmed as it is drawn.
 3. Not built: hints in the inventory (A use, X describe, B close), on the
    map, in menus and questions.
 4. Not built: the same hints with key names for keyboard and mouse.
@@ -233,9 +243,8 @@ the D-pad's left and right free. First person has no button yet.
    original rules stay, so the gamepad step still needs a way to interact
    there. With a rock in use Interact offers it to the target.
 4. **Done.** Healing item selection (`kq8_core::healing`). The selected slot
-   has a thin gold outline, the only addition to the bar. With the bar
-   away, choosing or using brings up the eight slots alone for 1.5 s, as
-   the original does with the meters. The selection starts at the first
+   has a thin gold outline. With the bar away the eight slots stay up alone
+   (since 2026-12-23, "M8 button hints" rules 5 and 6; before, for 1.5 s). The selection starts at the first
    item carried and is not stored in saves. Using goes through the slot's
    own number key, so all original rules hold (it also puts back the quest
    item in use, and uses an item at full health).

@@ -1,6 +1,6 @@
 //! Draws the button hints (M8, ours; docs/DESIGN.md "M8 button hints"): a
-//! button and a few words beside the crosshair, and one for the healing item
-//! D-pad down would use. What they say comes from `kq8_core::hints`.
+//! button and a few words beside the crosshair, and a button alone on the
+//! healing slot D-pad down would use. What they say comes from `kq8_core::hints`.
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -20,6 +20,8 @@ const SIZE: f32 = 0.034;
 const SIZE_LIMITS: [f32; 2] = [16.0, 44.0];
 /// A line of hints, in button sizes.
 const LINE: f32 = 1.35;
+/// Around a button, in button sizes.
+const MARGIN: f32 = 0.12;
 
 /// The two beside the crosshair, then the healing item's.
 const PLACES: usize = 3;
@@ -63,7 +65,7 @@ pub fn draw(
     let mut wanted: [Option<(Hint, Vec2)>; PLACES] = Default::default();
     let update = connor.as_ref().map_or(0, |c| c.updates);
     let size = window.single().map_or(0.0, |w| (w.height() * SIZE).clamp(SIZE_LIMITS[0], SIZE_LIMITS[1]));
-    if let (true, Some(gui), Some(connor), Some(doors), Ok(window)) = (pad.is_some_and(|p| p.wants_hints()), gui, connor, doors, window.single()) {
+    if let (true, Some(gui), Some(connor), Some(doors)) = (pad.is_some_and(|p| p.wants_hints()), gui, connor, doors) {
         let w = &doors.active.world;
         let free = !connor.hands_off && !matches!(connor.walker.mode, Mode::Dying | Mode::Dead) && w.conversation.is_none();
         if free && !w.connor_roping && connor.rock.is_none() {
@@ -78,9 +80,8 @@ pub fn draw(
         }
         // Captions stand where the slots' hint does.
         let caption = speech.is_some_and(|s| s.caption.is_some()) && preferences.is_none_or(|p| p.settings.subtitles);
-        if let (true, false, Some((slot, count, at))) = (free, caption, gui.healing_to_use(frame.map_or([0.0; 4], |f| f.0))) {
-            let at = at.map_or(Vec2::new(size * 0.4, window.height() - size * LINE - size * 0.2), |[x, top]| Vec2::new(x - size / 2.0, top - size * LINE));
-            wanted[HEALING] = Some((hints::healing(slot, count), at));
+        if let (true, false, Some([x, top])) = (free, caption, frame.and_then(|f| gui.healing_slot_top(f.0))) {
+            wanted[HEALING] = Some((hints::healing(), Vec2::new(x - size * (0.5 + MARGIN), top - size * LINE)));
         }
     }
     for (entity, mut row, mut node, mut visible) in &mut rows {
@@ -123,10 +124,9 @@ fn fill(p: &mut ChildSpawnerCommands, hint: &Hint, size: f32) {
     let color = match hint.tone {
         Tone::Ready => Color::WHITE,
         Tone::Waiting => Color::srgb(0.62, 0.62, 0.62),
-        Tone::Potion => Color::srgb(1.0, 0.72, 0.25),
     };
     button(p, hint.button, size);
-    text(p, &hint.label, size * 0.66, color);
+    if !hint.label.is_empty() { text(p, &hint.label, size * 0.66, color); }
 }
 
 /// The button as on an Xbox controller, drawn from plain shapes.
@@ -154,7 +154,7 @@ fn button(p: &mut ChildSpawnerCommands, button: Button, size: f32) {
             border: UiRect::all(Val::Px((size * 0.09).max(1.0))),
             border_radius: if round { BorderRadius::MAX } else { BorderRadius::all(Val::Px(size * 0.25)) },
             padding: if round { UiRect::ZERO } else { UiRect::horizontal(Val::Px(size * 0.2)) },
-            margin: UiRect::all(Val::Px(size * 0.12)),
+            margin: UiRect::all(Val::Px(size * MARGIN)),
             align_items: AlignItems::Center, justify_content: JustifyContent::Center,
             ..default()
         },
@@ -178,7 +178,7 @@ fn d_pad(p: &mut ChildSpawnerCommands, arm: Button, size: f32) {
         Button::Right => (2.0 * third, third),
         _ => (third, 2.0 * third),
     };
-    p.spawn(Node { width: Val::Px(size), height: Val::Px(size), margin: UiRect::all(Val::Px(size * 0.12)), ..default() }).with_children(|p| {
+    p.spawn(Node { width: Val::Px(size), height: Val::Px(size), margin: UiRect::all(Val::Px(size * MARGIN)), ..default() }).with_children(|p| {
         p.spawn((part(third, 0.0, third, size), BackgroundColor(grey)));
         p.spawn((part(0.0, third, size, third), BackgroundColor(grey)));
         p.spawn((part(left, top, third, third), BackgroundColor(Color::WHITE)));

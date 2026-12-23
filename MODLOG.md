@@ -1,5 +1,22 @@
 # MODLOG
 
+## 2026-12-23 — The healing slots stay on the screen, the selected one bright
+
+- Modern camera style: the eight slots stay up while the rest of the bar is
+  away, if one of them holds something; not in cutscenes and conversations.
+- The seven slots not selected are drawn at 45 % brightness. LB or RB (comma
+  or period), the open inventory and a free mouse pointer make all bright
+  until 1.5 s later. The number is `DIM_PERCENT` in `gui_view.rs`.
+- The D-pad glyph stands above the selected slot, without words. Gone: the
+  item names and counts, the amber potions, the hint in the bottom left
+  corner.
+- Captions outside conversations now stand above the slots.
+- Checked: unit tests; the slots drawn from the original art, pixel by
+  pixel; real-game runs with the made-up controller and keyboard. **Not
+  tested:** by hand, how dark the dimmed slots look.
+- To try it: `cargo play --world Daventry --camera modern --god --command "KQMonster::inventory Connor INVITEM_Mushroom 2,2" --command "KQMonster::inventory Connor INVITEM_Strength 2,2"`,
+  then Z on the keyboard to put the bar away, RB, and D-pad down.
+
 ## 2026-12-23 — Gamepad: B cancels first, then opens the inventory
 
 - With an item in hand, B puts it back and nothing else; the next press

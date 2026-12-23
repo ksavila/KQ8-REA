@@ -124,6 +124,26 @@ fn a_in_the_inventory_heals_and_takes_and_b_cancels_before_it_opens_again() {
     assert!(pad.contains("a in Play { crosshair: true }: Some(Row(5))"), "A jumps again");
 }
 
+#[test]
+#[ignore = "requires KQ8_GAME_DIR and a Windows graphics device"]
+fn the_healing_slots_stay_up_with_the_button_on_the_selected_one() {
+    // The bar put away; to the potion with RB; both used up.
+    let logs = run("slots", &["--world", "Daventry", "--updates", "190", "--key", "pad:r3,20",
+        "--command", "KQMonster::inventory Connor INVITEM_Mushroom 1,8", "--command", "KQMonster::inventory Connor INVITEM_Strength 1,9",
+        "--key", "space,40", "--key", "pad:r3,50", "--key", "pad:rb,70", "--key", "pad:down,120", "--key", "pad:down,140"]);
+    let (gui, hints) = (read(&logs, "gui.log"), read(&logs, "hints.log"));
+    let seen: Vec<&str> = gui.lines().filter_map(|l| ["eight slots alone show", "eight slots alone hide", "all bright", "only the selected one bright"].into_iter().find(|s| l.contains(s))).collect();
+    println!("{seen:?}\n{hints}\ninspect {}", logs.display());
+    // The glyph's place, once settled, for each selected slot: the mushroom's
+    // is the first, the potion's the sixth.
+    let across: Vec<i32> = hints.lines().filter_map(|l| l.split("healing: down \"\" (Ready) at (").nth(1)?.split(',').next()?.parse().ok()).collect();
+    let (first, sixth) = (*across.iter().min().unwrap(), *across.iter().max().unwrap());
+    assert!(sixth > first && across.iter().all(|x| *x == first || *x == sixth), "{across:?}");
+    assert!(hints.lines().rev().find(|l| l.contains("healing: ")).unwrap().ends_with("none"), "nothing left to use");
+    assert_eq!(seen.last(), Some(&"eight slots alone hide"));
+    assert!(gui.contains("eight slots alone show (kept up"));
+}
+
 /// What `hints.log` says a place showed, in order, without its position.
 fn hinted(logs: &Path, place: &str) -> Vec<String> {
     let mut all: Vec<String> = read(logs, "hints.log").lines()
@@ -153,7 +173,7 @@ fn hints_name_the_button_for_the_rope_a_key_an_item_and_a_potion() {
     let shown = hinted(&logs, "crosshair 1");
     assert!(shown.contains(&"x \"Open\" (Ready)".into()) && shown.contains(&"x \"Use\" (Ready)".into()), "{shown:?}; inspect {}", logs.display());
     assert_eq!(hinted(&logs, "crosshair 2").last().unwrap(), "b \"Cancel\" (Ready)");
-    assert_eq!(hinted(&logs, "healing").last().unwrap(), "down \"Strength Potion x2\" (Potion)");
+    assert_eq!(hinted(&logs, "healing").last().unwrap(), "down \"\" (Ready)");
 
     let mut args = KEEP.to_vec();
     args.extend(["--command", "KQMonster::inventory world SilverCoins 2 217850 279300 20560 0 0 0,8", "--key", "pad:x,60", "--updates", "85"]);

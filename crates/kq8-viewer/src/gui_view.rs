@@ -510,12 +510,16 @@ enum Spec {
     /// Ours (M8 modern controls): the outline of the selected healing slot
     /// and of the item being chosen, and the gamepad's in the bars.
     Mark { rect: [i32; 4], rgb: [u8; 3] },
+    /// Ours (M8 button hints rule 6): a healing slot that is not selected.
+    Dim { rect: [i32; 4] },
 }
 
 /// The selected slot's outline: its width in screen pixels, and the gold
 /// of the crosshair's ring.
 const MARK_WIDTH: i32 = 2;
 const MARK_COLOR: [u8; 3] = [255, 209, 64];
+/// The brightness of the healing slots not selected, percent.
+const DIM_PERCENT: u32 = 45;
 /// The outline while the player looks through the bars.
 const LOOK_COLOR: [u8; 3] = [255, 255, 255];
 
@@ -605,6 +609,8 @@ pub struct Gui {
     pub corners: bool,
     /// The selected healing slot, drawn with an outline; the Modern style's.
     healing_mark: Option<usize>,
+    /// The other seven are dimmed.
+    slots_dim: bool,
     pick: Option<QuestPick>,
     /// The player looks through the bars with the gamepad.
     look: Option<BarLook>,
@@ -817,6 +823,7 @@ pub fn load_gui(game: &GameDir, region: &crate::load::World, main: &mut Log) -> 
         map: None,
         corners: false,
         healing_mark: None,
+        slots_dim: false,
         pick: None,
         look: None,
         looked_at: String::new(),
@@ -1043,6 +1050,7 @@ impl Gui {
         // The popup's buttons' font (6e-6).
         let mut popup_font = None;
         let mut popup_text_font: Option<String> = None;
+        let mut dims = Vec::new();
         for (c, rect) in self.controls(dialog) {
             let name = self.name_of(c);
             if let (Some(k), Kind::Text { text, .. }) = (POPUP_BUTTONS.iter().position(|b| *b == name), &c.kind) {
@@ -1090,7 +1098,11 @@ impl Gui {
                         // Rules 38-39: a stack at 0 shows the empty picture.
                         let item = self.inv.slots.get(k - 1).cloned().flatten().filter(|(_, n, _)| *n > 0).map(|(n, _, f)| (n, f));
                         // On top of the slot's picture, under its number.
-                        if self.healing_mark == Some(k - 1) { out.push(Spec::Mark { rect, rgb: MARK_COLOR }); }
+                        if self.healing_mark == Some(k - 1) {
+                            out.push(Spec::Mark { rect, rgb: MARK_COLOR });
+                        } else if self.slots_dim {
+                            dims.push(Spec::Dim { rect });
+                        }
                         self.shown_file(&name, &item)
                     } else {
                         match name.as_str() {
@@ -1232,6 +1244,8 @@ impl Gui {
                 _ => {}
             }
         }
+        // Over the slots' pictures and numbers.
+        out.splice(0..0, dims);
         // 6e-6, rule 26: Yes left, No right, the highlighted one in its
         // look; on top of everything else (first in the list).
         if d == Drawn::Panel(Panel::Popup) {
@@ -1333,7 +1347,7 @@ impl Gui {
                     self.load_file(black);
                 }
                 Spec::Text { font, .. } => self.load_font(font),
-                Spec::Map { .. } | Spec::Mark { .. } => {}
+                Spec::Map { .. } | Spec::Mark { .. } | Spec::Dim { .. } => {}
             }
         }
         let mut pieces = Vec::new();
@@ -1370,6 +1384,7 @@ impl Gui {
                         pieces.push(Piece::Fill { rect, rgb: *rgb });
                     }
                 }
+                Spec::Dim { rect } => pieces.push(Piece::Dim { rect: *rect, percent: DIM_PERCENT }),
                 Spec::Map { rect, view, arrow, own, .. } => {
                     let Some(m) = &self.map else { continue };
                     let pixels = if *own { &m.own } else { &m.pixels };
@@ -1467,22 +1482,30 @@ impl Gui {
         std::array::from_fn(|k| self.inv.slots[k].as_ref().is_some_and(|(_, count, _)| *count > 0))
     }
 
-    /// For the button hints: the healing slot used next, how many are left,
-    /// and the middle of the slot's top edge in the window (`frame`: the
-    /// game's screen there) while the slots show.
-    pub fn healing_to_use(&self, frame: [f32; 4]) -> Option<(usize, i64, Option<[f32; 2]>)> {
-        let slot = self.healing_mark?;
-        let count = self.inv.slots[slot].as_ref()?.1;
-        let place = || {
-            let dialog = self.control(Panel::Slots.layout_id()).filter(|_| self.panels.visible(Panel::Slots))?;
-            let name = format!("IDCTL_HEALTHBAR_{}", slot + 1);
-            let [l, t, r, _] = self.controls(dialog).into_iter().find(|(c, _)| self.name_of(c) == name)?.1.map(|v| v as f32);
-            let screen = self.screen.map(|v| v as f32);
-            let (x, y) = kq8_core::panels::place(Panel::Slots, dialog.rect.map(|v| v as f32), screen, self.panels.away(Panel::Slots));
-            let scale = frame[2] / screen[0];
-            Some([frame[0] + (x + (l + r) / 2.0) * scale, frame[1] + (y + t) * scale])
-        };
-        Some((slot, count, place()))
+    /// For the button hints: the middle of the top edge of the healing slot
+    /// used next, in the window (`frame`: the game's screen there), while
+    /// the slots show.
+    pub fn healing_slot_top(&self, frame: [f32; 4]) -> Option<[f32; 2]> {
+        let name = format!("IDCTL_HEALTHBAR_{}", self.healing_mark? + 1);
+        let dialog = self.control(Panel::Slots.layout_id()).filter(|_| self.panels.visible(Panel::Slots))?;
+        let [l, t, r, _] = self.controls(dialog).into_iter().find(|(c, _)| self.name_of(c) == name)?.1.map(|v| v as f32);
+        let screen = self.screen.map(|v| v as f32);
+        let (x, y) = kq8_core::panels::place(Panel::Slots, dialog.rect.map(|v| v as f32), screen, self.panels.away(Panel::Slots));
+        let scale = frame[2] / screen[0];
+        Some([frame[0] + (x + (l + r) / 2.0) * scale, frame[1] + (y + t) * scale])
+    }
+
+    /// M8 button hints rules 5 and 6. `play`: the Modern style, outside
+    /// conversations; `pointing`: the mouse can click the slots.
+    fn show_slots(&mut self, play: bool, pointing: bool) {
+        let carried = self.healing_carried().contains(&true);
+        self.panels.keep_slots(play && carried && !self.panels.hands_off_active());
+        if pointing || self.look.is_some() { self.panels.focus_slots(); }
+        let dim = self.healing_mark.is_some() && !self.panels.slots_in_focus();
+        if dim != self.slots_dim {
+            self.slots_dim = dim;
+            self.note(format!("eight slots: {}", if dim { "only the selected one bright" } else { "all bright" }));
+        }
     }
 
     /// M8 modern controls rule 3: cycling selects and uses nothing; using
@@ -1493,12 +1516,11 @@ impl Gui {
         if modern && !self.hands_off && self.popup.is_none() {
             for (action, next) in [(Action::PreviousHealing, false), (Action::NextHealing, true)] {
                 if !pressed(action) { continue; }
-                self.panels.slots_used(action.name());
+                self.panels.focus_slots();
                 if let Some(to) = cycle(*slot, carried, next) { *slot = to; }
                 self.note(format!("{}: selected {}", action.name(), slot_label(selected(*slot, carried))));
             }
             if pressed(Action::UseHealing) {
-                self.panels.slots_used(Action::UseHealing.name());
                 let now = selected(*slot, carried);
                 self.note(format!("{}: {}", Action::UseHealing.name(), slot_label(now)));
                 if let Some(k) = now {
@@ -2277,6 +2299,9 @@ pub fn gui_draw(
     }
     let held = sim.as_ref().and_then(|s| s.active.world.hand.clone());
     gui.look_input(pad.as_ref().and_then(|p| p.inventory()), held, &mut actions.0);
+    let talking = sim.as_ref().is_some_and(|s| s.active.world.conversation.is_some());
+    let (modern_style, pointing) = modern.as_ref().map_or((false, false), |m| (m.modern_style(), m.modern_style() && m.pointer_free()));
+    gui.show_slots(modern_style && !talking, pointing);
     gui.panels.update(time.delta_secs_f64() * 1000.0);
     if gui.pick.as_ref().is_some_and(|p| !p.pending) && !gui.panels.visible(Panel::Top) { gui.end_pick(); }
     // Flashes that have played out (rule 33: once).

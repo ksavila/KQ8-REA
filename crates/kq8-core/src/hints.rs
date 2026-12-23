@@ -2,7 +2,6 @@
 //! hints"). Reads the game and changes nothing; the viewer draws it.
 use crate::active::Active;
 use crate::chest::ChestState;
-use crate::connor_inventory::SLOT_TYPES;
 use crate::door::DoorState;
 use crate::gamepad::Button;
 
@@ -11,13 +10,12 @@ pub enum Tone {
     Ready,
     /// The button is right, but nothing is in reach yet.
     Waiting,
-    /// A potion: too good to use by accident.
-    Potion,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hint {
     pub button: Button,
+    /// Empty: the button alone.
     pub label: String,
     pub tone: Tone,
 }
@@ -27,14 +25,6 @@ impl Hint {
         Hint { button, label: label.into(), tone }
     }
 }
-
-/// The healing slots' names, in [`SLOT_TYPES`] order; the last four are
-/// potions.
-const SLOT_NAMES: [&str; SLOT_TYPES.len()] = [
-    "Mushroom", "Crystal", "Sacred Water", "Elixir of Life",
-    "Invulnerability Potion", "Strength Potion", "Clarity Potion", "Invisibility Potion",
-];
-const FIRST_POTION: usize = 4;
 
 /// What Interact does to `target` with nothing in hand.
 fn verb(a: &Active, target: &str) -> Option<&'static str> {
@@ -79,11 +69,8 @@ pub fn at_crosshair(a: &Active, target: Option<&str>) -> Vec<Hint> {
     hints
 }
 
-/// What D-pad down uses (rule 4).
-pub fn healing(slot: usize, count: i64) -> Hint {
-    let tone = if slot >= FIRST_POTION { Tone::Potion } else { Tone::Ready };
-    Hint::new(Button::Down, format!("{} x{count}", SLOT_NAMES[slot]), tone)
-}
+/// On the slot D-pad down uses (rule 4): its art says the rest.
+pub fn healing() -> Hint { Hint::new(Button::Down, "", Tone::Ready) }
 
 #[cfg(test)]
 mod tests {
@@ -103,7 +90,7 @@ mod tests {
         assert_eq!(effect(Button::X, play, false), Some(Effect::Do(Action::Interact)));
         assert_eq!(effect(Button::Rt, play, false), Some(Effect::Click));
         assert_eq!(effect(Button::B, play, false), Some(Effect::OpenInventory));
-        assert_eq!(effect(Button::Down, play, false), Some(Effect::Do(Action::UseHealing)));
+        assert_eq!(effect(healing().button, play, false), Some(Effect::Do(Action::UseHealing)));
     }
 
     #[test]
@@ -127,13 +114,5 @@ mod tests {
         assert_eq!(said(&a, Some(&lying)), [(Button::X, "Pick up".into(), Tone::Ready)]);
         a.world.rope.status = crate::rope::Status::Bottom;
         assert!(said(&a, None).is_empty(), "a rope place does not give away the rope");
-    }
-
-    #[test]
-    fn potions_stand_out_from_healing_items() {
-        assert_eq!(healing(0, 3), Hint { button: Button::Down, label: "Mushroom x3".into(), tone: Tone::Ready });
-        let potions: Vec<usize> = (0..SLOT_TYPES.len()).filter(|k| healing(*k, 1).tone == Tone::Potion).collect();
-        assert_eq!(potions.iter().map(|k| SLOT_TYPES[*k]).collect::<Vec<_>>(),
-            ["INVITEM_Invulnerable", "INVITEM_Strength", "INVITEM_Clarity", "INVITEM_Invisible"]);
     }
 }
