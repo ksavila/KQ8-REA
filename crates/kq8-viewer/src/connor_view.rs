@@ -169,6 +169,9 @@ pub struct ConnorSim {
     pub turn_keys: kq8_core::turn_keys::TurnKeys,
     /// The gamepad's stick, while he walks by the Modern camera's view (M8).
     stick: Option<kq8_core::gamepad::Walk>,
+    /// How far its other stick turns him in first person since the last
+    /// update, radians, left positive (M8).
+    look_left: f32,
     /// `--hold`'s turn key held now: its direction, 0 for none.
     hold_turn_down: i8,
     /// `--hold`'s run switch has been set (once, at the start).
@@ -1647,6 +1650,7 @@ pub fn spawn_connor(
         jump_start_z: None,
         turn_keys: Default::default(),
         stick: None,
+        look_left: 0.0,
         hold_turn_down: 0,
         hold_run_set: false,
         repeat: None,
@@ -1748,7 +1752,8 @@ pub fn connor_keys(
     pad: Option<Res<crate::gamepad_input::Pad>>,
 ) {
     let Some(mut sim) = sim else { return };
-    sim.stick = pad.and_then(|p| p.walk());
+    sim.stick = pad.as_ref().and_then(|p| p.walk());
+    sim.look_left -= pad.map_or(0.0, |p| p.look().x);
     if let (Some([x, y, heading]), Some(lookup)) = (start_at.0, &lookup) {
         start_at.0 = None;
         let line = match lookup.0.floor_at(x, y) {
@@ -2002,6 +2007,17 @@ impl ConnorSim {
             // Kept unwrapped: the drawing blends from the last heading.
             self.walker.heading += kq8_core::connor_auto::wrap(wanted - self.walker.heading).clamp(-STEER_STEP, STEER_STEP);
         }
+    }
+
+    /// First person: the gamepad's right stick turns him where the turn
+    /// keys would. Like a held turn key it clears wall blocks.
+    fn turn_by_look(&mut self, left: f32) {
+        if left == 0.0 || self.hands_off || self.walker.animation_input_lock || self.choosing() || self.walker.auto.is_some()
+            || !matches!(self.walker.mode, Mode::Free | Mode::Push | Mode::Crash) {
+            return;
+        }
+        self.walker.key_event(MoveKey::Turn, true);
+        self.walker.heading += left;
     }
 
     /// He can turn to face a listener (`talking.md` rule 7): in Wait,
@@ -3294,6 +3310,7 @@ pub fn connor_step(
 ) {
     let (Some(mut sim), Some(lookup)) = (sim, lookup) else { return };
     let sim = &mut *sim;
+    let look_left = std::mem::take(&mut sim.look_left);
     if let Some(doors) = doors.as_mut() { sim.finish_talk_request(&mut doors.active); }
     if sim.walker.mode == Mode::ScriptedDie {
         sim.updates += 1;
@@ -3351,6 +3368,8 @@ pub fn connor_step(
         jump = false;
     } else if let Some(heading) = modern.and_then(|m| m.steer_heading()) {
         sim.steer_by_view(&mut intent, heading);
+    } else if doors.as_ref().is_some_and(|d| d.active.world.first_person) {
+        sim.turn_by_look(look_left);
     }
     for l in choice_lines.into_iter().chain(tile_lines) {
         let l = format!("connor update {}: {l}", sim.updates);

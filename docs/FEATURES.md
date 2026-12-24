@@ -493,8 +493,9 @@ Timed test runs use Classic unless `--camera modern` is given.
   backs away instead. In menus A presses the row chosen with the D-pad, or
   what the pointer is on after the stick moved it. Camera Sensitivity
   also sets the right stick's speed. A new save without a name gets one.
-  In first person and script cameras X and RT click the middle of the view
-  and the right stick does nothing. The buttons are listed in Options > Controls,
+  In first person and script cameras X and RT click the middle of the view.
+  In first person the right stick turns Connor and looks up and down (R3
+  levels the view); in script cameras it does nothing. The buttons are listed in Options > Controls,
   Gamepad tab, and can't be changed yet.
   Checked with a made-up controller (`gamepad.log`); a real one is **not
   tested**.

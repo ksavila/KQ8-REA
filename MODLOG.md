@@ -1,5 +1,23 @@
 # MODLOG
 
+## 2026-12-23 — Gamepad: the right stick looks around in first person
+
+- Sideways it turns Connor, whose facing is the view, where the turn keys
+  could; not in a jump, a swing or a turn after a click. Up and down it tilts
+  the view within the original's limits. Speed: as with the Modern camera,
+  with Camera Sensitivity.
+- Ours: a tilt made with the stick stays while Connor walks (the original
+  levels the view then). R3, the mouse and the tilt keys end that.
+- Works with both camera styles.
+- Checked: unit tests and real-game runs with the made-up controller (turn,
+  tilt, walk with the view still up, R3 levels it). **Not tested:** by hand,
+  and how the speed feels.
+- Seen: back in third person the Modern camera keeps its old side, so after
+  turning round in first person it shows Connor from the front. F2 has done
+  the same before; one R3 puts the view behind him. Not changed.
+- To try it: `cargo play --world Daventry --camera modern --god`, R3 twice,
+  then the right stick.
+
 ## 2026-12-23 — Gamepad: R3 twice for first person
 
 - Two presses of R3 within 0.35 s go to first person or back, by the same

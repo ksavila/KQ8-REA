@@ -83,6 +83,31 @@ fn r3_twice_goes_to_first_person_and_back() {
 
 #[test]
 #[ignore = "requires KQ8_GAME_DIR and a Windows graphics device"]
+fn the_right_stick_looks_around_in_first_person() {
+    // Left, up, a walk with the view still up, then R3 levels it.
+    let logs = run("first-person-look", &["--world", "Daventry", "--updates", "150", "--key", "pad:r3,20", "--key", "pad:r3,23",
+        "--key", "pad-stick:right:-1:0:50,40", "--key", "pad-stick:right:0:1:65,60", "--key", "pad-stick:left:0:1:100,75", "--key", "pad:r3,120"]);
+    // (tilt, heading) after each camera update that drew one.
+    let seen: Vec<(u64, f32, f32)> = read(&logs, "camera.log").lines().filter_map(|l| {
+        let (tick, rest) = l.strip_prefix("camera tick ")?.split_once(": first person ")?;
+        let angles: Vec<f32> = rest.split("angles [").nth(1)?.split(']').next()?.split(',').map(|v| v.trim().parse().unwrap()).collect();
+        Some((tick.parse().ok()?, angles[0], angles[2]))
+    }).collect();
+    let at = |update: u64| *seen.iter().rev().find(|s| s.0 <= update).unwrap();
+    let apart = |a: f32, b: f32| (a - b + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+    let (start, turned, up, walked, level) = (at(38), at(57), at(72), at(110), at(149));
+    println!("{start:?} {turned:?} {up:?} {walked:?} {level:?}\ninspect {}", logs.display());
+    assert!(apart(turned.2, start.2) > 1.0, "left is positive");
+    assert!((turned.1 - start.1).abs() < 0.05, "sideways does not tilt");
+    assert!(up.1 > turned.1 + 0.4 && apart(up.2, turned.2).abs() < 0.02);
+    // The slope he stands on changes the tilt a little.
+    assert!(seen.iter().filter(|s| (80..=100).contains(&s.0)).count() > 10, "he walked");
+    assert!(walked.1 > turned.1 + 0.3, "walking keeps the tilt");
+    assert!(level.1 < walked.1 - 0.4, "R3 levels it");
+}
+
+#[test]
+#[ignore = "requires KQ8_GAME_DIR and a Windows graphics device"]
 fn everything_in_both_bars_is_described_without_a_pointer() {
     let quest = ["KeepKey", "Candle", "KeyToDeathMaze", "Ashes", "GoodSkull", "LadyBell", "Feather", "RingOfLight"];
     let given = [("Crossbow", 1), ("BroadSword", 1), ("LeatherArmor", 1), ("SilverCoins", 5), ("Rock", 5), ("RopeAndHook", 1), ("Mushroom", 3),

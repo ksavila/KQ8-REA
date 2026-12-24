@@ -141,7 +141,8 @@ depends on the **place** the player is in:
 4. **Where the view is not the Modern camera's** (first person, rope,
    puzzles, script cameras) the left stick is the four movement keys, RT
    clicks at the middle of the view and X is hold-to-interact with a
-   click there. The right stick does nothing.
+   click there. The right stick does nothing, except in first person
+   (rule 11).
 5. **A presses what the player last pointed at:** the row chosen with the
    D-pad, or whatever is under the pointer after the left stick moved it.
    Sliders repeat while the D-pad is held.
@@ -176,6 +177,16 @@ depends on the **place** the player is in:
     centres the camera at once; waiting to see whether a second one comes
     would delay every centring. The second press only changes the view, and
     a third starts again. Another button between the two breaks the pair.
+11. **Looking around in first person** (the user's request, 2026-12-23), at
+    the speed of rule 3 and with both camera styles. Sideways the right
+    stick turns Connor himself, because the view is always the way he
+    faces; so it works when the turn keys do, and not in a jump, a swing or
+    a turn after a click. Up and down it tilts the view within the
+    original's limits (31 degrees down, 90 up). The original levels the
+    view as soon as Connor walks; a tilt made with the stick stays, or the
+    view would jump back at every step. R3 levels it, and so do the mouse
+    and the tilt keys at the next step. Both change 15 times a second, like
+    everything in first person, and are drawn blended between.
 
 ### Steps
 
@@ -186,8 +197,8 @@ depends on the **place** the player is in:
 4. **The map.**
 5. **The inventory** (rule 9).
 
-Left out for now: changing the buttons, vibration, button names in the
-help texts, and first person look.
+Left out for now: changing the buttons, vibration, and button names in the
+help texts.
 
 ## M8 modern controls: weapons, items and healing without a pointer (planned 2026-12-22)
 

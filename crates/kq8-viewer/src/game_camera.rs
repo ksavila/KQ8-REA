@@ -257,6 +257,8 @@ pub struct GameCam {
     keys: Keys,
     /// Mouse movement (pixels) and presses gathered between updates.
     mouse: Vec2,
+    /// The gamepad's look up in first person, radians, gathered likewise.
+    look_up: f32,
     /// The button was held at the last tick (its press and release are
     /// causes for a camera update).
     mouse_was_held: bool,
@@ -342,6 +344,7 @@ impl GameCam {
             .filter(|k| keys.pressed(*k)).collect();
         self.reset_mouse = self.keys.mouse.is_some_and(|b| buttons.pressed(b));
         self.mouse = Vec2::ZERO;
+        self.look_up = 0.0;
         self.mouse_was_held = false;
         self.pressed_mode = false;
         self.pressed_reset = false;
@@ -825,6 +828,7 @@ pub fn make(
         cam,
         keys,
         mouse: Vec2::ZERO,
+        look_up: 0.0,
         mouse_was_held: false,
         pressed_mode: false,
         pressed_reset: false,
@@ -897,7 +901,7 @@ pub fn camera_input(
     if !choice.game {
         return;
     }
-    if game.key_pressed(game.keys.first_person, &keys) || pad.is_some_and(|p| p.first_person()) {
+    if game.key_pressed(game.keys.first_person, &keys) || pad.as_ref().is_some_and(|p| p.first_person()) {
         if let (Some(connor), Some(mut doors)) = (connor, doors) {
             let changed = doors.active.world.first_person_key(connor.hands_off || connor.walker.animation_input_lock);
             if changed {
@@ -905,6 +909,7 @@ pub fn camera_input(
             }
         }
     }
+    if let (Some(pad), true) = (&pad, game.first_person.is_some()) { game.look_up -= pad.look().y; }
     // The mouse's own movement (not the cursor's place, so a drag doesn't
     // stop at the window's edge: our method) as a share of the window.
     // M6 6d-4: not while a drag that started on the magic map runs.
@@ -1064,6 +1069,9 @@ pub fn camera_step(
         change_mode: g.pressed_mode,
     };
     g.mouse = Vec2::ZERO;
+    let look_up = std::mem::take(&mut g.look_up);
+    let looked = look_up != 0.0 && !sim.hands_off;
+    if let (true, Some(first)) = (looked, g.first_person.as_mut()) { first.eye.look(look_up); }
     g.pressed_mode = false;
     g.pressed_reset = false;
     let mut controls = SyncInput::new(input);
@@ -1119,7 +1127,7 @@ pub fn camera_step(
     let page_update = input.tilt_keys != 0 && !(g.first_person.is_none() && matches!(g.cam.mode,Mode::Fixed {..}) && input.mouse_held);
     // Mouse/change/reset events can provide the only full update in a sync.
     // If another cause already consumed them, only Page requests another.
-    let player_update = page_update || (!controls.consumed && (mouse_moved || pressed_or_released || input.reset_tilt || input.change_mode));
+    let player_update = page_update || (!controls.consumed && (mouse_moved || looked || pressed_or_released || input.reset_tilt || input.change_mode));
     if player_update {
         let sample = controls.for_update(g.cam.mode,true);
         g.full_update(followed,false,&sample,&lookup,&view,"player",&shared);

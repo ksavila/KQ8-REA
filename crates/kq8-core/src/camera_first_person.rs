@@ -41,6 +41,9 @@ pub struct FirstPerson {
     offsets: [f32; 3],
     last_mouse: Option<f32>,
     support: Support,
+    /// The gamepad tilted the view: walking does not level it (M8, ours).
+    #[serde(default)]
+    kept: bool,
 }
 
 impl Default for FirstPerson {
@@ -49,11 +52,19 @@ impl Default for FirstPerson {
             offsets: ENTRY_ANGLES,
             last_mouse: None,
             support: Support::default(),
+            kept: false,
         }
     }
 }
 
 impl FirstPerson {
+    /// The gamepad's stick (M8, ours): up is positive, radians.
+    pub fn look(&mut self, up: f32) {
+        if !up.is_finite() || up == 0.0 { return; }
+        self.offsets[0] = (self.offsets[0] + up).clamp(MIN_PITCH, MAX_PITCH);
+        self.kept = true;
+    }
+
     /// Page tilt is supplied only in the final sync input phase (Q193).
     /// Movement is measured between retained actor records, independently of F11.
     pub fn full_update(
@@ -66,6 +77,9 @@ impl FirstPerson {
         page: i8,
         home: bool,
     ) -> Pose {
+        if home || page != 0 || mouse_vertical.is_some() {
+            self.kept = false;
+        }
         if home {
             self.offsets[0] = crate::camera::DEFAULT_TILT;
         }
@@ -76,6 +90,7 @@ impl FirstPerson {
         self.last_mouse = mouse_vertical;
         if retained_horizontal > crate::camera::MOVE_RESETS_TILT
             && mouse_vertical.unwrap_or(0.0) == 0.0
+            && !self.kept
         {
             self.offsets[0] = crate::camera::DEFAULT_TILT;
         }
@@ -216,6 +231,36 @@ mod tests {
             update(&mut view, 10.01, None, 0),
             crate::camera::DEFAULT_TILT,
         );
+    }
+
+    #[test]
+    fn a_tilt_by_the_stick_stays_while_walking_until_it_is_levelled() {
+        let flat = Some([0., 0., 1.]);
+        let walk = |v: &mut FirstPerson, mouse, page, home| {
+            v.full_update([0.; 3], [0.; 3], flat, 100., mouse, page, home);
+            v.offsets[0]
+        };
+        let mut view = FirstPerson::default();
+        view.look(0.0);
+        close(walk(&mut view, None, 0, false), crate::camera::DEFAULT_TILT);
+        view.look(0.5);
+        close(walk(&mut view, None, 0, false), 0.3);
+        close(walk(&mut view, None, 0, false), 0.3);
+        close(walk(&mut view, None, 0, true), crate::camera::DEFAULT_TILT);
+        view.look(9.0);
+        close(walk(&mut view, None, 0, false), MAX_PITCH);
+        view.look(-9.0);
+        close(walk(&mut view, None, 0, false), MIN_PITCH);
+        // The mouse and the tilt keys bring the original's rule back.
+        walk(&mut view, Some(0.0), 0, false);
+        close(walk(&mut view, None, 0, false), crate::camera::DEFAULT_TILT);
+        view.look(0.5);
+        walk(&mut view, None, 1, false);
+        close(walk(&mut view, None, 0, false), crate::camera::DEFAULT_TILT);
+        // A view saved before this is read as the original's.
+        let mut old = serde_json::to_value(FirstPerson::default()).unwrap();
+        old.as_object_mut().unwrap().remove("kept");
+        assert!(!serde_json::from_value::<FirstPerson>(old).unwrap().kept);
     }
 
     #[test]
