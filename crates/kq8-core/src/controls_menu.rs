@@ -299,13 +299,7 @@ impl Screen {
         [l, top, l + sr - sl, top + sb - st]
     }
 
-    /// The letters are shaded gold with a black outline: their middle gold.
-    fn text_color(&self, art: &Art) -> [u8; 3] {
-        let font = &self.layout.fonts[&self.layout.controls["FORWARD_VAL"].text.expect("a key has text").font];
-        let gold: Vec<_> = font.glyph(b'M').and_then(|g| font.glyph_pixels(g)).unwrap_or_default().into_iter()
-            .map(|pixel| art.palette[pixel as usize]).filter(|color| *color != [0; 3]).collect();
-        std::array::from_fn(|k| (gold.iter().map(|color| u32::from(color[k])).sum::<u32>() / gold.len().max(1) as u32) as u8)
-    }
+    fn text_color(&self, art: &Art) -> [u8; 3] { self.layout.text_color("FORWARD_VAL", art) }
 
     fn last_first(&self) -> usize { self.rows().saturating_sub(VISIBLE) }
 

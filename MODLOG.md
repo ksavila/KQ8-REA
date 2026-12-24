@@ -1,5 +1,34 @@
 # MODLOG
 
+## 2026-12-24 — Aspect Ratio is a drop-down list too
+
+- Options > Graphics: Aspect Ratio opens the same list as Resolution (next
+  entry), with all seven ratios. Choosing one changes the display once, to the
+  nearest size of that shape. View Mode stays a switch, as it has two values.
+- As before, a ratio without a fullscreen size on this monitor can be chosen,
+  but only shows Resolution as Unavailable; the display stays as it is.
+- Checked: unit tests at both menu sizes, and real windowed runs: 16:9 chosen
+  with keys and with a click, closed without a choice, and the Resolution list
+  again. **Not tested:** by hand, how it looks, with a gamepad, and a choice in
+  fullscreen.
+- To try it: `cargo play`, Options > Graphics, click Aspect Ratio, click one.
+
+## 2026-12-24 — Resolution is a drop-down list
+
+- Options > Graphics: clicking Resolution (or Enter, A on the gamepad) opens a
+  list of all sizes. The display changes once, after a size is chosen. Escape,
+  B or a click elsewhere closes the list and changes nothing.
+- On the closed row Left and Right still go one size back or on. The longest
+  list fits the page, so it does not scroll.
+- The letters' gold color is now worked out in one place, shared with the
+  Controls page's bar.
+- Checked: unit tests at both menu sizes, and real windowed runs: 1024x768
+  chosen with keys, 1600x1200 with a click, and closed without a choice. **Not
+  tested:** by hand, how it looks, with a gamepad, and a choice in fullscreen.
+- `original_movies_display_every_interval_at_the_stream_clock` still fails, as
+  noted before (FFmpeg on this computer).
+- To try it: `cargo play`, Options > Graphics, click Resolution, click a size.
+
 ## 2026-12-24 — A fullscreen mode Windows refuses no longer ends the game
 
 - Playtest crash: stepping through the fullscreen sizes, 1600x1200 at 100 Hz

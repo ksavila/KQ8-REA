@@ -131,9 +131,28 @@ struct Modern {
     requested_anisotropic: Option<modern_display::Anisotropic>,
     smooth_animation: modern_display::SmoothAnimation,
     requested_smooth_animation: Option<modern_display::SmoothAnimation>,
+    list: Option<List>,
 }
 
+/// The open list of the chosen row, Aspect Ratio or Resolution: what it
+/// offers, the marked place and the place it opened at.
+struct List {
+    labels: Vec<String>,
+    at: usize,
+    from: usize,
+}
+
+/// Between the list's frame and its text.
+const LIST_MARGIN: i32 = 6;
+/// The brightness of the bar behind the list's marked size.
+const MARK_PERCENT: u32 = 30;
+
 impl ModernRow {
+    fn has_list(self) -> bool { matches!(self, Self::Ratio | Self::Resolution) }
+    /// The control that places and draws a display row's value.
+    fn value_key(self) -> &'static str {
+        if matches!(self, Self::View | Self::Ratio) { "DIRECTDRAW" } else { "640X480" }
+    }
     fn legacy(self) -> Option<Row> {
         Some(match self {
             Self::Lights => Row::Lights, Self::Connor => Row::Connor,
@@ -173,6 +192,13 @@ fn modern_lower_rect(layout: &Layout, key: &str) -> [i32; 4] {
     let [l, t, r, b] = layout.controls[key].rect;
     let shift = top - layout.controls[row.legacy().unwrap().key()].rect[1];
     [l, t + shift, r, (b + shift).min(bottom)]
+}
+
+/// The place of `now` in `sizes`, or of the last one no larger.
+fn nearest_size(sizes: &[[u32; 2]], now: [u32; 2]) -> usize {
+    sizes.iter().position(|&size| size == now)
+        .or_else(|| sizes.iter().rposition(|size| size[0] <= now[0] && size[1] <= now[1]))
+        .unwrap_or(0)
 }
 
 /// Only accepted UI decisions reach the presentation owner. Opening the
@@ -256,13 +282,14 @@ impl Screen {
             draw_fps: modern_display::DrawFps::default(), requested_draw_fps: None,
             anti_aliasing: modern_display::AntiAliasing::default(), requested_anti_aliasing: None,
             anisotropic: modern_display::Anisotropic::default(), requested_anisotropic: None,
-            smooth_animation: modern_display::SmoothAnimation::default(), requested_smooth_animation: None });
+            smooth_animation: modern_display::SmoothAnimation::default(), requested_smooth_animation: None, list: None });
         screen.background = Self::modern_backdrop(&screen.layout, art);
         Ok(screen)
     }
 
     pub fn set_modern_host(&mut self, native: [u32; 2], modes: Vec<[u32; 2]>) {
         if let Some(modern) = &mut self.modern {
+            if modern.native != native || modern.modes != modes { modern.list = None; }
             modern.native = native;
             modern.modes = modes;
         }
@@ -272,6 +299,61 @@ impl Screen {
         if let Some(modern) = &mut self.modern {
             modern.choice = choice;
             modern.requested = None;
+            modern.list = None;
+        }
+    }
+
+    /// The open list's row and how much it offers.
+    pub fn open_list(&self) -> Option<(&'static str, usize)> {
+        let modern = self.modern.as_ref()?;
+        let name = if modern.row == ModernRow::Ratio { "Aspect Ratio" } else { "Resolution" };
+        modern.list.as_ref().map(|list| (name, list.labels.len()))
+    }
+
+    /// Where the chosen row's list stands: under the row, or higher if it
+    /// would reach Back.
+    fn list_rect(&self, count: usize) -> [i32; 4] {
+        let row = self.modern.as_ref().unwrap().row;
+        let [_, top, _, bottom] = row.rect(&self.layout);
+        let [l, _, r, _] = self.layout.controls[row.value_key()].rect;
+        let height = (bottom - top) * count as i32;
+        let y = bottom.min(ModernRow::Back.rect(&self.layout)[1] - 1 - height);
+        [l - LIST_MARGIN, y, r, y + height]
+    }
+
+    fn show_list(&mut self) {
+        let modern = self.modern.as_mut().unwrap();
+        let (labels, from): (Vec<_>, _) = if modern.row == ModernRow::Ratio {
+            (Ratio::ALL.iter().map(|ratio| ratio.label().to_owned()).collect(),
+                Ratio::ALL.iter().position(|&ratio| ratio == modern.choice.ratio).unwrap())
+        } else {
+            let sizes = modern_display::choices(modern.native, &modern.modes, modern.choice.mode, modern.choice.ratio);
+            (sizes.iter().map(|[width, tall]| format!("{width}x{tall}")).collect(), nearest_size(&sizes, modern.choice.pixels))
+        };
+        if !labels.is_empty() { modern.list = Some(List { labels, at: from, from }); }
+    }
+
+    /// Everything typed or clicked while the list is open is the list's.
+    fn list_input(&mut self, key: Key, settings: &mut Graphics) -> Action {
+        let count = self.modern.as_ref().unwrap().list.as_ref().unwrap().labels.len();
+        let [l, t, r, b] = self.list_rect(count);
+        let modern = self.modern.as_mut().unwrap();
+        let list = modern.list.as_mut().unwrap();
+        let chosen = match key {
+            Key::Up => { list.at = list.at.saturating_sub(1); return Action::Stay; }
+            Key::Down | Key::Tab => { list.at = (list.at + 1).min(count - 1); return Action::Stay; }
+            Key::Enter => Some(list.at),
+            Key::Click(x, y) => ((l..r).contains(&x) && (t..b).contains(&y))
+                .then(|| (y - t) as usize * count / (b - t) as usize),
+            Key::Escape => None,
+            _ => return Action::Stay,
+        };
+        let from = list.from;
+        modern.list = None;
+        // The same as going there with Left or Right, without the stops.
+        match chosen {
+            Some(at) => self.modern_choose(settings, at as i32 - from as i32),
+            None => Action::Stay,
         }
     }
 
@@ -388,6 +470,7 @@ impl Screen {
             };
         }
         match key {
+            Key::Left | Key::Right if self.open_list().is_some() => None,
             Key::Up | Key::Down | Key::Left | Key::Right | Key::Tab => Some("click.aud"),
             Key::Click(_,_) | Key::Enter => Some("intrface.aud"),
             _ => None,
@@ -487,7 +570,7 @@ impl Screen {
     /// columns. The authored rectangles make the sample independent of
     /// selection/animation without assuming that a fixed crop is static.
     pub fn palette_sample(&self, rgba: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
-        if self.modal_open() { return None; }
+        if self.modal_open() || self.open_list().is_some() { return None; }
         if (width,height) != (self.background.width,self.background.height) || rgba.len() != width as usize*height as usize*4 { return None; }
         let value_rect = |key| {
             if self.modern.is_some() {
@@ -619,6 +702,7 @@ impl Screen {
     }
 
     fn modern_input(&mut self, key: Key, settings: &mut Graphics) -> Action {
+        if self.open_list().is_some() { return self.list_input(key, settings); }
         let row = self.modern.as_ref().unwrap().row;
         match key {
             Key::Escape => return Action::Back,
@@ -644,6 +728,10 @@ impl Screen {
                     if self.dragging { self.brightness_at(x,settings); }
                     return Action::Stay;
                 }
+                if clicked.has_list() {
+                    self.show_list();
+                    return Action::Stay;
+                }
                 return self.modern_choose(settings,1);
             }
             Key::Drag(x,_) if self.dragging => self.brightness_at(x,settings),
@@ -652,6 +740,7 @@ impl Screen {
                 settings.brightness = if key == Key::Left { settings.brightness.saturating_sub(1) }
                     else { settings.brightness.saturating_add(1).min(100) };
             }
+            Key::Enter if row.has_list() => self.show_list(),
             Key::Left | Key::Right | Key::Enter => {
                 return self.modern_choose(settings,if key == Key::Left {-1} else {1});
             }
@@ -715,8 +804,7 @@ impl Screen {
                     return Action::Stay;
                 }
                 next.pixels = if modern.row == ModernRow::Resolution {
-                    let index = options.iter().position(|&pixels|pixels == old.pixels)
-                        .unwrap_or_else(||options.iter().rposition(|&pixels|pixels[0] <= old.pixels[0] && pixels[1] <= old.pixels[1]).unwrap_or(0));
+                    let index = nearest_size(&options, old.pixels);
                     options[(index as i32+direction).rem_euclid(options.len() as i32) as usize]
                 } else if modern.row == ModernRow::View && next.mode == ViewMode::Windowed
                     && old.pixels == modern.native {
@@ -784,7 +872,24 @@ impl Screen {
             let y = (selected[1]+selected[3]-(b-t))/2;
             self.layout.draw(&mut out,art,key,key,[l,y,r,y+(b-t)],frame,None);
         }
+        if let Some(list) = &modern.list { self.draw_list(&mut out, art, list); }
         out
+    }
+
+    fn draw_list(&self, out: &mut Canvas, art: &Art, list: &List) {
+        let key = self.modern.as_ref().unwrap().row.value_key();
+        let [l, t, r, b] = self.list_rect(list.labels.len());
+        let height = (b - t) / list.labels.len() as i32;
+        let gold = self.layout.text_color(key, art);
+        out.fill([l - 1, t - 1, r + 1, b + 1], gold, 1.0);
+        out.fill([l, t, r, b], [0; 3], 1.0);
+        for (i, label) in list.labels.iter().enumerate() {
+            let y = t + height * i as i32;
+            if i == list.at {
+                out.fill([l, y, r, y + height], gold.map(|v| (u32::from(v) * MARK_PERCENT / 100) as u8), 1.0);
+            }
+            self.layout.draw(out, art, key, key, [l + LIST_MARGIN, y, r, y + height], 0, Some(label));
+        }
     }
 
     pub fn render(&self, settings: &Graphics, art: &Art, frame: usize) -> Canvas {
@@ -961,6 +1066,9 @@ mod tests {
                 mode: ViewMode::Fullscreen, ratio: Ratio::TwentyOneNine, pixels: native }),
                 "fullscreen uses the monitor's advertised mode when 4:3 is unavailable");
             screen.input(click(&screen,ModernRow::Ratio),&mut graphics);
+            assert_eq!((screen.open_list(),screen.take_modern_request()),(Some(("Aspect Ratio",7)),None));
+            screen.input(Key::Down,&mut graphics);
+            screen.input(Key::Enter,&mut graphics);
             let ratio_request = screen.take_modern_request().unwrap();
             assert_eq!(ratio_request.ratio,Ratio::FiveFour);
             assert_eq!(ratio_request.pixels,[960,768]);
@@ -1046,6 +1154,171 @@ mod tests {
             "an unsupported windowed ratio falls back to the monitor's advertised fullscreen mode");
         assert_eq!(screen.modern.as_ref().unwrap().choice,wide_window,
             "the displayed choice changes only after host acceptance");
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR"]
+    fn the_resolution_row_opens_a_list_and_asks_once_for_the_chosen_size() {
+        let path = std::env::var_os("KQ8_GAME_DIR").expect("set KQ8_GAME_DIR");
+        let mut art = Art::open(Path::new(&path)).unwrap();
+        let middle = |[l,t,r,b]: [i32; 4]| Key::Click((l+r)/2,(t+b)/2);
+        for high_art in [false,true] {
+            art.resize(high_art);
+            let native = [3840,2160];
+            let now = DisplayChoice { mode: ViewMode::Windowed, ratio: Ratio::FourThree, pixels: [1024,768] };
+            let open = |choice| Screen::open_modern(Path::new(&path),&art,choice,native,vec![]).unwrap();
+            let mut graphics = Graphics::default();
+            let mut screen = open(now);
+            let row = middle(ModernRow::Resolution.rect(&screen.layout));
+            let line = |screen: &Screen, i: i32| {
+                let count = screen.open_list().unwrap().1;
+                let [l,t,r,b] = screen.list_rect(count);
+                let height = (b-t)/count as i32;
+                middle([l,t+height*i,r,t+height*(i+1)])
+            };
+            let closed = screen.render(&graphics,&art,0);
+
+            // Open, and back out in both ways: nothing changes.
+            for leave in [Key::Escape,middle(ModernRow::Lights.rect(&screen.layout)),Key::Click(1,1)] {
+                assert_eq!(screen.input(row,&mut graphics),Action::Stay);
+                let list = screen.modern.as_ref().unwrap().list.as_ref().unwrap();
+                assert_eq!((list.labels.join(" "),list.at),
+                    ("640x480 800x600 1024x768 1280x960 1440x1080 1600x1200 1920x1440 2048x1536".into(),2));
+                assert_eq!(screen.open_list(),Some(("Resolution",8)));
+                assert!(screen.render(&graphics,&art,0).rgba != closed.rgba);
+                // The label of Dynamic Lighting is beside the list, not under it.
+                assert_eq!(screen.input(leave,&mut graphics),Action::Stay);
+                assert!(screen.open_list().is_none() && !graphics.dynamic_lighting,"{leave:?}");
+                assert_eq!(screen.take_modern_request(),None);
+            }
+            assert_eq!(screen.input(Key::Escape,&mut graphics),Action::Back);
+
+            // Every size is one click away.
+            for (i,pixels) in [(0,[640,480]),(5,[1600,1200]),(7,[2048,1536])] {
+                screen.input(row,&mut graphics);
+                assert_eq!(screen.take_modern_request(),None,"opening asks for nothing");
+                screen.input(line(&screen,i),&mut graphics);
+                assert_eq!(screen.take_modern_request(),Some(DisplayChoice { pixels, ..now }));
+                assert!(screen.open_list().is_none());
+            }
+            screen.input(row,&mut graphics);
+            screen.input(line(&screen,2),&mut graphics);
+            assert_eq!(screen.take_modern_request(),None,"it is this size already");
+
+            // The same with keys; the mark stops at both ends.
+            assert_eq!(screen.modern.as_ref().unwrap().row,ModernRow::Resolution);
+            for (key,times,pixels) in [(Key::Down,1,[1280,960]),(Key::Down,20,[2048,1536]),(Key::Up,20,[640,480])] {
+                screen.input(Key::Enter,&mut graphics);
+                for _ in 0..times { screen.input(key,&mut graphics); }
+                for sideways in [Key::Left,Key::Right] {
+                    assert_eq!(screen.sound(sideways),None);
+                    screen.input(sideways,&mut graphics);
+                }
+                assert_eq!(screen.take_modern_request(),None);
+                screen.input(Key::Enter,&mut graphics);
+                assert_eq!(screen.take_modern_request(),Some(DisplayChoice { pixels, ..now }));
+            }
+            // Closed, Left and Right still go one size.
+            for (key,pixels) in [(Key::Right,[1280,960]),(Key::Left,[800,600])] {
+                screen.input(key,&mut graphics);
+                assert_eq!(screen.take_modern_request(),Some(DisplayChoice { pixels, ..now }));
+            }
+
+            // Other sizes or a changed display close it; the same ones do not.
+            screen.input(row,&mut graphics);
+            screen.set_modern_host(native,vec![]);
+            assert!(screen.open_list().is_some());
+            screen.set_modern_host([1920,1080],vec![]);
+            assert!(screen.open_list().is_none());
+            screen.input(row,&mut graphics);
+            screen.set_modern_choice(now);
+            assert!(screen.open_list().is_none());
+
+            // Nothing to offer: nothing opens.
+            let mut none = open(DisplayChoice { mode: ViewMode::Fullscreen, ..now });
+            none.input(row,&mut graphics);
+            assert!(none.open_list().is_none());
+        }
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR"]
+    fn the_aspect_ratio_row_opens_the_same_list() {
+        let path = std::env::var_os("KQ8_GAME_DIR").expect("set KQ8_GAME_DIR");
+        let mut art = Art::open(Path::new(&path)).unwrap();
+        let native = [3840,2160];
+        for high_art in [false,true] {
+            art.resize(high_art);
+            let mut graphics = Graphics::default();
+            let now = DisplayChoice { mode: ViewMode::Windowed, ratio: Ratio::FourThree, pixels: [1920,1440] };
+            let mut screen = Screen::open_modern(Path::new(&path),&art,now,native,vec![]).unwrap();
+            let [l,t,r,b] = ModernRow::Ratio.rect(&screen.layout);
+            let row = Key::Click((l+r)/2,(t+b)/2);
+            let closed = screen.render(&graphics,&art,0);
+            screen.input(row,&mut graphics);
+            assert_eq!((screen.open_list(),screen.take_modern_request()),(Some(("Aspect Ratio",7)),None));
+            assert_eq!(screen.list_rect(7)[1],b,"it hangs under its own row");
+            assert!(screen.render(&graphics,&art,0).rgba != closed.rgba);
+            let font = &screen.layout.fonts[&screen.layout.controls["DIRECTDRAW"].text.unwrap().font];
+            let [left,top,right,bottom] = screen.list_rect(7);
+            assert!(left > screen.layout.controls["MODE"].rect[2] && bottom < ModernRow::Back.rect(&screen.layout)[1]);
+            for ratio in Ratio::ALL { assert!(crate::gui_draw::text_width(font,ratio.label()) <= right-left-LIST_MARGIN); }
+            assert_eq!(screen.input(Key::Escape,&mut graphics),Action::Stay);
+            assert_eq!((screen.open_list(),screen.take_modern_request()),(None,None));
+            // One click for every ratio; its nearest size is asked for once.
+            for (i,ratio) in Ratio::ALL.into_iter().enumerate() {
+                screen.input(row,&mut graphics);
+                let height = (bottom-top)/7;
+                screen.input(Key::Click(right-5,top+height*i as i32+height/2),&mut graphics);
+                assert!(screen.open_list().is_none());
+                let request = screen.take_modern_request();
+                if ratio == now.ratio { assert_eq!(request,None,"it is this ratio already"); continue; }
+                let request = request.unwrap();
+                assert_eq!((request.mode,request.ratio),(now.mode,ratio));
+                assert!(ratio.matches_pixels(request.pixels),"{request:?}");
+            }
+        }
+        // A ratio this monitor can't show in fullscreen is only a preview.
+        let full = DisplayChoice { mode: ViewMode::Fullscreen, ratio: Ratio::SixteenNine, pixels: native };
+        let mut screen = Screen::open_modern(Path::new(&path),&art,full,native,vec![native]).unwrap();
+        let mut graphics = Graphics::default();
+        for key in [Key::Down,Key::Enter,Key::Up,Key::Enter] { screen.input(key,&mut graphics); }
+        assert_eq!((screen.modern.as_ref().unwrap().choice.ratio,screen.take_modern_request()),(Ratio::ThreeTwo,None));
+        for key in [Key::Down,Key::Enter] { screen.input(key,&mut graphics); }
+        assert!(screen.open_list().is_none(),"no sizes, no list");
+    }
+
+    #[test]
+    #[ignore = "requires KQ8_GAME_DIR"]
+    fn the_longest_resolution_lists_fit_the_page() {
+        let path = std::env::var_os("KQ8_GAME_DIR").expect("set KQ8_GAME_DIR");
+        let mut art = Art::open(Path::new(&path)).unwrap();
+        for high_art in [false,true] {
+            art.resize(high_art);
+            for ratio in Ratio::ALL {
+                let choice = DisplayChoice { mode: ViewMode::Windowed, ratio, pixels: [640,480] };
+                let mut screen = Screen::open_modern(Path::new(&path),&art,choice,[16384,16384],vec![]).unwrap();
+                screen.modern.as_mut().unwrap().row = ModernRow::Resolution;
+                screen.input(Key::Enter,&mut Graphics::default());
+                let sizes = screen.modern.as_ref().unwrap().list.as_ref().unwrap().labels.clone();
+                let layout = &screen.layout;
+                let value = ModernRow::Resolution.value_key();
+                let font = &layout.fonts[&layout.controls[value].text.unwrap().font];
+                // One more, as with a monitor's own size of that shape.
+                for count in [sizes.len(),sizes.len()+1] {
+                    let [l,t,r,b] = screen.list_rect(count);
+                    println!("{high_art} {}: {count} sizes in {:?}",ratio.label(),[l,t,r,b]);
+                    assert!(t >= layout.controls["TITLE"].rect[3] && b < ModernRow::Back.rect(layout)[1],"{count} sizes");
+                    let label = layout.controls["RESOLUTION"].rect;
+                    assert!(l > label[2] && r < art.size()[0] as i32,"the row labels stay free");
+                    assert!((b-t)/count as i32 >= font.char_height);
+                }
+                for text in sizes {
+                    let [l,_,r,_] = screen.list_rect(1);
+                    assert!(crate::gui_draw::text_width(font,&text) <= r-l-LIST_MARGIN,"{text} is cut");
+                }
+            }
+        }
     }
 
     #[test]

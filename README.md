@@ -21,7 +21,7 @@ We aim to use [REA](https://github.com/morluto/rea) to help understand the origi
 - Percentages estimate progress within each phase.
 - **Campaign (M6)** — An automated Normal playthrough went from New Game through Lucreto, the ending and all 25 credits cards. The [campaign report](docs/m6-region-evidence.md) records the save and reload checks.
 - **Combat (M5):** Automated checks cover enemy attacks, elemental shots, deaths, drops and hazards. See the [combat audit](docs/m5-combat-completion-audit.md).
-- **Display (M8):** Windowed and fullscreen modes, seven aspect ratios, standard resolutions, a 15–120 Draw FPS cap and a live gameplay FPS counter are available.
+- **Display (M8):** Windowed and fullscreen modes, drop-downs for seven aspect ratios and the standard resolutions, a 15–120 Draw FPS cap and a live gameplay FPS counter are available.
 - **Graphics and menus (M8):** Anti-aliasing, anisotropic filtering, smooth animation, mouse sensitivity and clickable percentage sliders are available. Save and Load use their original menu colours.
 - **Camera (M8):** A modern over-the-shoulder camera with an interaction crosshair is the default; the original camera remains under Options > Camera Style. Its look and feel are not tested by hand.
 - **Keyboard:** W/S/D/A move, R toggles walk/run, Space jumps, Q switches weapons, F draws or sheathes (modern camera), C centers the camera, E interacts (modern camera), 1-8 use healing items and potions, X puts back the item in use (modern camera), Shift + wheel zooms and Z opens the interface; with the modern camera, the middle mouse button frees the pointer; saved bindings take precedence, and Options > Controls changes them.

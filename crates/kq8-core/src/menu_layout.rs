@@ -154,6 +154,14 @@ impl Layout {
         self.draw_palette(canvas, &menu.palette, key, picture, rect, frame, caption);
     }
 
+    /// The letters are shaded gold with a black outline: their middle gold.
+    pub(crate) fn text_color(&self, key: &str, menu: &MenuArt) -> [u8; 3] {
+        let font = &self.fonts[&self.controls[key].text.expect("a control with text").font];
+        let gold: Vec<_> = font.glyph(b'M').and_then(|g| font.glyph_pixels(g)).unwrap_or_default().into_iter()
+            .map(|pixel| menu.palette[pixel as usize]).filter(|color| *color != [0; 3]).collect();
+        std::array::from_fn(|k| (gold.iter().map(|color| u32::from(color[k])).sum::<u32>() / gold.len().max(1) as u32) as u8)
+    }
+
     /// Keep live percentages beside a slider's track, beyond the full
     /// selector travel, using the menu's own font and palette.
     pub(crate) fn draw_slider_percent(

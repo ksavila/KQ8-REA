@@ -1132,6 +1132,8 @@ fn graphics_key(world: &mut World, key: Key) {
     let (native,modes) = modern_host_modes(world);
     let mut graphics = old.clone();
     let profile = world.contains_resource::<crate::graphics_runtime::Runtime>();
+    let list = |world: &World| world.resource::<Menu>().graphics.as_ref().and_then(|page| page.open_list());
+    let list_before = list(world);
     let (action, device, display, draw_fps, anti_aliasing, anisotropic, smooth_animation) = {
         let mut menu = world.resource_mut::<Menu>();
         menu.graphics.as_mut().unwrap().set_modern_host(native,modes);
@@ -1146,6 +1148,12 @@ fn graphics_key(world: &mut World, key: Key) {
         if let Some(cue) = cue { menu.audio.play(cue); }
         (action, device, display, draw_fps, anti_aliasing, anisotropic, smooth_animation)
     };
+    match (list_before, list(world)) {
+        (None, Some((name, count))) => log.lock().unwrap().summary(format!("graphics: {name} list open, {count} choices")),
+        (Some((name, _)), None) => log.lock().unwrap().summary(format!("graphics: {name} list closed, {}",
+            display.map_or("no display change".to_owned(), |choice| format!("chose {} at {}x{}", choice.ratio.label(), choice.pixels[0], choice.pixels[1])))),
+        _ => {}
+    }
     if let Some(draw_fps) = draw_fps {
         world.resource_mut::<Preferences>().draw_fps = draw_fps;
         world.resource_mut::<bevy::winit::WinitSettings>().focused_mode =

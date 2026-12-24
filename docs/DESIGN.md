@@ -16536,6 +16536,38 @@ the game is closed, so the next click moves on to the next size. At start-up
 the existing 640x480 window recovery applies. Test the order, the refusals and
 the retained display without a monitor, and the accepted path with a real one.
 
+### M8 Aspect Ratio as a drop-down list (2026-12-24)
+
+Give Aspect Ratio the same list as Resolution (next section), with the same
+code, keys and rules. It offers all seven ratios. Choosing one does what
+stepping to it did: the display changes to the nearest size of that shape, and
+a ratio without a fullscreen size on this monitor only shows Resolution as
+Unavailable. Left and Right on the closed row still go one ratio back or on.
+View Mode has two values, so it stays a switch.
+
+### M8 Resolution as a drop-down list (2026-12-24)
+
+Each click on Graphics > Resolution moves one size on and changes the display
+at once, so reaching the wanted size takes many clicks and display changes.
+Make the row open a list instead.
+
+1. A click or Enter (A on the gamepad) on the row opens a list with every size
+   the row offers now, the current one marked. The display does not change yet.
+2. In the list Up and Down move the mark, and a click or Enter chooses. Only
+   then is the display asked to change, once. Choosing the current size does
+   nothing.
+3. Escape (B) or a click anywhere else closes the list and changes nothing
+   else. A second Escape leaves the page as before.
+4. On the closed row Left and Right still go one size back or on.
+5. The list hangs under the row. If it is too long for that, it moves up; the
+   space between the title and Back holds the longest list (12 standard sizes
+   and the monitor's own), so it never scrolls.
+6. If the monitor or its sizes change while the list is open, it closes.
+
+The other rows stay as they are. Test the input,
+the request and the drawn list at both menu sizes, then choose a size in the
+real program and check its log.
+
 ### M6 Dead City doorway collision state (2026-11-20)
 
 The Round Key and Square Key scripts remove the clickable bit from their
