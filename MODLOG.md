@@ -1,5 +1,15 @@
 # MODLOG
 
+## 2026-12-23 — Gamepad: D-pad right shows or hides the bottom bar
+
+- The same code as the Z key, with both camera styles. In the inventory it
+  still moves the outline. D-pad left stays free.
+- Options > Controls, Gamepad tab: a new row, Open/Close Interface.
+- Checked: unit tests and all real-game gamepad runs with the made-up
+  controller; the user confirmed it by hand (2026-12-24).
+- To try it: `cargo play --world Daventry --camera modern --god`, then press
+  D-pad right twice: the bar slides away and comes back.
+
 ## 2026-12-23 — Keyboard and mouse: no wheel, healing keys or gold frame
 
 - The wheel alone does nothing in play; Shift + wheel still zooms. The

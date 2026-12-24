@@ -148,20 +148,32 @@ fn everything_in_both_bars_is_described_without_a_pointer() {
 #[ignore = "requires KQ8_GAME_DIR and a Windows graphics device"]
 fn a_in_the_inventory_heals_and_takes_and_b_cancels_before_it_opens_again() {
     let logs = run("use", &["--world", "Daventry", "--updates", "130", "--command", "KQMonster::inventory Connor INVITEM_Mushroom 3,8",
-        // Nothing in play any more: the D-pad's sides.
-        "--key", "pad:right,57",
+        // Nothing in play any more: the D-pad's left.
+        "--key", "pad:left,57",
         "--key", "pad:b,62", "--key", "pad:down,66", "--key", "pad:right,70", "--key", "pad:a,74", "--key", "pad:a,78",
         "--key", "pad:up,82", "--key", "pad:a,86",
         // Cancel, open, close; held, B still does one thing.
         "--key", "pad-hold:b:103,96", "--key", "pad:b,106", "--key", "pad:b,110", "--key", "pad:a,115"]);
     let (items, gui, pad) = (read(&logs, "items.log"), read(&logs, "gui.log"), read(&logs, "gamepad.log"));
-    assert!(pad.contains("right in Play { crosshair: true }: None"), "inspect {}", logs.display());
+    assert!(pad.contains("left in Play { crosshair: true }: None"), "inspect {}", logs.display());
     assert!(items.contains("x3 -> x2") && items.contains("x2 -> x1"), "it stays open for the next mushroom");
     let took = items.find("IDCTL_INVBAR_QUEST1): now the item in hand").expect("A takes a key item");
     assert!(items[took..].contains("it is the item in hand: put back"), "B cancels it; inspect {}", logs.display());
     let steps: Vec<&str> = gui.lines().filter_map(|l| ["inventory opened:", "inventory closed (an item taken", "B cancels", "inventory closed (B)"].into_iter().find(|s| l.starts_with("gamepad:") && l.contains(s))).collect();
     assert_eq!(steps, ["inventory opened:", "inventory closed (an item taken", "B cancels", "inventory opened:", "inventory closed (B)"], "inspect {}", logs.display());
     assert!(pad.contains("a in Play { crosshair: true }: Some(Row(5))"), "A jumps again");
+}
+
+#[test]
+#[ignore = "requires KQ8_GAME_DIR and a Windows graphics device"]
+fn d_pad_right_puts_the_bottom_bar_away_and_back_but_not_in_the_inventory() {
+    // Held, it still does it once.
+    let logs = run("bottom-bar", &["--world", "Daventry", "--updates", "130", "--key", "pad-hold:right:50,40", "--key", "pad:right,70",
+        "--key", "pad:b,90", "--key", "pad:right,96", "--key", "pad:b,104"]);
+    let (gui, pad) = (read(&logs, "gui.log"), read(&logs, "gamepad.log"));
+    let moves: Vec<&str> = gui.lines().filter_map(|l| ["bottom bar hide (Space key)", "bottom bar show (Space key)"].into_iter().find(|s| l.contains(s))).collect();
+    assert_eq!(moves, ["bottom bar hide (Space key)", "bottom bar show (Space key)"], "inspect {}", logs.display());
+    assert!(pad.contains("right in Inventory { crosshair: true }: Some(Inventory(Step([1, 0])))"), "inspect {}", logs.display());
 }
 
 #[test]

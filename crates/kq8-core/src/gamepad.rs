@@ -125,6 +125,7 @@ pub const CENTRE: usize = 7;
 pub const MAP: usize = 8;
 pub const POWER: usize = 9;
 pub const HOLD_TO_INTERACT: usize = 10;
+pub const BOTTOM_BAR: usize = 12;
 
 /// `by_pointer`: the stick moved the pointer after the last D-pad press, so A
 /// clicks there.
@@ -156,7 +157,8 @@ pub fn effect(button: Button, place: Place, by_pointer: bool) -> Option<Effect> 
             Up => Row(SWAP_WEAPON),
             Down => Do(Action::UseHealing),
             // Key items are chosen in the inventory.
-            Left | Right => return None,
+            Left => return None,
+            Right => Row(BOTTOM_BAR),
             L3 => Row(RUN),
             R3 => Row(CENTRE),
             View => Row(MAP),
@@ -298,7 +300,7 @@ mod tests {
     #[test]
     fn every_button_acts_in_play_and_only_once() {
         let play = Place::Play { crosshair: true };
-        let free = [Button::Left, Button::Right];
+        let free = [Button::Left];
         let all: Vec<Effect> = Button::ALL.into_iter().filter(|b| !free.contains(b)).map(|b| effect(b, play, false).unwrap()).collect();
         for (i, e) in all.iter().enumerate() { assert!(!all[..i].contains(e), "{e:?} twice"); }
         // The named actions have no other way in from a controller.

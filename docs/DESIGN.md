@@ -163,7 +163,7 @@ depends on the **place** the player is in:
 | Right stick | look | slide the map | | | |
 | A | jump | click | press | press | |
 | B | put the item in use back; with none, open the inventory | close | no, or close | back | skip |
-| D-pad | up: swap, down: heal | | choose | choose | |
+| D-pad | up: swap, down: heal, right: bottom bar | | choose | choose | |
 | LB / RB | healing item | page | | | |
 | LT / RT | power / attack | zoom out / in | | | |
 | View | open the map | close | | | |
@@ -213,8 +213,8 @@ depends on the **place** the player is in:
    that takes the controls closes it too; after a menu or a help page it
    is still open. With an item in use B only puts that back; the next press
    opens the inventory (the user's decision, 2026-12-23: a press and a hold
-   on one button got in each other's way). The D-pad's left and right do nothing outside the
-   inventory: key items are not needed in a fight, unlike healing items,
+   on one button got in each other's way). The D-pad's left does nothing outside the
+   inventory, and right only shows or hides the bottom bar (rule 12): key items are not needed in a fight, unlike healing items,
    so only those keep a quick way (LB, RB and D-pad down).
 10. **R3 twice within 0.35 s** goes to first person or back, exactly as F2,
     with the same locks (the user's request, 2026-12-23). The first press
@@ -231,6 +231,9 @@ depends on the **place** the player is in:
     view would jump back at every step. R3 levels it, and so do the mouse
     and the tilt keys at the next step. Both change 15 times a second, like
     everything in first person, and are drawn blended between.
+12. **D-pad right in play** shows or hides the bottom bar, exactly as Z
+    (the user's decision, 2026-12-23), with both camera styles. In the
+    inventory it still moves the outline. Left stays free.
 
 ### Steps
 
@@ -294,11 +297,12 @@ from the key that causes it. New code asks for actions, never for keys.
 | Put the held item back | X | B |
 | Walk or run / centre camera | R / C | L3 / R3 |
 | First person and back | F2 | R3 twice |
+| Show or hide the bottom bar | Z | D-pad right |
 | Map / main menu | Tab / Escape | View / Start |
 | Camera distance | Shift + wheel | none |
 
 On the gamepad B opens the inventory ("M8 gamepad" rule 9), which leaves
-the D-pad's left and right free.
+the D-pad's left free.
 
 ### Rules
 

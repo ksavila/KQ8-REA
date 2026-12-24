@@ -75,7 +75,7 @@ enum Pad {
     Pair(Effect, Effect),
 }
 
-const CLASSIC_PAD: [(Caption, Pad); 12] = [
+const CLASSIC_PAD: [(Caption, Pad); 13] = [
     (Caption::Ours("Move"), Pad::Stick("Left Stick")),
     (Caption::Ours("Attack"), Pad::Button(Effect::Click)),
     (Caption::Original(gamepad::POWER), Pad::Button(Effect::Row(gamepad::POWER))),
@@ -87,10 +87,11 @@ const CLASSIC_PAD: [(Caption, Pad); 12] = [
     (Caption::Original(gamepad::CENTRE), Pad::Button(Effect::Row(gamepad::CENTRE))),
     (Caption::Ours("First Person"), Pad::Twice(gamepad::FIRST_PERSON)),
     (Caption::Original(gamepad::MAP), Pad::Button(Effect::Row(gamepad::MAP))),
+    (Caption::Original(gamepad::BOTTOM_BAR), Pad::Button(Effect::Row(gamepad::BOTTOM_BAR))),
     (Caption::Ours("Menu"), Pad::Button(Effect::Key(gamepad::MenuKey::Escape))),
 ];
 
-const MODERN_PAD: [(Caption, Pad); 17] = [
+const MODERN_PAD: [(Caption, Pad); 18] = [
     (Caption::Ours("Move"), Pad::Stick("Left Stick")),
     (Caption::Ours("Look"), Pad::Stick("Right Stick")),
     (Caption::Ours("Attack"), Pad::Button(Effect::Click)),
@@ -108,6 +109,7 @@ const MODERN_PAD: [(Caption, Pad); 17] = [
     (Caption::Original(gamepad::CENTRE), Pad::Button(Effect::Row(gamepad::CENTRE))),
     (Caption::Ours("First Person"), Pad::Twice(gamepad::FIRST_PERSON)),
     (Caption::Original(gamepad::MAP), Pad::Button(Effect::Row(gamepad::MAP))),
+    (Caption::Original(gamepad::BOTTOM_BAR), Pad::Button(Effect::Row(gamepad::BOTTOM_BAR))),
     (Caption::Ours("Menu"), Pad::Button(Effect::Key(gamepad::MenuKey::Escape))),
 ];
 
@@ -603,7 +605,7 @@ mod tests {
             for (action, value) in keys.iter().chain(&pads) { println!("{action} | {value}"); }
             assert!(pads.iter().all(|w| !w.1.contains(NOTHING) || w.1.starts_with("D-pad")), "every row has a button");
             for (name, button) in [("Move", "Left Stick"), ("Attack", "RT"), ("Modify Action", "LT"), ("Jump", "A"), ("Interact", "X"), ("Switch Weapon", "D-pad Up"),
-                ("Inventory", "B"), ("Walk/Run", "L3"), ("Center Camera", "R3"), ("First Person", "R3 Twice"), ("Open/Close Map", "View"), ("Menu", "Start")] {
+                ("Inventory", "B"), ("Walk/Run", "L3"), ("Center Camera", "R3"), ("First Person", "R3 Twice"), ("Open/Close Map", "View"), ("Open/Close Interface", "D-pad Right"), ("Menu", "Start")] {
                 assert_eq!(of(&pads, name), some(button), "{name}");
             }
             for (name, button) in [("Look", "Right Stick"), ("Draw or Sheathe", "Y"), ("Choose Healing Item", "LB / RB"), ("Use Healing Item", "D-pad Down"), ("Put Item Back", "B")] {
@@ -656,18 +658,18 @@ mod tests {
                 f.input(Key::Down);
                 assert_eq!((f.input(Key::Enter), f.page.capture), (Action::None, false));
             }
-            assert_eq!((f.page.at, f.page.first), (At::Row(16), 4));
-            assert_eq!((f.input(middle(f.page.line(4))), f.page.at, f.page.capture), (Action::None, At::Row(6), false));
+            assert_eq!((f.page.at, f.page.first), (At::Row(17), 5));
+            assert_eq!((f.input(middle(f.page.line(4))), f.page.at, f.page.capture), (Action::None, At::Row(7), false));
             assert_eq!(f.input(middle(f.page.tab_rect(Tab::Keyboard))), Action::Shows(Tab::Keyboard));
             assert_eq!(f.input(Key::Enter), Action::Shows(Tab::Gamepad));
             assert_eq!(f.input(Key::Enter), Action::Shows(Tab::Keyboard));
             assert_eq!(f.settings.camera_sensitivity_percent, 105);
-            // Under a list shorter than the page there is nothing to press.
+            // Classic's list just fills the page.
             let mut classic = Fixture::open(high, false);
             classic.input(middle(classic.page.tab_rect(Tab::Gamepad)));
             assert!(classic.page.bar().is_none());
             classic.input(middle(classic.page.line(LINES - 1)));
-            assert_eq!(classic.page.at, At::Tabs);
+            assert_eq!(classic.page.at, At::Row(CLASSIC_PAD.len() - 1));
         }
     }
 

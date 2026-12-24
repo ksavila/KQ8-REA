@@ -472,7 +472,8 @@ Timed test runs use Classic unless `--camera modern` is given.
   | RT / LT | attack / power swing (hold) | zoom in / out | |
   | LB / RB | previous / next healing item | page | |
   | D-pad down | use the healing item | | choose |
-  | D-pad left / right | nothing | | choose |
+  | D-pad right | show or hide the bottom bar, as Z | | choose |
+  | D-pad left | nothing | | choose |
   | D-pad up | swap hand and ranged weapon | | choose |
   | L3 / R3 | walk or run / centre the camera | | |
   | R3 twice | first person and back, as F2 | | |
