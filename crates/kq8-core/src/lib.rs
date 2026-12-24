@@ -63,7 +63,6 @@ pub mod object_checkpoint;
 pub mod panels;
 pub mod portal;
 pub mod potions;
-pub mod quest_items;
 pub mod rope;
 pub mod script;
 pub mod shadow;

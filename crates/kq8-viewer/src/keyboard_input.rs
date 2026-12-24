@@ -188,11 +188,6 @@ impl Actions {
     pub fn just_pressed(&self, action: Action) -> bool {
         self.0.contains(&action)
     }
-
-    /// The wheel can turn several notches in one frame.
-    pub fn times(&self, action: Action) -> usize {
-        self.0.iter().filter(|a| **a == action).count()
-    }
 }
 
 /// How far the wheel turned this frame, in notches; up is positive.
@@ -203,23 +198,11 @@ pub fn wheel_notches(scroll: &AccumulatedMouseScroll) -> f32 {
 fn read_actions(
     raw: Res<ButtonInput<KeyCode>>,
     map: Res<Keyboard>,
-    keys: Res<GameKeys>,
-    scroll: Res<AccumulatedMouseScroll>,
     pad: Option<Res<crate::gamepad_input::Pad>>,
-    mut part: Local<f32>,
     mut actions: ResMut<Actions>,
 ) {
     actions.0.clear();
     if let Some(pad) = pad { actions.0.extend_from_slice(pad.actions()); }
-    // A plain turn of the wheel chooses the item in use; with the power
-    // key (Shift) it is the camera's. Fine wheels send parts of a notch.
-    let turned = if keys.modify_held() { 0.0 } else { wheel_notches(&scroll) };
-    if keys.modify_held() || turned * *part < 0.0 { *part = 0.0; }
-    *part += turned;
-    let whole = part.trunc();
-    *part -= whole;
-    let step = if whole > 0.0 { Action::PreviousQuest } else { Action::NextQuest };
-    actions.0.extend(std::iter::repeat_n(step, whole.abs().min(8.0) as usize));
     for action in Action::ALL {
         let key = map.action_key(action);
         if key.is_some() && raw.get_just_pressed().any(|k| virtual_key(*k) == key) {
@@ -233,10 +216,9 @@ fn report_action_keys(map: Res<Keyboard>, shared: Option<Res<crate::Shared>>, mu
     if !map.is_changed() { return; }
     let Some(shared) = shared else { return };
     let line = Action::ALL.map(|a| match (map.action_key(a).and_then(controls::key_word), a.default_key()) {
-        (Some(key), Some(_)) => format!("{} = {key}", a.name()),
-        (Some(key), None) => format!("{} = mouse wheel and {key}", a.name()),
+        (Some(key), _) => format!("{} = {key}", a.name()),
         (None, Some(_)) => format!("{} has no key (its key is in use)", a.name()),
-        (None, None) => format!("{} = mouse wheel", a.name()),
+        (None, None) => format!("{}: gamepad only", a.name()),
     }).join(", ");
     if *last != line {
         shared.log.lock().unwrap().summary(format!("controls: {line}"));
@@ -281,7 +263,7 @@ pub fn register(app: &mut App, game: &Path, dev_keys: bool) {
         .init_resource::<Actions>()
         .add_systems(
             PreUpdate,
-            (crate::gamepad_input::read, scripted_key, translate, read_actions, report_action_keys)
+            (scripted_key, crate::gamepad_input::read, translate, read_actions, report_action_keys)
                 .chain()
                 .after(bevy::input::InputSystems),
         )
@@ -439,8 +421,6 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(Keyboard { installed: Bindings::default(), saved: active, active, template: String::new(), dev_keys: false, keys: Default::default(), saved_keys: Default::default() })
             .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<GameKeys>()
-            .init_resource::<AccumulatedMouseScroll>()
             .init_resource::<Actions>()
             .add_systems(Update, read_actions);
         let fired = |app: &mut App| {
@@ -459,31 +439,6 @@ mod tests {
         keyboard.active = active;
         keyboard.dev_keys = true;
         assert!(!fired(&mut app), "F is the flying camera with --dev-keys");
-    }
-
-    #[test]
-    fn the_wheel_chooses_items_by_whole_notches_unless_shift_is_held() {
-        let active = Bindings::modern_default();
-        let mut app = App::new();
-        app.insert_resource(Keyboard { installed: Bindings::default(), saved: active, active, template: String::new(), dev_keys: false, keys: Default::default(), saved_keys: Default::default() })
-            .init_resource::<ButtonInput<KeyCode>>()
-            .init_resource::<GameKeys>()
-            .init_resource::<AccumulatedMouseScroll>()
-            .init_resource::<Actions>()
-            .add_systems(Update, (translate, read_actions).chain());
-        let turn = |app: &mut App, y: f32| {
-            app.world_mut().resource_mut::<AccumulatedMouseScroll>().delta.y = y;
-            app.world_mut().run_schedule(Update);
-            let a = app.world().resource::<Actions>();
-            (a.times(Action::PreviousQuest), a.times(Action::NextQuest))
-        };
-        assert_eq!(turn(&mut app, 1.0), (1, 0));
-        assert_eq!(turn(&mut app, 0.0), (0, 0));
-        assert_eq!(turn(&mut app, -2.0), (0, 2), "down is next");
-        assert_eq!([turn(&mut app, -0.5), turn(&mut app, -0.5)], [(0, 0), (0, 1)], "a fine wheel");
-        assert_eq!([turn(&mut app, -0.5), turn(&mut app, 0.5), turn(&mut app, 0.5)], [(0, 0), (0, 0), (1, 0)], "turning back starts again");
-        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::ShiftLeft);
-        assert_eq!(turn(&mut app, -3.0), (0, 0), "the camera's");
     }
 
     #[test]

@@ -10,14 +10,11 @@ pub enum Action {
     DrawOrSheathe,
     /// Act on the crosshair target, weapon out or not, with the item in use.
     Interact,
-    /// Select the healing item before or after the selected one.
+    /// Select the healing item before or after the selected one (gamepad only).
     PreviousHealing,
     NextHealing,
-    /// Use the selected healing item.
+    /// Use the selected healing item (gamepad only).
     UseHealing,
-    /// Choose the item in use: a quest item, coins, rocks, the rope or none.
-    PreviousQuest,
-    NextQuest,
     /// Put the item in use back.
     PutBack,
 }
@@ -51,7 +48,7 @@ pub fn key_label(key: u8, label: impl FnMut(u8) -> Option<String>) -> String {
 }
 
 /// The player's keys for the actions that are not in `movekeys.kq`, in
-/// [`Action::ALL`] order. `None`: none, or the mouse wheel alone.
+/// [`Action::ALL`] order. `None`: only the gamepad has it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Keys([Option<u8>; Action::ALL.len()]);
 
@@ -72,7 +69,7 @@ impl Keys {
     }
 
     pub fn set(&mut self, action: Action, key: u8) {
-        if action.original_row().is_none() { self.0[action as usize] = Some(key); }
+        if action.original_row().is_none() && action.default_key().is_some() { self.0[action as usize] = Some(key); }
     }
 
     /// For the player's file: each action's name and its key's name.
@@ -80,7 +77,8 @@ impl Keys {
         Action::ALL.into_iter().filter_map(|a| Some((a.name().to_string(), key_word(self.0[a as usize]?)?))).collect()
     }
 
-    /// An action the file leaves out or names no known key for keeps its default.
+    /// An action the file leaves out or names no known key for keeps its
+    /// default; keys for the gamepad's own actions (older files) are dropped.
     pub fn from_words(words: &std::collections::BTreeMap<String, String>) -> Self {
         let mut keys = Self::default();
         for action in Action::ALL {
@@ -91,14 +89,12 @@ impl Keys {
 }
 
 impl Action {
-    pub const ALL: [Action; 8] = [
+    pub const ALL: [Action; 6] = [
         Action::DrawOrSheathe,
         Action::Interact,
         Action::PreviousHealing,
         Action::NextHealing,
         Action::UseHealing,
-        Action::PreviousQuest,
-        Action::NextQuest,
         Action::PutBack,
     ];
 
@@ -109,23 +105,18 @@ impl Action {
             Action::PreviousHealing => "previous healing item",
             Action::NextHealing => "next healing item",
             Action::UseHealing => "use healing item",
-            Action::PreviousQuest => "previous quest item",
-            Action::NextQuest => "next quest item",
             Action::PutBack => "put the item back",
         }
     }
 
-    /// The Windows key number, as in `movekeys.kq`; `None`: the mouse
-    /// wheel's (up is previous, down is next).
+    /// The Windows key number, as in `movekeys.kq`; `None`: the action
+    /// is the gamepad's alone and can't have a key.
     pub fn default_key(self) -> Option<u8> {
         Some(match self {
             Action::DrawOrSheathe => b'F',
             Action::Interact => b'E',
-            Action::PreviousHealing => COMMA,
-            Action::NextHealing => PERIOD,
-            Action::UseHealing => b'V',
             Action::PutBack => b'X',
-            Action::PreviousQuest | Action::NextQuest => return None,
+            Action::PreviousHealing | Action::NextHealing | Action::UseHealing => return None,
         })
     }
 
@@ -148,14 +139,15 @@ mod tests {
         let original = Bindings::modern_default();
         let mut keys = Keys::default();
         for action in Action::ALL { assert_eq!(keys.key(action, &original), action.default_key(), "{action:?}"); }
-        keys.set(Action::NextQuest, b'J');
-        keys.set(Action::UseHealing, COMMA);
+        keys.set(Action::DrawOrSheathe, COMMA);
         assert_eq!(Keys::from_words(&keys.words()), keys);
-        assert_eq!(keys.key(Action::NextQuest, &original), Some(b'J'));
-        assert_eq!(keys.key(Action::UseHealing, &original), None, "comma already selects");
+        assert_eq!(keys.key(Action::DrawOrSheathe, &original), Some(COMMA));
+        keys.set(Action::PutBack, COMMA);
+        assert_eq!(keys.key(Action::PutBack, &original), None, "comma already draws");
         keys.set(Action::PutBack, b'W');
         assert_eq!(keys.key(Action::PutBack, &original), None, "W walks");
-        let odd = [("use healing item", "nonsense"), ("unknown", "k")].map(|(a, b)| (a.to_string(), b.to_string()));
+        // The last three: from a file written while they had keys.
+        let odd = [("put the item back", "nonsense"), ("unknown", "k"), ("use healing item", "v"), ("next healing item", "period"), ("next quest item", "j")].map(|(a, b)| (a.to_string(), b.to_string()));
         assert_eq!(Keys::from_words(&odd.into()), Keys::default());
     }
 

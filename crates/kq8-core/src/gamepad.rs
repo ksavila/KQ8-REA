@@ -302,7 +302,7 @@ mod tests {
         let all: Vec<Effect> = Button::ALL.into_iter().filter(|b| !free.contains(b)).map(|b| effect(b, play, false).unwrap()).collect();
         for (i, e) in all.iter().enumerate() { assert!(!all[..i].contains(e), "{e:?} twice"); }
         // The named actions have no other way in from a controller.
-        let by_inventory = [Action::PutBack, Action::PreviousQuest, Action::NextQuest];
+        let by_inventory = [Action::PutBack];
         for action in Action::ALL.into_iter().filter(|a| !by_inventory.contains(a)) { assert!(all.contains(&Effect::Do(action)), "{action:?}"); }
         assert_eq!(effect(Button::B, play, false), Some(Effect::OpenInventory));
         for b in Button::ALL { assert_eq!(Button::named(&b.name()), Some(b)); }

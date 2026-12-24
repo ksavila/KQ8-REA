@@ -187,7 +187,7 @@ pub fn input(
         m.rig.look(share.x, share.y);
     }
     if let Some(look) = pad.map(|p| p.look()).filter(|_| m.captured) { m.rig.turn(look.x, look.y); }
-    // The wheel alone chooses the item in use (`keyboard_input`).
+    // The wheel alone does nothing in play.
     if m.captured && scroll.delta.y != 0.0 && keys.modify_held() {
         let notches = crate::keyboard_input::wheel_notches(&scroll).clamp(-5.0, 5.0);
         m.rig.zoom_by(notches);

@@ -1,5 +1,24 @@
 # MODLOG
 
+## 2026-12-23 — Keyboard and mouse: no wheel, healing keys or gold frame
+
+- The wheel alone does nothing in play; Shift + wheel still zooms. The
+  optional Previous Item and Next Item keys, which stood for the wheel, are
+  gone too. Items are taken by clicking the top bar; X puts one back.
+- Choosing and using the selected healing item have no keys any more (comma,
+  period, V) and can't get any. Keys 1-8 and clicking work as before. Old
+  saved keys for them are ignored.
+- The gold frame and the dimming of the other slots show only while the
+  gamepad was used last. The gamepad itself is unchanged.
+- Options > Controls, Keyboard tab: 15 rows instead of 20.
+- Checked: unit tests, and real-game runs with made-up keys, wheel and
+  controller. One gamepad run failed once, because the real mouse moved the
+  camera meanwhile; it passed when repeated. A made-up key press now comes
+  before the controller is read, as a real one does. **Not tested:** by hand,
+  and how it looks.
+- To try it: `cargo play --world DeadCity --camera modern --god`, turn the
+  wheel, press 1-8, then use a controller and press a key again.
+
 ## 2026-12-23 — Graphics: a Smooth Animation row
 
 - Options > Graphics has Smooth Animation, On or Off, under Anisotropic. It

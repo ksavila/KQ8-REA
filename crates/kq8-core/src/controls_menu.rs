@@ -40,7 +40,7 @@ const CLASSIC: [TableRow; 13] = {
     rows
 };
 
-const MODERN: [TableRow; 20] = [
+const MODERN: [TableRow; 15] = [
     (None, Slot::Row(0)),
     (None, Slot::Row(1)),
     (None, Slot::Row(2)),
@@ -53,11 +53,6 @@ const MODERN: [TableRow; 20] = [
     (None, Slot::Row(6)),
     (None, Slot::Row(11)),
     (None, Slot::Row(9)),
-    (Some("Previous Healing"), Slot::Own(controls::Action::PreviousHealing)),
-    (Some("Next Healing"), Slot::Own(controls::Action::NextHealing)),
-    (Some("Use Healing Item"), Slot::Own(controls::Action::UseHealing)),
-    (Some("Previous Item"), Slot::Own(controls::Action::PreviousQuest)),
-    (Some("Next Item"), Slot::Own(controls::Action::NextQuest)),
     (Some("Put Item Back"), Slot::Own(controls::Action::PutBack)),
     (None, Slot::Row(7)),
     (None, Slot::Row(8)),
@@ -478,12 +473,7 @@ impl Screen {
             Slot::Row(row) => return localized_key(bindings.0[row], label),
             Slot::Own(action) => action,
         };
-        let key = self.keys.key(action, bindings).map(|k| controls::key_label(k, label));
-        match (action.default_key(), key) {
-            (None, Some(key)) => format!("Wheel, {key}"),
-            (None, None) => "Mouse Wheel".into(),
-            (Some(_), key) => key.unwrap_or_else(|| NOTHING.into()),
-        }
+        self.keys.key(action, bindings).map_or_else(|| NOTHING.into(), |k| controls::key_label(k, label))
     }
 
     fn pad_text(&self, pad: Pad) -> String {
@@ -589,7 +579,8 @@ mod tests {
             assert_eq!(MODERN.iter().filter(|(_, s)| *s == Slot::Row(i)).count(), 1, "row {i}");
         }
         for action in controls::Action::ALL.into_iter().filter(|a| a.original_row().is_none()) {
-            assert_eq!(MODERN.iter().filter(|(_, s)| *s == Slot::Own(action)).count(), 1, "{action:?}");
+            let rows = usize::from(action.default_key().is_some());
+            assert_eq!(MODERN.iter().filter(|(_, s)| *s == Slot::Own(action)).count(), rows, "{action:?}");
         }
     }
 
@@ -604,7 +595,7 @@ mod tests {
             assert_eq!(of(&keys, "Forward"), some("W"));
             assert_eq!(of(&keys, if modern { "Interact" } else { "Toggle Cursor" }), some("E"));
             assert_eq!(of(&keys, "Draw or Sheathe"), modern.then(|| "F".to_owned()));
-            assert_eq!(of(&keys, "Next Item"), modern.then(|| "Mouse Wheel".to_owned()));
+            assert!(keys.iter().all(|w| !w.0.contains("Healing") && !w.1.contains("Wheel")), "the gamepad's alone");
             assert_eq!(f.page.bar().is_some(), modern, "Classic's keys need no bar");
             assert_eq!(f.input(Key::Down), Action::None);
             assert_eq!(f.input(Key::Right), Action::Shows(Tab::Gamepad));
@@ -622,10 +613,10 @@ mod tests {
             let (actions, values) = (wide(f.page.action_rect(2)), wide(f.page.value_rect(2)));
             for name in keys.iter().chain(&pads).map(|w| w.0.as_str()).chain(["Camera Sensitivity"]) { assert!(f.width(name) <= actions, "{name}"); }
             for (_, value) in keys.iter().chain(&pads) { assert!(f.width(value) <= values, "{value}"); }
-            // Every key that can be chosen, for the actions that have the wheel too.
+            // Every key that can be chosen.
             for key in (0..=255).filter(|k| controls::key_word(*k).is_some()) {
                 let label = controls::key_label(key, |id| Some(f.art.label(id).to_owned()));
-                assert!(!label.is_empty() && f.width(&format!("Wheel, {label}")) <= values, "{label}");
+                assert!(!label.is_empty() && f.width(&label) <= values, "{label}");
             }
             for prompt in [67, 112] { assert!(f.width(f.art.label(prompt)) <= values, "{}: {} in {values}", f.art.label(prompt), f.width(f.art.label(prompt))); }
             // Lines are as high as the letters, and all stand between the title and the way back.
@@ -656,7 +647,7 @@ mod tests {
             for _ in 0..16 { f.input(Key::Down); }
             assert_eq!((f.page.at, f.page.first), (At::Row(14), 2));
             assert_eq!(f.input(Key::Left), Action::None, "it is open");
-            for _ in 0..15 { f.input(Key::Down); }
+            for _ in 0..10 { f.input(Key::Down); }
             assert_eq!(f.input(Key::Right), Action::Shows(Tab::Gamepad));
             assert_eq!((f.page.at, f.page.first), (At::Tabs, 0), "a new list starts at its top");
             assert!(bright(&f, Tab::Gamepad) > bright(&f, Tab::Keyboard) * 3 / 2);
@@ -701,19 +692,19 @@ mod tests {
             use controls::Action as Do;
             assert_eq!(assign(&mut f, 4, b'F'), Action::Rejected, "draw or sheathe has it");
             assert_eq!(assign(&mut f, own(Do::DrawOrSheathe), b'W'), Action::Rejected, "forward has it");
-            assert_eq!(assign(&mut f, own(Do::DrawOrSheathe), b'V'), Action::Rejected, "use healing has it");
+            assert_eq!(assign(&mut f, own(Do::DrawOrSheathe), b'X'), Action::Rejected, "put item back has it");
             assert_eq!(assign(&mut f, own(Do::DrawOrSheathe), b'1'), Action::Rejected, "a slot's own key");
             assert_eq!(assign(&mut f, 0, controls::COMMA), Action::Rejected, "movekeys.kq has no name for it");
             assert_eq!(assign(&mut f, own(Do::DrawOrSheathe), b'T'), Action::Assigned(Do::DrawOrSheathe, b'T'));
             assert_eq!(assign(&mut f, 4, b'F'), Action::Bound(4, b'F'), "F is free now");
-            assert_eq!(assign(&mut f, own(Do::NextQuest), b'J'), Action::Assigned(Do::NextQuest, b'J'));
+            assert_eq!(assign(&mut f, own(Do::PutBack), b'V'), Action::Assigned(Do::PutBack, b'V'), "no longer healing's");
             assert_eq!(assign(&mut f, row(Slot::Row(10)), b'G'), Action::Bound(10, b'G'));
             assert_eq!(assign(&mut f, row(Slot::Row(12)), b'P'), Action::Bound(12, b'P'), "the last row, scrolled to");
             let words = f.words();
-            for (name, key) in [("Walk/Run", "F"), ("Draw or Sheathe", "T"), ("Next Item", "Wheel, J"), ("Interact", "G"), ("Open/Close Interface", "P")] {
+            for (name, key) in [("Walk/Run", "F"), ("Draw or Sheathe", "T"), ("Put Item Back", "V"), ("Interact", "G"), ("Open/Close Interface", "P")] {
                 assert_eq!(words.iter().find(|w| w.0 == name).unwrap().1, key, "{name}");
             }
-            // With Classic the seven others do nothing, so their keys are free.
+            // With Classic the two others do nothing, so their keys are free.
             let mut classic = Fixture::open(high, false);
             assert_eq!(assign(&mut classic, 4, b'F'), Action::Bound(4, b'F'));
         }
@@ -725,7 +716,7 @@ mod tests {
         for high in [false, true] {
             let mut f = Fixture::open(high, true);
             let last = f.page.last_first();
-            assert_eq!(last, 7);
+            assert_eq!(last, 2);
             f.input(Key::Down);
             assert_eq!(f.page.at, At::Tabs);
             for i in 0..MODERN.len() {
@@ -739,23 +730,23 @@ mod tests {
             assert_eq!((f.page.at, f.page.first), (At::Sensitivity, 0));
             f.input(Key::Up);
             f.input(Key::Up);
-            assert_eq!((f.page.at, f.page.first), (At::Row(19), last));
+            assert_eq!((f.page.at, f.page.first), (At::Row(14), last));
             // The wheel leaves the choice; Enter brings it back into view.
             f.page.scroll(-0.5);
             assert_eq!(f.page.first, last);
             f.page.scroll(-0.5);
             assert_eq!(f.page.first, last - 1);
             f.page.scroll(-50.0);
-            assert_eq!((f.page.at, f.page.first), (At::Row(19), 0));
+            assert_eq!((f.page.at, f.page.first), (At::Row(14), 0));
             f.picture();
             assert_eq!(f.input(Key::Enter), Action::Capture);
-            assert_eq!((f.page.at, f.page.first), (At::Row(19), last));
+            assert_eq!((f.page.at, f.page.first), (At::Row(14), last));
             f.input(Key::Escape);
             let [[l, t, _, b], _] = f.page.bar().unwrap();
             f.input(Key::Click(l + 1, t + 1));
             assert!(f.page.dragging() && f.page.first == 0);
             f.input(Key::Drag(l + 1, (t + b) / 2));
-            assert!((3..=4).contains(&f.page.first));
+            assert_eq!(f.page.first, 1);
             f.input(Key::Drag(l + 1, b + 40));
             assert_eq!(f.page.first, last);
             assert_eq!(f.page.bar().unwrap()[1][3], b, "the handle ends with the bar");

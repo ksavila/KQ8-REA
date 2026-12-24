@@ -1992,7 +1992,7 @@ pub fn door_click_input(
     (keys, actions): (Res<crate::keyboard_input::GameKeys>, Res<crate::keyboard_input::Actions>),
     (objects, lookup): (Option<Res<crate::terrain_view::ObjectColliders>>, Option<Res<crate::terrain_view::GroundLookup>>),
     mut exit: MessageWriter<AppExit>,
-    (modern, mut gui): (Option<Res<crate::modern_camera::ModernCamera>>, Option<ResMut<crate::gui_view::Gui>>),
+    modern: Option<Res<crate::modern_camera::ModernCamera>>,
 ) {
     let Some(mut sim) = sim else { return };
     let crosshair = modern.as_ref().is_some_and(|m| m.captured());
@@ -2041,10 +2041,6 @@ pub fn door_click_input(
         cover.0.iter().find(|(_, [l, t, r, b])| x >= *l && x < *r && y >= *t && y < *b).map(|(n, _)| *n)
     };
     let on_panel = window.single().ok().filter(|_| due.is_none() && !crosshair).and_then(|w| panel_at(w, w.cursor_position()?));
-    // M8 modern controls rule 4: an item still being chosen is used now.
-    if let (Some(gui), None, None) = (gui.as_mut(), &due, on_panel) {
-        gui.use_pick(&mut sim.active.world, crate::gui_view::inventory_bar_owner(connor.as_deref()), true, "a click in the world");
-    }
     let blocked = connor.as_ref().is_some_and(|c| c.hands_off || c.rock.is_some() || matches!(c.walker.mode, kq8_core::connor::Mode::Dying | kq8_core::connor::Mode::Dead));
     let action = sim.active.world.click_for(ask, blocked);
     if action == WorldClick::Blocked {

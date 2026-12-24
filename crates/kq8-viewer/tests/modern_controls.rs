@@ -133,49 +133,23 @@ fn taken(logs: &Path) -> Vec<String> {
 
 #[test]
 #[ignore = "requires KQ8_GAME_DIR and a Windows graphics device"]
-fn a_lock_opens_from_the_wheel_and_interact_alone() {
-    // One notch passes over the mask piece to the key; E follows before the
-    // choice's own wait is over.
-    let (doors, _) = at_the_keep("wheel-no-weapon", "modern", &["--command", "KQMonster::inventory Connor INVITEM_KeepKey 1,8",
-        "--key", "physical:wheeldown,60", "--key", "physical:wheeldown,61", "--key", "physical:e,63"]);
-    assert!(doors.contains("(INVITEM_KeepKey) in hand: accepted") && opened(&doors));
-    assert!(!doors.contains("bar click left on Mask1a"), "passing over an item takes nothing");
-    assert!(doors.contains("(INVITEM_KeepKey, QuestItem, x1; a click in the world)"), "taken by Interact itself");
-
-    let (doors, fight) = at_the_keep("wheel-sword", "modern", &["--command", "KQMonster::inventory Connor INVITEM_KeepKey 1,8",
-        "--command", "KQMonster::inventory Connor INVITEM_BroadSword 1,10", "--key", "physical:f,40",
-        "--key", "physical:wheeldown,90", "--key", "physical:wheeldown,91", "--key", "physical:e,110"]);
-    assert!(fight.contains("INVITEM_BroadSword") && !fight.contains("-> none"), "the sword stays out");
-    assert!(doors.contains("(INVITEM_KeepKey) in hand: accepted") && opened(&doors));
-
-    let (doors, _) = at_the_keep("wheel-classic", "classic", &["--command", "KQMonster::inventory Connor INVITEM_KeepKey 1,8",
-        "--key", "physical:wheeldown,60", "--key", "physical:wheeldown,61", "--key", "physical:e,90"]);
-    assert!(!doors.contains("now the item in hand") && !opened(&doors), "Classic keeps the original controls");
-}
-
-#[test]
-#[ignore = "requires KQ8_GAME_DIR and a Windows graphics device"]
-fn the_wheel_goes_through_what_can_be_used_and_x_puts_it_back() {
-    let logs = run("wheel-items", &["--camera", "modern", "--key", "popup:autohelp,0",
-        "--command", "KQMonster::inventory Connor INVITEM_RopeAndHook 1,8",
+fn the_wheel_and_the_old_healing_keys_do_nothing_and_x_puts_an_item_back() {
+    let logs = run("wheel", &["--camera", "modern", "--key", "popup:autohelp,0",
         "--command", "KQMonster::inventory Connor INVITEM_Rock 3,9",
-        // Up from no item: the rope only once he stands at a rope place.
-        "--key", "physical:wheelup,40", "--key", "physical:x,60",
-        "--command", "KQConner::setRope Bottom 1 2 3 0 0 0,70",
-        "--key", "physical:wheelup,80",
-        // With Shift the wheel is the camera's.
-        "--key", "physical-hold:shift:110,100", "--key", "physical:wheeldown,104",
-        "--key", "physical:x,120", "--key", "physical:wheelup,160", "--key", "physical:e,175",
-        "--updates", "190"]);
+        "--key", "physical:wheelup,30", "--key", "physical:wheeldown,34", "--key", "physical:wheeldown,35",
+        "--key", "physical:comma,38", "--key", "physical:period,40", "--key", "physical:v,42",
+        "--key", "left:IDCTL_INVBAR_ROCKS,60", "--key", "physical:wheelup,70", "--key", "physical:x,80",
+        // With nothing in hand X does nothing, and with Shift the wheel is the camera's.
+        "--key", "physical:x,90", "--key", "physical-hold:shift:110,100", "--key", "physical:wheeldown,104",
+        "--updates", "130"]);
     let read = |f: &str| fs::read_to_string(logs.join(f)).unwrap();
-    assert_eq!(taken(&logs), ["Rock", "RopeAndHook", "RopeAndHook"], "inspect {}", logs.display());
-    let gui = read("gui.log");
-    assert_eq!(gui.matches("the choice None (chosen with the wheel or put back): in use None").count(), 2, "X, twice");
-    assert_eq!(gui.matches("previous quest item x1: chosen").count(), 3);
-    assert!(!gui.contains("next quest item x"), "inspect {}", logs.display());
-    assert!(gui.contains("top bar show (previous quest item)") && gui.contains("top bar hide (pop-up over"));
-    assert!(read("modern-camera.log").contains("the wheel zooms by -1"));
-    assert!(read("doors.log").contains("the rope is in hand: the click starts the climb"));
+    let (gui, items) = (read("gui.log"), read("items.log"));
+    assert_eq!(taken(&logs), ["Rock"], "only the click takes it; inspect {}", logs.display());
+    assert_eq!(items.matches("it is the item in hand: put back").count(), 1, "X, once");
+    assert!(!items.contains("slot used"), "nothing was healed");
+    assert!(!gui.contains("healing selection") && !gui.contains("only the selected one bright"), "no frame without the gamepad");
+    assert!(read("modern-camera.log").matches("the wheel zooms by").count() == 1);
+    assert!(read("viewer.log").contains("use healing item: gamepad only"));
 }
 
 /// DeadCity's Connor starts with several Mushrooms and Sacred Waters and one
@@ -183,16 +157,16 @@ fn the_wheel_goes_through_what_can_be_used_and_x_puts_it_back() {
 const HEALING: [&str; 24] = [
     "--key", "popup:autohelp,0",
     "--command", "KQMonster::inventory Connor INVITEM_Clarity 1,14",
-    "--key", "physical:period,40", "--key", "physical:v,60",
-    "--key", "physical:v,70", "--key", "1,80", "--key", "physical:comma,90",
-    "--key", "physical:period,100", "--key", "left:IDCTL_HEALTHBAR_7,110",
-    "--key", "physical:z,120", "--key", "physical:period,130",
+    "--key", "pad:rb,40", "--key", "pad:down,60",
+    "--key", "pad:down,70", "--key", "1,80", "--key", "pad:lb,90",
+    "--key", "pad:rb,100", "--key", "left:IDCTL_HEALTHBAR_7,110",
+    "--key", "physical:z,120", "--key", "pad:rb,130",
     "--updates", "190",
 ];
 
 #[test]
 #[ignore = "requires KQ8_GAME_DIR and a Windows graphics device"]
-fn healing_items_are_selected_without_use_and_used_with_one_key() {
+fn the_gamepad_selects_healing_items_without_use_and_uses_them_with_one_button() {
     let read = |logs: &Path, f: &str| fs::read_to_string(logs.join(f)).unwrap();
     let mut args = HEALING.to_vec();
     args.extend(["--camera", "modern"]);
@@ -200,13 +174,14 @@ fn healing_items_are_selected_without_use_and_used_with_one_key() {
     let gui = read(&logs, "gui.log");
     let used: Vec<String> = read(&logs, "items.log").lines().filter(|l| l.contains("bar click left"))
         .map(|l| l.split("INVITEM_").nth(1).unwrap().split(',').next().unwrap().to_string()).collect();
-    // Cycling used nothing: V, V, the key 1 and a click did.
+    // Cycling used nothing: D-pad down twice, the key 1 and a click did.
     assert_eq!(used, ["Crystal", "SacredWater", "Mushroom", "Clarity"], "inspect {}", logs.display());
     let marks: Vec<&str> = gui.lines().filter_map(|l| l.split("healing selection: ").nth(1))
-        .map(|l| l.split("-> ").nth(1).unwrap().split(' ').nth(1).unwrap()).collect();
-    // The start; next; the emptied Crystal hands over; the key 1; previous
-    // goes around; next; next with the bar away skips the empty slot 2.
-    assert_eq!(marks, ["1", "2", "3", "1", "7", "1", "3"], "inspect {}", logs.display());
+        .map(|l| l.split("-> ").nth(1).unwrap().trim_start_matches("slot ").split(' ').next().unwrap()).collect();
+    // None before the gamepad is used; next; the emptied Crystal hands over;
+    // the key 1; previous goes around; next; a key on the keyboard takes the
+    // frame away; next with the bar away skips the empty slot 2.
+    assert_eq!(marks, ["2", "3", "1", "7", "1", "none", "3"], "inspect {}", logs.display());
     assert!(gui.contains("eight slots alone show (kept up") && !gui.contains("eight slots alone hide"), "inspect {}", logs.display());
     assert!(gui.contains("eight slots: only the selected one bright") && gui.contains("eight slots: all bright"));
 

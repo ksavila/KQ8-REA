@@ -214,28 +214,26 @@ fn original_inventory_hud_binding_count_blink_render_and_dispatch_matrix() {
     assert_eq!(app.world().resource::<DoorSim>().active.world.hand.as_deref(), Some(candle.as_str()));
     named(&mut app, "1"); // the now-empty health slot shares the clear action
     assert!(app.world().resource::<DoorSim>().active.world.hand.is_none());
-    // M8 modern controls: the item chosen with the wheel is outlined, stays
-    // in the strip while in use, and leaves it when the bar has gone.
+    // M8 gamepad rule 9: while the inventory is open the item in use is
+    // outlined and stays in the strip; it leaves it when the bar has gone.
     {
         let mut gui = app.world_mut().resource_mut::<Gui>();
         let [l, t, r, b] = rect(&gui, Panel::Top, "IDCTL_INVBAR_QUEST1");
-        let look = |gui: &mut Gui, item: Option<&String>, pending| {
-            gui.pick = Some(QuestPick { item: item.cloned(), wait_ms: 0.0, pending });
+        let look = |gui: &mut Gui, held: Option<&String>| {
+            gui.look = Some(BarLook { control: String::new(), bottom_was_away: false });
+            gui.hand = held.cloned();
             let (size, specs) = parts(gui, Panel::Top, 2500.0);
             (size[0], render(gui, Panel::Top, size, &specs))
         };
-        let (_, plain) = look(&mut gui, None, true);
-        let (width, marked) = look(&mut gui, Some(&candle), true);
+        let (_, plain) = look(&mut gui, None);
+        let (width, marked) = look(&mut gui, Some(&candle));
         let changed: Vec<_> = plain.chunks(4).zip(marked.chunks(4)).enumerate().filter(|(_, (a, b))| a != b)
             .map(|(i, (_, new))| (i as i32 % width, i as i32 / width, new.to_vec())).collect();
-        println!("outline of the chosen item [{l}, {t}, {r}, {b}]: {} pixels changed", changed.len());
+        println!("outline of the item in use [{l}, {t}, {r}, {b}]: {} pixels changed", changed.len());
         assert!(!changed.is_empty() && changed.iter().all(|(x, y, new)| new[..] == [255, 209, 64, 255]
             && (l..r).contains(x) && (t..b).contains(y)
             && (*x < l + 2 || *x >= r - 2 || *y < t + 2 || *y >= b - 2)));
-        assert_eq!(look(&mut gui, Some(&candle), false).1, plain, "chosen but not in use: used up or refused");
-        gui.hand = Some(candle.clone());
-        assert_eq!(look(&mut gui, Some(&candle), false).1, marked, "in use: still shown and outlined");
-        gui.end_pick();
+        gui.look = None;
         assert!(gui.strip().iter().all(|(n, _)| *n != candle), "then it leaves the strip, as in the original");
         gui.hand = None;
     }

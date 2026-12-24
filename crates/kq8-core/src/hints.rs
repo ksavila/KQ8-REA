@@ -78,7 +78,30 @@ mod tests {
     use crate::controls::Action;
     use crate::gamepad::{effect, Effect, Place};
     use crate::item::Place as At;
-    use crate::quest_items::tests::active;
+    use crate::item::Items;
+
+    fn active(carried: &[&str]) -> (Active, Vec<String>) {
+        let rows = [
+            ("INVITEM_Mushroom", 1, "HealthItem", "none"), ("INVITEM_RopeAndHook", 0, "Rope", "IDBMA_CURS"),
+            ("INVITEM_Rock", 1, "Rock", "IDBMA_CURS"), ("INVITEM_SilverCoins", 1, "Money", "IDBMA_CURS"),
+            ("INVITEM_Scroll", 0, "QuestItem", "IDBMA_CURS"), ("INVITEM_Candle", 0, "QuestItem", "IDBMA_CURS"),
+            ("INVITEM_Sealed", 0, "QuestItem", "none"), ("INVITEM_KeepKey", 0, "QuestItem", "IDBMA_CURS"),
+        ];
+        let mut text = format!("[InventoryItemTypeList]\nnumItems={}\n", rows.len());
+        for (n, (name, stacks, category, cursor)) in rows.iter().enumerate() {
+            text.push_str(&format!("item{n}=\tKQInventoryItemType\t{name}\t1\t0\t0\t0\t0\t0\t{stacks}\t{category}\tIDBMP_X\t1 0 0 1\tNoModeChange\t0\t1\tnone\tnone\tnone\tx.kqs\t{cursor}\t1\t256\n"));
+        }
+        let mut a = Active::new(Default::default(), vec![], vec![], ["Connor".to_string()], Vec::<(String, Vec<u8>)>::new());
+        a.world.items = Items::new(kq8_data::items::ItemTypes::parse(text.as_bytes()).0, []);
+        a.world.connor_at = Some([1.0, 2.0, 3.0]);
+        let names = carried.iter().map(|kind| {
+            let place = At::World { position: [0.0; 3], angles: [0.0; 3] };
+            let name = a.world.items.make(kind, 1, place).unwrap().name.clone();
+            crate::connor_inventory::receive(&mut a.world, &name, None, "test");
+            name
+        }).collect();
+        (a, names)
+    }
 
     fn said(a: &Active, target: Option<&str>) -> Vec<(Button, String, Tone)> {
         at_crosshair(a, target).into_iter().map(|h| (h.button, h.label, h.tone)).collect()

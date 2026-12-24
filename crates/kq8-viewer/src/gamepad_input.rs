@@ -93,6 +93,9 @@ impl Pad {
     /// The map's page step, and its slide (layout pixels) and zoom drag.
     pub fn map(&self) -> (i32, Vec2, f32) { (self.page, self.slide, self.zoom) }
 
+    /// The controller was used after the keyboard.
+    pub fn in_use(&self) -> bool { self.in_use }
+
     /// The player plays with the controller now, so its buttons are shown.
     pub fn wants_hints(&self) -> bool { self.in_use && matches!(self.place, Place::Play { .. }) }
 

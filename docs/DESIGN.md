@@ -1,5 +1,24 @@
 # Design
 
+## M8 item choosing is the gamepad's alone (planned and built 2026-12-23)
+
+Goal, from the user: with keyboard and mouse the wheel need not control the
+top bar, and no keys are needed to select a healing item or use the selected
+one, nor the gold frame. Keys 1-8 and clicking the bars do all of that.
+
+1. **The wheel no longer chooses the item in use.** Alone it does nothing in
+   play; Shift + wheel still zooms. The optional keys for the previous and
+   next item, which stood for the wheel, are gone too. Items are taken by
+   clicking the top bar (middle mouse button or Z frees the pointer), or in
+   the gamepad's inventory. X still puts the item in use back.
+2. **Previous, next and use healing item have no keys any more** (they were
+   comma, period and V) and can't be given any. An older `controls.json` that
+   names some is read without them. LB, RB and D-pad down stay.
+3. **The gold frame, and the dimming of the other seven slots, show only while
+   the controller was used last,** as the button hints do. After a key press
+   all eight are bright, without a frame. The slots still stay on the screen.
+4. The Keyboard tab has 15 rows instead of 20; the Gamepad tab is unchanged.
+
 ## M8 Smooth Animation in Graphics (planned and built 2026-12-23)
 
 Goal, from the user: smooth animation (drawing the poses between the stored
@@ -42,8 +61,8 @@ camera's keys were a page inside the Keyboard page. Now there is one
    anywhere but the slider; so do a click on its name and Enter on the tabs.
    The tab that is not open is drawn darker.
 3. **The rows follow the camera style.** With Modern the Keyboard tab has all
-   20 actions, related ones together. With Classic it has the original's 13,
-   in its order and words, since the other seven do nothing there.
+   15 actions, related ones together. With Classic it has the original's 13,
+   in its order and words, since the other two do nothing there.
 4. **More rows than fit scroll.** 13 fit under Camera Sensitivity and the
    tabs. Up and Down, the mouse wheel and the bar at the right edge move the
    list; the bar shows only if there is more. It is a plain strip of one
@@ -104,8 +123,9 @@ keyboard, menus, the map, questions, cutscenes and conversations.
    of their items is carried; not in cutscenes and conversations.
 6. **Only the selected slot is bright;** the other seven are drawn at 45 %
    of their brightness, also while the whole bar shows. Choosing with LB or
-   RB (comma or period), the open inventory and a free mouse pointer make
-   all eight bright until 1.5 s later.
+   RB, the open inventory and a free mouse pointer make all eight bright
+   until 1.5 s later. Only while the controller was used last; with the
+   keyboard all eight are bright and none has the frame.
 7. The item in use is not named: its picture is beside the crosshair, and
    X in the inventory has Connor describe it.
 
@@ -267,10 +287,10 @@ from the key that causes it. New code asks for actions, never for keys.
 | Jump | Space | A |
 | **Draw or sheathe** | **F** | **Y** |
 | Swap hand and ranged weapon | Q | D-pad up |
-| Previous / next healing item | , and . | LB / RB |
-| Use the selected healing item | V | D-pad down |
+| Previous / next healing item | none | LB / RB |
+| Use the selected healing item | none | D-pad down |
 | Use healing item 1-8 directly | 1-8 | none |
-| Previous / next quest item | mouse wheel | in the inventory |
+| Take a quest item | click it in the top bar | in the inventory |
 | Put the held item back | X | B |
 | Walk or run / centre camera | R / C | L3 / R3 |
 | First person and back | F2 | R3 twice |
@@ -292,10 +312,11 @@ the D-pad's left and right free.
    weapon out, even with a quest item in hand; it throws a held rock; with
    no weapon out it does the same as Interact, so a plain click still
    opens doors. The crosshair shows the Interact target as well.
-3. **Healing items.** One of the eight slots is marked as selected.
+3. **Healing items** (gamepad only since 2026-12-23). One of the eight slots is marked as selected.
    Cycling skips empty slots and uses nothing. 1-8 work as today and move
    the mark. When a stack runs out the mark moves to the next one carried.
-4. **Quest items.** Cycling slides the top bar down, marks an item and
+4. **Quest items.** (Cycling was removed on 2026-12-23, see "M8 item choosing
+   is the gamepad's alone"; using the item in hand with Interact stays.) Cycling slides the top bar down, marks an item and
    hides the bar again 1.5 s after the last step (the original's time for
    showing a new item). The marked item becomes the item in use 0.4 s
    after the last step, or at once on Interact. In the original the item
@@ -333,7 +354,7 @@ the D-pad's left and right free.
    item carried and is not stored in saves. Using goes through the slot's
    own number key, so all original rules hold (it also puts back the quest
    item in use, and uses an item at full health).
-5. **Done.** Quest item cycling (`kq8_core::quest_items`), and zoom on
+5. **Done; the cycling removed on 2026-12-23.** Quest item cycling (`kq8_core::quest_items`), and zoom on
    Shift + wheel. Taking and putting back go through the bar's own click
    rules. While choosing, the strip also shows the item in use, so the
    pictures stand still under the gold outline; the original closes the
