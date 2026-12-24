@@ -1,5 +1,29 @@
 # Design
 
+## M8 Smooth Animation in Graphics (planned and built 2026-12-23)
+
+Goal, from the user: smooth animation (drawing the poses between the stored
+15 a second) could only be switched with `--smooth` or in the console. Give it
+a row in the menu, and remember it.
+
+### Rules
+
+1. **Graphics** gets a row **Smooth Animation**, On or Off, under Anisotropic.
+   To fit above Back, all rows now stand evenly from the title down: 29
+   pixels each at 640x480 (30 before), 36 at 800x600. The small gap above
+   Draw FPS is gone.
+2. It changes at once, and is saved on leaving Graphics, in a file of its own
+   (`smooth-animation.json`). Off is the default, as in the original.
+3. `--smooth` turns it on for that run whatever is saved. The console word
+   `smooth` also counts only for that run. The row shows what is really on;
+   only changing the row changes what is saved.
+4. Drawing only, as before: the game keeps its 15 updates a second.
+
+### Steps
+
+1. **Done.** The row (`kq8_core::graphics_menu`) and the choice (`modern_display`).
+2. **Done.** The viewer: loading, applying and saving it.
+
 ## M8 one Controls page (planned and built 2026-12-23)
 
 Goal, from the user: the options for playing were scattered. Camera Style sat

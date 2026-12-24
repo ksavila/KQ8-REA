@@ -111,10 +111,10 @@ pub struct Screen {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum ModernRow { View, Ratio, Resolution, DrawFps, AntiAliasing, Anisotropic, Lights, Connor, Monster, Character, Object, Brightness, Back }
+enum ModernRow { View, Ratio, Resolution, DrawFps, AntiAliasing, Anisotropic, SmoothAnimation, Lights, Connor, Monster, Character, Object, Brightness, Back }
 
-const MODERN_ROWS: [ModernRow; 13] = [ModernRow::View, ModernRow::Ratio, ModernRow::Resolution, ModernRow::DrawFps, ModernRow::AntiAliasing, ModernRow::Anisotropic,
-    ModernRow::Lights, ModernRow::Connor, ModernRow::Monster, ModernRow::Character,
+const MODERN_ROWS: [ModernRow; 14] = [ModernRow::View, ModernRow::Ratio, ModernRow::Resolution, ModernRow::DrawFps, ModernRow::AntiAliasing, ModernRow::Anisotropic,
+    ModernRow::SmoothAnimation, ModernRow::Lights, ModernRow::Connor, ModernRow::Monster, ModernRow::Character,
     ModernRow::Object, ModernRow::Brightness, ModernRow::Back];
 
 struct Modern {
@@ -129,6 +129,8 @@ struct Modern {
     requested_anti_aliasing: Option<modern_display::AntiAliasing>,
     anisotropic: modern_display::Anisotropic,
     requested_anisotropic: Option<modern_display::Anisotropic>,
+    smooth_animation: modern_display::SmoothAnimation,
+    requested_smooth_animation: Option<modern_display::SmoothAnimation>,
 }
 
 impl ModernRow {
@@ -140,40 +142,37 @@ impl ModernRow {
             Self::Back => Row::Back, _ => return None,
         })
     }
+    /// All rows but Back stand evenly, directly under one another, from the
+    /// title down. They are as tall as the original's rows, or as tall as
+    /// fits above Back.
     fn rect(self, layout: &Layout) -> [i32; 4] {
-        match self {
-            Self::Anisotropic => {
-                let [l, _, r, bottom] = Self::AntiAliasing.rect(layout);
-                let [_, top, _, end] = layout.controls["800X600"].rect;
-                [l, bottom, r, bottom + end - top]
-            }
-            Self::View | Self::Ratio | Self::Resolution | Self::DrawFps | Self::AntiAliasing => {
-                let (label,value,position) = match self {
-                    Self::View => ("MODE","DIRECTDRAW","DIRECTDRAW"),
-                    Self::Ratio => ("MODE","DIRECT3D","DIRECT3D"),
-                    Self::Resolution => ("RESOLUTION","640X480","3DFX"),
-                    Self::DrawFps => ("RESOLUTION","640X480","640X480"),
-                    _ => ("RESOLUTION","640X480","800X600"),
-                };
-                let [l,_,_,_] = layout.controls[label].rect;
-                let [_,_,r,_] = layout.controls[value].rect;
-                let [_,t,_,b] = layout.controls[position].rect;
-                [l,t,r,b]
-            }
-            Self::Back => layout.controls[Row::Back.key()].rect,
-            _ => modern_lower_rect(layout,self.legacy().unwrap().key()),
-        }
+        let back = layout.controls[Row::Back.key()].rect;
+        if self == Self::Back { return back; }
+        let [_, top, _, end] = layout.controls["DIRECTDRAW"].rect;
+        let height = (end - top).min((back[1] - 1 - top) / (MODERN_ROWS.len() as i32 - 1));
+        let index = MODERN_ROWS.iter().position(|&row| row == self).unwrap() as i32;
+        let (left, right) = match self {
+            Self::View | Self::Ratio => ("MODE", "DIRECTDRAW"),
+            _ => match self.legacy() {
+                Some(row) => (row.key(), row.key()),
+                None => ("RESOLUTION", "640X480"),
+            },
+        };
+        let y = top + index * height;
+        [layout.controls[left].rect[0], y, layout.controls[right].rect[2], y + height]
     }
 }
 
+/// Where a lower setting's label or value (`key`) is on the modern page: in
+/// its row, as far below the row's top as in the original.
 fn modern_lower_rect(layout: &Layout, key: &str) -> [i32; 4] {
-    // Place Dynamic Lighting after the six consecutive display rows;
-    // preserve the original spacing among the lower graphics settings.
-    let mut rect = layout.controls[key].rect;
-    let shift = ModernRow::Anisotropic.rect(layout)[3]-layout.controls["DYNAMIC_LIGHTS"].rect[1];
-    rect[1] += shift;
-    rect[3] += shift;
-    rect
+    let row = MODERN_ROWS.into_iter()
+        .find(|row| row.legacy().is_some_and(|row| row.key() == key || row.value() == Some(key)))
+        .expect("a lower Graphics setting");
+    let [_, top, _, bottom] = row.rect(layout);
+    let [l, t, r, b] = layout.controls[key].rect;
+    let shift = top - layout.controls[row.legacy().unwrap().key()].rect[1];
+    [l, t + shift, r, (b + shift).min(bottom)]
 }
 
 /// Only accepted UI decisions reach the presentation owner. Opening the
@@ -256,7 +255,8 @@ impl Screen {
         screen.modern = Some(Modern { row: ModernRow::View, choice, native, modes, requested: None,
             draw_fps: modern_display::DrawFps::default(), requested_draw_fps: None,
             anti_aliasing: modern_display::AntiAliasing::default(), requested_anti_aliasing: None,
-            anisotropic: modern_display::Anisotropic::default(), requested_anisotropic: None });
+            anisotropic: modern_display::Anisotropic::default(), requested_anisotropic: None,
+            smooth_animation: modern_display::SmoothAnimation::default(), requested_smooth_animation: None });
         screen.background = Self::modern_backdrop(&screen.layout, art);
         Ok(screen)
     }
@@ -310,6 +310,17 @@ impl Screen {
 
     pub fn take_anisotropic_request(&mut self) -> Option<modern_display::Anisotropic> {
         self.modern.as_mut().and_then(|modern|modern.requested_anisotropic.take())
+    }
+
+    pub fn set_smooth_animation(&mut self, choice: modern_display::SmoothAnimation) {
+        if let Some(modern) = &mut self.modern {
+            modern.smooth_animation = choice;
+            modern.requested_smooth_animation = None;
+        }
+    }
+
+    pub fn take_smooth_animation_request(&mut self) -> Option<modern_display::SmoothAnimation> {
+        self.modern.as_mut().and_then(|modern|modern.requested_smooth_animation.take())
     }
 
     pub fn resize(&mut self, art: &Art) {
@@ -501,7 +512,7 @@ impl Screen {
         dynamic.push(readout_bounds);
         dynamic.extend([Row::DirectDraw, Row::Direct3D, Row::Glide, Row::Low, Row::High].map(|row| self.layout.controls[row.key()].rect));
         if self.modern.is_some() {
-            dynamic.extend([ModernRow::View,ModernRow::Ratio,ModernRow::Resolution,ModernRow::DrawFps,ModernRow::AntiAliasing,ModernRow::Anisotropic]
+            dynamic.extend([ModernRow::View,ModernRow::Ratio,ModernRow::Resolution,ModernRow::DrawFps,ModernRow::AntiAliasing,ModernRow::Anisotropic,ModernRow::SmoothAnimation]
                 .map(|row|row.rect(&self.layout)));
         }
         for key in ["CURSOR1","CURSOR2"] {
@@ -664,6 +675,10 @@ impl Screen {
                 modern.anisotropic = modern.anisotropic.step(direction);
                 modern.requested_anisotropic = Some(modern.anisotropic);
             }
+            ModernRow::SmoothAnimation => {
+                modern.smooth_animation = modern.smooth_animation.other();
+                modern.requested_smooth_animation = Some(modern.smooth_animation);
+            }
             ModernRow::View | ModernRow::Ratio | ModernRow::Resolution => {
                 let old = modern.choice;
                 let mut next = old;
@@ -739,6 +754,7 @@ impl Screen {
             (ModernRow::DrawFps,"Draw FPS",modern.draw_fps.label(),"RESOLUTION","640X480"),
             (ModernRow::AntiAliasing,"Anti-Aliasing",modern.anti_aliasing.label().to_owned(),"RESOLUTION","640X480"),
             (ModernRow::Anisotropic,"Anisotropic",modern.anisotropic.label(),"RESOLUTION","640X480"),
+            (ModernRow::SmoothAnimation,"Smooth Animation",modern.smooth_animation.label().to_owned(),"RESOLUTION","640X480"),
         ] {
             let [_,t,_,b] = row.rect(&self.layout);
             let [l,_,r,_] = self.layout.controls[label_key].rect;
@@ -888,10 +904,12 @@ mod tests {
             assert_eq!(view[1],screen.layout.controls["TITLE"].rect[3]);
             assert_eq!(ratio[1],view[3]);
             assert_eq!(resolution[1],ratio[3]);
-            assert!((0..=13).contains(&(draw_fps[1]-resolution[3])));
+            assert_eq!(draw_fps[1],resolution[3]);
             assert_eq!(anti_aliasing[1],draw_fps[3]);
             assert_eq!(anisotropic[1],anti_aliasing[3]);
-            assert_eq!(lights[1],anisotropic[3]);
+            let smooth = ModernRow::SmoothAnimation.rect(&screen.layout);
+            assert_eq!(smooth[1],anisotropic[3]);
+            assert_eq!(lights[1],smooth[3]);
             assert_eq!(ModernRow::Connor.rect(&screen.layout)[1],lights[3]);
             assert!(ModernRow::Brightness.rect(&screen.layout)[3] < ModernRow::Back.rect(&screen.layout)[1]);
             let mut graphics = Graphics::default();
@@ -921,9 +939,12 @@ mod tests {
                 (ModernRow::Resolution,"RESOLUTION","Resolution"),
                 (ModernRow::DrawFps,"RESOLUTION","Draw FPS"),
                 (ModernRow::AntiAliasing,"RESOLUTION","Anti-Aliasing"),
-                (ModernRow::Anisotropic,"RESOLUTION","Anisotropic")] {
+                (ModernRow::Anisotropic,"RESOLUTION","Anisotropic"),
+                (ModernRow::SmoothAnimation,"RESOLUTION","Smooth Animation")] {
                 let [l,t,_,b] = row.rect(&screen.layout);
                 let right = screen.layout.controls[key].rect[2];
+                let font = screen.layout.controls[key].text.unwrap().font;
+                assert!(crate::gui_draw::text_width(&screen.layout.fonts[&font],text) <= right-l,"{text} must fit its column");
                 let rect = [l,t,right,b];
                 let mut expected = Canvas::new(picture.width,picture.height);
                 screen.layout.draw(&mut expected,&art,key,key,rect,0,Some(text));
@@ -985,6 +1006,18 @@ mod tests {
                 assert_eq!(screen.take_anisotropic_request(),Some(modern_display::Anisotropic { level: expected }));
                 assert_eq!(screen.take_modern_request(),None);
             }
+            for (key,on) in [(click(&screen,ModernRow::SmoothAnimation),true),(Key::Left,false),(Key::Right,true),(Key::Enter,false)] {
+                screen.input(key,&mut graphics);
+                assert_eq!(screen.take_smooth_animation_request(),Some(modern_display::SmoothAnimation { on }));
+                assert_eq!(screen.take_smooth_animation_request(),None);
+                assert_eq!(screen.take_modern_request(),None);
+            }
+            let off = screen.render(&graphics,&art,0);
+            screen.set_smooth_animation(modern_display::SmoothAnimation { on: true });
+            assert_eq!(screen.take_smooth_animation_request(),None,"showing the live state is not a choice");
+            let on = screen.render(&graphics,&art,0);
+            assert!(off.rgba != on.rgba,"the row shows On and Off");
+            assert!(screen.palette_sample(&off.rgba,off.width,off.height) == screen.palette_sample(&on.rgba,on.width,on.height));
             screen.input(click(&screen,ModernRow::Back),&mut graphics);
             assert_eq!(screen.input(Key::Enter,&mut graphics),Action::Back);
         }

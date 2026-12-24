@@ -258,3 +258,45 @@ fn graphics_menu_switches_dynamic_lighting_in_a_paused_world() {
     let fresh = run("fresh", &["--world", "DeadCity", "--frames", "80"]);
     assert!(fresh.contains("Options.cs useDynamicLighting 1"), "fresh launch ignored the saved choice; inspect {}", dir.display());
 }
+
+#[test]
+#[ignore = "requires KQ8_GAME_DIR and a graphics device"]
+fn smooth_animation_row_applies_live_and_is_remembered_but_the_switch_is_not() {
+    let game = fs::canonicalize(std::env::var_os("KQ8_GAME_DIR").expect("set KQ8_GAME_DIR")).unwrap();
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../kq8-artifacts/smooth-animation/{nonce}"));
+    fs::create_dir_all(&dir).unwrap();
+    let saved = dir.join("kq8-artifacts/smooth-animation.json");
+    let run = |name: &str, args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_kq8-viewer"))
+            .current_dir(&dir).env("KQ8_SAVE_DIR", dir.join("saves")).arg("--game").arg(&game).args(["--sound", "off"]).args(args)
+            .output().unwrap();
+        fs::write(dir.join(format!("{name}.stderr.log")), &output.stderr).unwrap();
+        let log = fs::read_to_string(dir.join("kq8-artifacts/logs/viewer.log")).unwrap();
+        fs::write(dir.join(format!("{name}.viewer.log")), &log).unwrap();
+        assert!(output.status.success() && log.contains("RESULT: PASS"), "inspect {name} in {}", dir.display());
+        log
+    };
+    // The parts drawn part-way, from each 2-second report with the switch so.
+    let mixed = |log: &str, state: &str| -> Vec<u64> {
+        log.lines().filter_map(|line| line.split_once(&format!("smooth {state} (")))
+            .map(|(_, rest)| rest.split(' ').next().unwrap().parse().unwrap()).collect()
+    };
+    let world = ["--world", "DeadCity", "--no-ai", "--god", "--frames", "600"];
+
+    let forced = run("switch", &[&world[..], &["--smooth"]].concat());
+    assert!(forced.contains("smooth animation is on") && forced.contains("; saved Off"));
+    assert!(!saved.exists(), "--smooth must not change the saved choice");
+
+    let menu = run("menu", &["--menu-input", "down,enter,release,enter,release,down,down,down,down,down,down,enter,escape,escape", "--frames", "70"]);
+    assert!(menu.contains("smooth animation is off") && menu.contains("graphics: smooth animation is on"), "inspect {}", dir.display());
+    assert!(fs::read_to_string(&saved).unwrap().contains("true"));
+
+    let live = run("live", &[&world[..], &["--key",
+        "menu:down:down:down:enter:release:enter:release:down:down:down:down:down:down:enter:escape:escape:escape,60"]].concat());
+    assert!(live.contains("; saved On") && live.contains("graphics: smooth animation is off"), "inspect {}", dir.display());
+    assert!(mixed(&live, "on").iter().any(|&n| n > 0), "the saved choice must reach the drawing; inspect {}", dir.display());
+    assert!(!mixed(&live, "off").is_empty(), "inspect {}", dir.display());
+    assert_eq!(mixed(&live, "off").last(), Some(&0), "off must stop it; inspect {}", dir.display());
+    assert!(fs::read_to_string(&saved).unwrap().contains("false"));
+}

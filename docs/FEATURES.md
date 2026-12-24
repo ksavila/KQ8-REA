@@ -1223,13 +1223,14 @@ commands in `MODLOG.md`.
   `kq8 script-coverage` lists every command, Connor state, event,
   script call and object class the game's files use, and whether we
   have built it (2026-10-27).
-- **Smooth animation (`--smooth`, ours, off by default):** Connor,
+- **Smooth animation (Options > Graphics, or `--smooth` for one run; ours,
+  off by default):** Connor,
   creatures and objects move their parts smoothly between the stored
   frames (96 % of parts in Daventry; the rest still jump), and creatures,
   doors, chests, thrown items and bolts glide between the game's 15
   updates a second. Connor's rope climb too. The user's look
   (2026-10-25): limbs, gliding and the climb good.
-- **Smooth joins (with `--smooth`, ours):** a change of movement is
+- **Smooth joins (with smooth animation on, ours):** a change of movement is
   drawn mixed from the old pose to the new over 0.15 s (console `smooth
   join <seconds>`, 0 = off) where both movements' files share the part
   (Connor's own list: 83 % of changes; characters vary). Still jumps:
@@ -1350,7 +1351,8 @@ repeated and checked in the logs. They do not change the game's rules.
   changes it while the window is open.
 - `--haze on|off`: haze at the start (default `on`). F8 changes it while
   the window is open.
-- `--smooth`: smooth animation (ours; off without it): models drawn
+- `--smooth`: smooth animation for this run (ours; without it, as saved in
+  Options > Graphics, off at first): models drawn
   part-way between their frames, creatures, doors, chests, thrown items
   and bolts between the game's updates, and a change of movement mixed
   over 0.15 s. The console words `smooth [on|off]` and `smooth join

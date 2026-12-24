@@ -1,5 +1,20 @@
 # MODLOG
 
+## 2026-12-23 — Graphics: a Smooth Animation row
+
+- Options > Graphics has Smooth Animation, On or Off, under Anisotropic. It
+  works at once and is remembered (`kq8-artifacts/smooth-animation.json`).
+  Off is still the default.
+- `--smooth` and the console word `smooth` count for that run only and don't
+  change what is saved.
+- The page was full: at 640x480 the rows are 29 pixels tall instead of 30, and
+  the small gap above Draw FPS is gone. My first try, only closing the gap,
+  still ran into Back.
+- Checked: unit tests at both menu sizes, and real-game runs (switched on in
+  the menu, on after a restart, switched off in a paused world, `--smooth`
+  not saved). **Not tested:** by hand, and how the page looks.
+- To try it: `cargo play`, then Options > Graphics > Smooth Animation.
+
 ## 2026-12-23 — Gamepad: the right stick looks around in first person
 
 - Sideways it turns Connor, whose facing is the view, where the turn keys

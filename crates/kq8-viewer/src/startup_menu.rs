@@ -11,6 +11,7 @@ use kq8_core::graphics_menu;
 use kq8_core::modern_display::{Choice as DisplayChoice, Ratio, ViewMode};
 use kq8_core::controls_menu;
 use kq8_core::keyboard_menu;
+use kq8_core::modern_display::SmoothAnimation;
 use kq8_core::mouse_menu::CameraStyle;
 pub use kq8_core::main_menu::Key;
 use kq8_core::main_menu::{Action, Art, Choice};
@@ -1068,6 +1069,7 @@ fn option_key(world: &mut World, key: Key) {
                 screen.set_draw_fps(world.resource::<Preferences>().draw_fps);
                 screen.set_anti_aliasing(world.resource::<Preferences>().anti_aliasing);
                 screen.set_anisotropic(world.resource::<Preferences>().anisotropic);
+                screen.set_smooth_animation(SmoothAnimation { on: crate::smooth_view::on() });
                 if let Some(runtime) = world.get_resource::<crate::graphics_runtime::Runtime>() {
                     if let Some(active) = runtime.active() {
                         screen.set_device_inventory(runtime.inventory(),active.device.clone(),active.high);
@@ -1121,7 +1123,7 @@ fn graphics_key(world: &mut World, key: Key) {
     let (native,modes) = modern_host_modes(world);
     let mut graphics = old.clone();
     let profile = world.contains_resource::<crate::graphics_runtime::Runtime>();
-    let (action, device, display, draw_fps, anti_aliasing, anisotropic) = {
+    let (action, device, display, draw_fps, anti_aliasing, anisotropic, smooth_animation) = {
         let mut menu = world.resource_mut::<Menu>();
         menu.graphics.as_mut().unwrap().set_modern_host(native,modes);
         let cue = menu.graphics.as_ref().unwrap().sound(key);
@@ -1131,8 +1133,9 @@ fn graphics_key(world: &mut World, key: Key) {
         let draw_fps = menu.graphics.as_mut().unwrap().take_draw_fps_request();
         let anti_aliasing = menu.graphics.as_mut().unwrap().take_anti_aliasing_request();
         let anisotropic = menu.graphics.as_mut().unwrap().take_anisotropic_request();
+        let smooth_animation = menu.graphics.as_mut().unwrap().take_smooth_animation_request();
         if let Some(cue) = cue { menu.audio.play(cue); }
-        (action, device, display, draw_fps, anti_aliasing, anisotropic)
+        (action, device, display, draw_fps, anti_aliasing, anisotropic, smooth_animation)
     };
     if let Some(draw_fps) = draw_fps {
         world.resource_mut::<Preferences>().draw_fps = draw_fps;
@@ -1147,6 +1150,10 @@ fn graphics_key(world: &mut World, key: Key) {
     if let Some(anisotropic) = anisotropic {
         world.resource_mut::<Preferences>().anisotropic = anisotropic;
         log.lock().unwrap().summary(format!("graphics: anisotropic filtering set to {}",anisotropic.label()));
+    }
+    if let Some(smooth_animation) = smooth_animation {
+        world.resource_mut::<Preferences>().smooth_animation = smooth_animation;
+        log.lock().unwrap().summary(format!("graphics: {}",crate::smooth_view::set(smooth_animation.on)));
     }
     if graphics.high_resolution != old.high_resolution {
         let requested = crate::display_mode::Size::from_high(graphics.high_resolution);

@@ -23,6 +23,18 @@ impl Anisotropic {
     }
 }
 
+/// Drawing the poses between the stored animation frames (ours). Off is the
+/// original's look.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct SmoothAnimation {
+    pub on: bool,
+}
+
+impl SmoothAnimation {
+    pub fn label(self) -> &'static str { if self.on { "On" } else { "Off" } }
+    pub fn other(self) -> Self { Self { on: !self.on } }
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub enum AntiAliasing {
     #[default]

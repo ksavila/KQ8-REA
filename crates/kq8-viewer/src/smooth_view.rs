@@ -5,7 +5,8 @@
 //! between two frames and moving things between two updates.
 //!
 //! The switch is one flag for the whole program: `--smooth` at the start
-//! turns it on, the console word `smooth [on|off]` while playing.
+//! turns it on, the console word `smooth [on|off]` or the Graphics page's
+//! Smooth Animation row while playing. Only the row's choice is saved.
 //!
 //! Smooth joins (DESIGN "smooth joins", J-1 to J-4): with the switch on, a
 //! change of movement is drawn mixed from the old pose to the new over a

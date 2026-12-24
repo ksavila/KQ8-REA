@@ -216,7 +216,8 @@ struct Args {
     /// `--dynamic on|off`: overrides `Options.cs`'s `useDynamicLighting`
     /// (M1 7d); `None` = as `Options.cs` says.
     dynamic: Option<bool>,
-    /// `--smooth` (ours; DESIGN S-1): smooth animation on; without it, off.
+    /// `--smooth` (ours; DESIGN S-1): smooth animation on for this run;
+    /// without it, as saved in Graphics (off at first).
     smooth: bool,
     /// `--camera modern|classic`: instead of the saved style (M8).
     camera: Option<kq8_core::mouse_menu::CameraStyle>,
@@ -519,7 +520,7 @@ Showing things:
   --sound on|off             play sound through the sound card (default on)
   --light x1|x2|off          light of the ground and objects at the start (default x1; F7)
   --dynamic on|off           dynamic lights, instead of what Options.cs says
-  --smooth                   smooth animation, drawn between frames (default off; console: smooth)
+  --smooth                   smooth animation on for this run (otherwise as saved in Options > Graphics; console: smooth)
   --haze on|off              distance fog at the start (default on; F8)
   --corners on|off           bottom bar's corner panels at the window's edges (default off; F6)
 
@@ -614,7 +615,6 @@ fn main() -> ExitCode {
     if let Some(on) = args.dynamic {
         load::override_dynamic_lighting(on);
     }
-    let smooth_line = smooth_view::set(args.smooth);
     let mut log = match Log::create("viewer") {
         Ok(l) => l,
         Err(e) => {
@@ -625,7 +625,6 @@ fn main() -> ExitCode {
     let started = Instant::now();
     log.summary(format!("log file: {}", log.path().display()));
     log.summary(renderer_policy.summary());
-    log.summary(smooth_line);
     timeline::mark(&mut log, "the program runs, its log is open (cargo's own checks come before this)");
     // Made once at start-up, so the size difference between the two
     // kinds does not matter.
@@ -653,6 +652,8 @@ fn main() -> ExitCode {
     let mut preferences = option_settings::Preferences::load(&opts.game);
     log.summary(format!("anti-aliasing: saved {}", preferences.anti_aliasing.label()));
     log.summary(format!("anisotropic: saved {}", preferences.anisotropic.label()));
+    // `--smooth` counts for this run only; the saved choice stays.
+    log.summary(format!("{}; saved {}", smooth_view::set(args.smooth || preferences.smooth_animation.on), preferences.smooth_animation.label()));
     let interactive_draw_cap = args.frames.is_none() && args.updates.is_none();
     let replay_clock = !args.sound && args.frames.is_some() && !args.menu_input.is_empty()
         && std::env::var_os("KQ8_TEST_REPLAY_CLOCK").as_deref() == Some(std::ffi::OsStr::new("1"));
