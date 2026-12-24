@@ -930,6 +930,14 @@ pub(crate) fn refresh_modern_display(world: &mut World, choice: DisplayChoice) {
     }
 }
 
+/// Windows refused a size: take it out of the open Graphics page.
+pub(crate) fn refresh_modern_host(world: &mut World) {
+    if !world.contains_resource::<Menu>() { return; }
+    let (native,modes) = modern_host_modes(world);
+    if let Some(screen) = &mut world.resource_mut::<Menu>().graphics { screen.set_modern_host(native,modes); }
+    redraw(world);
+}
+
 fn modern_host_modes(world: &mut World) -> ([u32; 2],Vec<[u32; 2]>) {
     let window_monitor = world.query_filtered::<&OnMonitor,With<PrimaryWindow>>()
         .iter(world).next().map(|on|on.0);
@@ -937,7 +945,8 @@ fn modern_host_modes(world: &mut World) -> ([u32; 2],Vec<[u32; 2]>) {
     let monitor = window_monitor.or(primary).and_then(|entity|world.get::<Monitor>(entity));
     monitor.map_or(([640,480],Vec::new()), |monitor| {
         ([monitor.physical_width,monitor.physical_height],
-            monitor.video_modes.iter().map(|mode|mode.physical_size.to_array()).collect())
+            monitor.video_modes.iter().map(|mode|mode.physical_size.to_array())
+                .filter(|&pixels|!crate::graphics_runtime::refused(world,monitor.name.as_deref(),pixels)).collect())
     })
 }
 

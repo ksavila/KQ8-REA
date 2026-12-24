@@ -1,5 +1,22 @@
 # MODLOG
 
+## 2026-12-24 — A fullscreen mode Windows refuses no longer ends the game
+
+- Playtest crash: stepping through the fullscreen sizes, 1600x1200 at 100 Hz
+  was listed by the monitor but refused by the graphics driver, and winit
+  (the library that owns our window) stops the program when that happens.
+- We now ask Windows first (`fullscreen_switch.rs`). If it refuses, the size's
+  other refresh rates are tried; if all are refused, the display stays as it
+  is, the log says why, and the menu leaves that size out until a restart.
+- Checked: unit tests with made-up refusals, and a real run on this PC from
+  640x480 to 2048x1536 in fullscreen, plus a start at 3840x2160. **Not
+  tested:** a real refusal; this PC accepts 1600x1200, at 60 Hz.
+- Seen, not caused by this: going from fullscreen to a window can fail. The
+  window comes out too large (1926x1457 instead of 1280x960) and the game goes
+  back to fullscreen after 5 seconds. The build from before this does it too.
+- To try it: `cargo play`, Options > Graphics, View Mode to Fullscreen, then
+  click Resolution through all the sizes.
+
 ## 2026-12-24 — Keyboard and mouse: help texts for the Modern camera
 
 - With the Modern style ten popups have our own text, naming your keys: the

@@ -1,10 +1,12 @@
 //! Native presentation ownership for the explicit original-device profiles.
 //! Host acknowledgement/recovery are recreation safeguards; they are not an
 //! assertion about the original driver's failure handling or pixel fidelity.
-//! Winit's Windows backend can panic on ChangeDisplaySettingsExW failure;
-//! restoring an observed mismatch is not a promise to recover from that panic.
+//! Winit's Windows backend can panic on ChangeDisplaySettingsExW failure, so
+//! fullscreen_switch makes each new fullscreen change first; a refusal there
+//! keeps the current display. Restoring an observed mismatch is not a promise
+//! to recover from a winit panic.
 use super::*;
-use crate::{live_palette::Values, option_settings::Preferences, Shared};
+use crate::{fullscreen_switch::{first_accepted, Switch}, live_palette::Values, option_settings::Preferences, Shared};
 use bevy::{app::AppExit, window::PrimaryWindow};
 use kq8_core::graphics_menu::DeviceAction;
 use std::time::{Duration, Instant};
@@ -39,12 +41,44 @@ struct Driver {
     restoring: Option<Restoration>,
     last_observation: Option<String>,
     startup_fallback_serial: Option<u64>,
+    /// Sizes Windows refused in this run, with their monitor's name.
+    refused: Vec<(String, [u32; 2])>,
+}
+
+/// Whether Windows refused every fullscreen mode of this size in this run.
+pub(crate) fn refused(world: &World, monitor: Option<&str>, pixels: [u32; 2]) -> bool {
+    world.get_resource::<Driver>().is_some_and(|driver| driver.refused.iter()
+        .any(|(name, size)| Some(name.as_str()) == monitor && *size == pixels))
+}
+
+/// Changes the monitor's mode ahead of winit, which ends the game if Windows
+/// refuses. The preferred refresh rate goes first, then the size's others.
+fn switch_first(world: &mut World, mode: WindowMode) -> Result<WindowMode, String> {
+    let WindowMode::Fullscreen(MonitorSelection::Entity(entity), VideoModeSelection::Specific(wanted)) = mode
+        else { return Ok(mode) };
+    let monitor = world.get::<Monitor>(entity).ok_or("the monitor went away")?;
+    // Without a name there is no device to ask; leave it to winit as before.
+    let Some(name) = monitor.name.clone() else { return Ok(mode) };
+    let pixels = wanted.physical_size.to_array();
+    let candidates = exact_modes(&monitor.video_modes, pixels, monitor.refresh_rate_millihertz);
+    let switch = world.get_resource::<Switch>().copied().unwrap_or_default().0;
+    let (accepted, refusals) = first_accepted(&candidates, |mode| switch(&name, mode));
+    for refusal in &refusals { note(world, format!("fullscreen {refusal}")); }
+    match accepted {
+        Some(accepted) => Ok(WindowMode::Fullscreen(MonitorSelection::Entity(entity),
+            VideoModeSelection::Specific(accepted))),
+        None => {
+            world.resource_mut::<Driver>().refused.push((name, pixels));
+            Err(format!("Windows refused every fullscreen {}x{} mode; the menu leaves it out until the game is closed", pixels[0], pixels[1]))
+        }
+    }
 }
 
 pub(crate) fn register(app: &mut App, runtime: Runtime) {
     present::register(app);
     app.insert_resource(runtime)
         .init_resource::<Driver>()
+        .init_resource::<Switch>()
         // Exclusive systems run on the main thread, where WINIT_WINDOWS lives.
         .add_systems(First, drive);
 }
@@ -415,6 +449,14 @@ fn drive(world: &mut World) {
         fail(world, request.serial, error);
         return;
     }
+    let mode = match switch_first(world, mode) {
+        Ok(mode) => mode,
+        Err(error) => {
+            fail(world, request.serial, error);
+            crate::startup_menu::refresh_modern_host(world);
+            return;
+        }
+    };
     let previous_surface = world.resource::<Runtime>().active().cloned();
     let mut window = world.get_mut::<Window>(entity).unwrap();
     let previous_mode = window.mode;
@@ -459,6 +501,59 @@ mod startup_recovery_tests {
         assert!(app.world().resource::<Runtime>().pending().is_none(),
             "a failed fallback must not start a retry loop");
         assert_eq!(app.world().resource::<Runtime>().failure(),Some("windowed presentation failed"));
+    }
+
+    /// A 4:3 fullscreen display at 1440x1080 that is asked for 1600x1200,
+    /// listed at 100, 85 and 60 Hz on a 120 Hz desktop.
+    fn asked_for_1600(switch: Switch) -> (App, Entity, WindowMode) {
+        let choice = |pixels| DisplayChoice { mode: ViewMode::Fullscreen, ratio: Ratio::FourThree, pixels };
+        let (mut runtime,_) = Runtime::startup_modern(Profile::Direct3D,choice([1440,1080]),&Graphics::default());
+        runtime.confirm(1).unwrap();
+        runtime.request_display(choice([1600,1200])).unwrap().unwrap();
+        let listed = |pixels, hertz: u32| VideoMode { physical_size: UVec2::from_array(pixels),
+            bit_depth: 32, refresh_rate_millihertz: hertz*1000 };
+        let mut app = App::new();
+        app.add_message::<AppExit>();
+        present::register(&mut app);
+        app.insert_resource(runtime).init_resource::<Driver>().insert_resource(switch);
+        let monitor = app.world_mut().spawn((Monitor { name: Some("screen".into()),
+            physical_width: 3840, physical_height: 2160, physical_position: IVec2::ZERO,
+            refresh_rate_millihertz: Some(120_000), scale_factor: 1.0,
+            video_modes: vec![listed([1440,1080],60),listed([1600,1200],60),
+                listed([1600,1200],85),listed([1600,1200],100)] },PrimaryMonitor)).id();
+        let before = WindowMode::Fullscreen(MonitorSelection::Entity(monitor),
+            VideoModeSelection::Specific(listed([1440,1080],60)));
+        let window = app.world_mut().spawn((Window { mode: before, ..default() },PrimaryWindow)).id();
+        (app,window,before)
+    }
+
+    #[test]
+    fn a_refused_refresh_rate_falls_back_to_the_next_one() {
+        let (mut app,window,_) = asked_for_1600(Switch(|_,mode| {
+            if mode.refresh_rate_millihertz == 100_000 { Err("refused".into()) } else { Ok(()) }
+        }));
+        drive(app.world_mut());
+        let WindowMode::Fullscreen(_,VideoModeSelection::Specific(mode)) =
+            app.world().get::<Window>(window).unwrap().mode else { panic!("not fullscreen") };
+        assert_eq!((mode.physical_size.to_array(),mode.refresh_rate_millihertz),([1600,1200],85_000));
+        assert!(app.world().resource::<Driver>().issued.is_some());
+        assert!(!refused(app.world(),Some("screen"),[1600,1200]));
+    }
+
+    #[test]
+    fn a_size_windows_refuses_keeps_the_display_and_leaves_the_menu() {
+        let (mut app,window,before) = asked_for_1600(Switch(|_,_|Err("refused".into())));
+        drive(app.world_mut());
+        let world = app.world();
+        assert_eq!(world.get::<Window>(window).unwrap().mode,before,"winit is never asked");
+        let runtime = world.resource::<Runtime>();
+        assert!(runtime.pending().is_none() && runtime.failure().is_some());
+        assert_eq!(runtime.active().unwrap().pixels(),[1440,1080]);
+        assert!(world.resource::<Driver>().restoring.is_none(),"nothing changed, nothing to restore");
+        assert!(world.resource::<Messages<AppExit>>().is_empty(),"the game goes on");
+        assert!(refused(world,Some("screen"),[1600,1200]));
+        assert!(!refused(world,Some("screen"),[1440,1080]));
+        assert!(!refused(world,Some("other screen"),[1600,1200]));
     }
 
     #[test]

@@ -66,6 +66,7 @@ mod display_mode;
 mod draw_distance;
 mod effects_view;
 mod fps_hud;
+mod fullscreen_switch;
 mod game_camera;
 mod modern_camera;
 mod button_hints;

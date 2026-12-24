@@ -16520,6 +16520,22 @@ Keep the explicit legacy fullscreen diagnostic strict. Verify the
 retry state, preference handling and a real Windows launch using the
 saved unsupported fullscreen setting without manual gameplay testing.
 
+### M8 a fullscreen mode Windows refuses (2026-12-24)
+
+A monitor can list a fullscreen mode that the graphics driver then refuses.
+On the playtest machine (RTX 5070 Ti, 3840x2160 monitor) 1600x1200 at 100 Hz
+was refused with DISP_CHANGE_FAILED (-1). winit, the library that owns our
+window, asserts that the change succeeds, so the whole game stopped.
+
+Make the change ourselves just before winit does, with the same Windows call
+and the same listed mode. Once Windows has accepted a mode, winit's own call
+only repeats it. If a mode is refused, try that size's other refresh rates,
+nearest to the desktop's first. If all are refused, keep the current display
+and saved choice, log the reasons, and leave that size out of the menu until
+the game is closed, so the next click moves on to the next size. At start-up
+the existing 640x480 window recovery applies. Test the order, the refusals and
+the retained display without a monitor, and the accepted path with a real one.
+
 ### M6 Dead City doorway collision state (2026-11-20)
 
 The Round Key and Square Key scripts remove the clickable bit from their

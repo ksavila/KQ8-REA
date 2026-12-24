@@ -21,6 +21,10 @@ crossterm.workspace = true
 mimalloc.workspace = true
 libmimalloc-sys.workspace = true
 
+# The fullscreen mode change (fullscreen_switch.rs). Bevy's crates already use this version.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi"] }
+
 [dev-dependencies]
 # The ignored Windows GPU regression uses the same wgpu as locked Bevy;
 # production Bevy unifies the native backend features.

@@ -31,7 +31,7 @@ mod driver;
 #[path = "graphics_present.rs"]
 mod present;
 pub(crate) use driver::{
-    accept_host, apply_palette, device_action, palette_values, pending, register, runtime_output,
+    accept_host, apply_palette, device_action, palette_values, pending, refused, register, runtime_output,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -394,18 +394,30 @@ pub(crate) fn exact_mode(
     pixels: [u32; 2],
     desktop_rate: Option<u32>,
 ) -> Option<VideoMode> {
+    exact_modes(modes, pixels, desktop_rate).first().copied()
+}
+
+/// Every advertised mode of this exact size, the preferred one first. The
+/// others are for when Windows refuses it.
+pub(crate) fn exact_modes(
+    modes: &[VideoMode],
+    pixels: [u32; 2],
+    desktop_rate: Option<u32>,
+) -> Vec<VideoMode> {
     let rate = desktop_rate.unwrap_or(60_000);
-    modes
+    let mut exact: Vec<_> = modes
         .iter()
         .copied()
         .filter(|mode| mode.physical_size.to_array() == pixels)
-        .min_by_key(|mode| {
-            (
-                mode.refresh_rate_millihertz.abs_diff(rate),
-                std::cmp::Reverse(mode.bit_depth),
-                mode.refresh_rate_millihertz,
-            )
-        })
+        .collect();
+    exact.sort_by_key(|mode| {
+        (
+            mode.refresh_rate_millihertz.abs_diff(rate),
+            std::cmp::Reverse(mode.bit_depth),
+            mode.refresh_rate_millihertz,
+        )
+    });
+    exact
 }
 
 /// The monitor inventory may not be populated on the window's first frame.
