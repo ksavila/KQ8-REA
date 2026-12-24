@@ -1,5 +1,42 @@
 # Design
 
+## M8 help texts for the Modern style with keyboard and mouse (planned and built 2026-12-24)
+
+Goal, from the user: with the Modern style the original's texts are partly
+wrong (it says to hold the right mouse button to turn the camera).
+
+1. With the Modern style and keyboard and mouse, the pages on the camera,
+   tilting, walking, fighting, health items, the inventory, the rope and
+   using things have our own text (`kq8_core::modern_help`). The others
+   stay the original's, because they are still right.
+2. The keys named are the player's own, as on the Controls page. If draw or
+   sheathe or put item back has lost its key, the text leaves it out.
+3. The Classic style keeps every original text. Otherwise the rules of "M8
+   help texts for the gamepad" below hold.
+
+## M8 help texts for the gamepad (planned and built 2026-12-24)
+
+Goal, from the user: the tutorial popups always named keys and the mouse.
+With a controller they should name its buttons.
+
+1. **The input used last decides,** by the same rule as the button hints:
+   after a button or stick the popup names buttons, after a key press it is
+   the original text with the player's keys. It changes while the popup is
+   open too. This holds for the tutorials, the F1 pages and the tip of the
+   map's unlit Go button.
+2. **Our own wording, the original's content.** The gamepad's texts
+   (`kq8_core::pad_help`) say no more about what to try than the original
+   page does. Pages that name no key or click (levels, falling, searching
+   the slain, pushing and the like) stay the original's.
+3. **The button names come from the gamepad's own table,** so a text can't
+   name a button that does something else.
+4. Where the two camera styles differ (looking, drawing a weapon, healing
+   items, walking backward) each has its own text.
+5. A text fits the popup: 7 lines of 38 characters. When a tutorial comes,
+   its sounds, the buttons and the checkbox are unchanged.
+
+The Modern style's own keyboard and mouse texts are the section above.
+
 ## M8 item choosing is the gamepad's alone (planned and built 2026-12-23)
 
 Goal, from the user: with keyboard and mouse the wheel need not control the
@@ -244,8 +281,8 @@ depends on the **place** the player is in:
 4. **The map.**
 5. **The inventory** (rule 9).
 
-Left out for now: changing the buttons, vibration, and button names in the
-help texts.
+Left out for now: changing the buttons and vibration. Button names in the
+help texts: done, "M8 help texts for the gamepad".
 
 ## M8 modern controls: weapons, items and healing without a pointer (planned 2026-12-22)
 

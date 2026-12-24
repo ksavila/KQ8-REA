@@ -401,6 +401,18 @@ struct HelpNotice {
     page: HelpPage,
     disable_label: String,
     disable: bool,
+    /// Whose controls the text names.
+    input: HelpInput,
+}
+
+/// The input used last and the camera style: together they decide a help
+/// text (M8 help texts for the gamepad).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HelpInput {
+    /// Classic style: the original's own texts.
+    Keyboard,
+    ModernKeyboard(kq8_core::modern_help::OwnKeys),
+    Gamepad { modern: bool },
 }
 
 impl PopupShown {
@@ -2659,8 +2671,16 @@ fn help_lines(
     sim: &DoorSim,
     keys: &kq8_core::keyboard_menu::Bindings,
     case: u8,
+    input: HelpInput,
 ) -> Option<Vec<String>> {
-    let text = message_500(sim, u32::from(case))?;
+    if let HelpInput::Gamepad { modern } = input {
+        if let Some(text) = kq8_core::pad_help::text(case, modern) { return Some(kq8_core::portal::popup_lines(&text)); }
+    }
+    let ours = match input {
+        HelpInput::ModernKeyboard(own) => kq8_core::modern_help::text(case, own, |k| kq8_core::controls::key_label(k, |n| message_500(sim, u32::from(n)))),
+        _ => None,
+    };
+    let text = ours.or_else(|| message_500(sim, u32::from(case)))?;
     let text =
         kq8_core::starting_help::expand_bindings(&text, keys, |n| message_500(sim, u32::from(n)));
     Some(kq8_core::portal::popup_lines(&text))
@@ -2676,10 +2696,11 @@ fn open_help(
     sim: &DoorSim,
     keys: &kq8_core::keyboard_menu::Bindings,
     page: HelpPage,
+    input: HelpInput,
     shared: &Shared,
 ) {
     let case = page.case();
-    let Some(lines) = help_lines(sim, keys, case) else {
+    let Some(lines) = help_lines(sim, keys, case, input) else {
         gui.note(format!("popup: missing 500.MSG case {case}"));
         return;
     };
@@ -2704,7 +2725,7 @@ fn open_help(
         "button1.aud"
     };
     gui.panels.sounds.push(cue.into());
-    log_popup(gui,shared,format!("{mode}: 500.MSG case {case} opened on update {}: {lines:?}; buttons {labels:?}, checkbox {}, cue {cue}",sim.active.world.updates,page.checkbox()));
+    log_popup(gui,shared,format!("{mode}: 500.MSG case {case} opened on update {}: {lines:?}; buttons {labels:?}, checkbox {}, cue {cue}; for {input:?}",sim.active.world.updates,page.checkbox()));
     gui.popup = Some(PopupShown {
         lines,
         labels,
@@ -2715,6 +2736,7 @@ fn open_help(
             page,
             disable_label: message_500(sim, 147).unwrap_or_default(),
             disable: false,
+            input,
         }),
     });
     gui.panels.set(kq8_core::panels::Group::Popup, true, mode);
@@ -2740,11 +2762,23 @@ pub fn popup_step(
     mut preferences: ResMut<crate::option_settings::Preferences>,
     bindings: Res<crate::keyboard_input::Keyboard>,
     pad: Option<Res<crate::gamepad_input::Pad>>,
+    modern: Option<Res<crate::modern_camera::ModernCamera>>,
 ) {
     let (Some(mut gui), Some(mut sim)) = (gui, sim) else {
         return;
     };
     let gui = &mut *gui;
+    let modern = modern.is_some_and(|m| m.modern_style());
+    let input = if pad.as_ref().is_some_and(|p| p.in_use()) {
+        HelpInput::Gamepad { modern }
+    } else if modern {
+        HelpInput::ModernKeyboard(kq8_core::modern_help::OwnKeys {
+            draw: bindings.action_key(Action::DrawOrSheathe),
+            put_back: bindings.action_key(Action::PutBack),
+        })
+    } else {
+        HelpInput::Keyboard
+    };
     let asking = sim.active.world.portal_asking();
     let w = &mut sim.active.world;
     let updates = w.updates;
@@ -2804,9 +2838,21 @@ pub fn popup_step(
                 None
             };
             if let Some(page) = page {
-                open_help(gui, &sim, &bindings.active, page, &shared);
+                open_help(gui, &sim, &bindings.active, page, input, &shared);
             }
             return;
+        }
+    }
+    // The player changed to the other input while the page is open.
+    if let Some(p) = gui.popup.as_mut() {
+        if let Some(h) = p.help.as_mut().filter(|h| h.input != input) {
+            h.input = input;
+            let case = h.page.case();
+            if let Some(lines) = help_lines(&sim, &bindings.active, case, input) {
+                p.lines = lines;
+                let line = format!("help: case {case} now for {input:?}: {:?}", p.lines);
+                log_popup(gui, &shared, line);
+            }
         }
     }
     let page = gui.popup.as_ref().unwrap();
@@ -2944,7 +2990,7 @@ pub fn popup_step(
                     let all = kq8_core::starting_help::CATALOG;
                     *index = (*index + if k == 1 { all.len() - 1 } else { 1 }) % all.len();
                     let new_case = all[*index];
-                    p.lines = help_lines(&sim, &bindings.active, new_case).unwrap_or_default();
+                    p.lines = help_lines(&sim, &bindings.active, new_case, input).unwrap_or_default();
                     let info=format!("F1 help: selected case {new_case} on update {updates}, focus {}, text {:?}",p.labels[p.highlight],p.lines);
                     log_popup(gui, &shared, info);
                     continue;

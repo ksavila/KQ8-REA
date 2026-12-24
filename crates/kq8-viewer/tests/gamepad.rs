@@ -3,12 +3,17 @@
 use std::{fs, path::{Path, PathBuf}, process::Command};
 
 fn run(name: &str, args: &[&str]) -> PathBuf {
+    launch(name, &[&["--camera", "modern", "--key", "popup:autohelp,0"], args].concat())
+}
+
+/// Without a camera style, and help pages stay open.
+fn launch(name: &str, args: &[&str]) -> PathBuf {
     let game = fs::canonicalize(std::env::var_os("KQ8_GAME_DIR").expect("set KQ8_GAME_DIR")).unwrap();
     let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../kq8-artifacts/gamepad/{nonce}-{name}"));
     fs::create_dir_all(&dir).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_kq8-viewer")).current_dir(&dir).env_remove("KQ8_SAVE_DIR").arg("--game").arg(&game)
-        .args(["--windowed", "--sound", "off", "--no-ai", "--god", "--camera", "modern", "--key", "popup:autohelp,0"])
+        .args(["--windowed", "--sound", "off", "--no-ai", "--god"])
         .args(args).output().unwrap();
     fs::write(dir.join("stderr.log"), &output.stderr).unwrap();
     let logs = dir.join("kq8-artifacts/logs");
@@ -259,4 +264,42 @@ fn the_map_slides_zooms_turns_its_page_and_closes() {
     assert!(widest > first.1 * 1.5 && last.1 < widest * 0.7, "RT comes closer, LT goes back: {first:?} {widest} {last:?}");
     assert!(read(&logs, "map.log").contains("gamepad: page +1"));
     assert!(pad.contains("place Map -> Play") && pad.lines().last().unwrap().contains("rows [0]"), "he walks again");
+}
+
+/// Tutorial `case`, asked for at update 30: what `viewer.log` says of it.
+fn tutorial(name: &str, case: u8, args: &[&str]) -> String {
+    let ask = format!("doPopup {case},30");
+    let logs = launch(name, &[&["--world", "DeadCity", "--updates", "110", "--command", &ask], args].concat());
+    read(&logs, "viewer.log")
+}
+
+#[test]
+#[ignore = "requires KQ8_GAME_DIR and a Windows graphics device"]
+fn a_tutorial_names_the_controls_used_last() {
+    let opened = |log: &str| log.lines().find(|l| l.contains("starting help: 500.MSG case")).unwrap().to_string();
+    // The controller was used before it, and B closes it.
+    let log = tutorial("help-pad", 140, &["--camera", "modern", "--key", "pad:r3,20", "--key", "pad-ui:b,0"]);
+    let shown = opened(&log);
+    assert!(shown.contains("Gamepad { modern: true }") && ["[Y]", "[D-pad Up]", "[RT]"].iter().all(|b| shown.contains(b)), "{shown}");
+    assert!(log.contains("acknowledged case 140"));
+    let log = tutorial("help-pad-classic", 140, &["--camera", "classic", "--key", "pad:r3,20", "--key", "pad-ui:b,0"]);
+    assert!(opened(&log).contains("Gamepad { modern: false }") && !opened(&log).contains("[Y]"));
+    // Keyboard and mouse: the Modern style's own text, or the original's.
+    let log = tutorial("help-keys", 140, &["--camera", "modern", "--key", "popup:enter,0"]);
+    let shown = opened(&log);
+    assert!(shown.contains("ModernKeyboard") && ["[Q]", "[F]"].iter().all(|k| shown.contains(k)), "{shown}");
+    let log = tutorial("help-keys-classic", 140, &["--camera", "classic", "--key", "popup:enter,0"]);
+    assert!(opened(&log).contains("for Keyboard") && !opened(&log).contains("[F]"));
+    // Nothing used yet and a page that is right for both styles: the original's, until the D-pad is touched.
+    let log = tutorial("help-switch", 133, &["--camera", "modern", "--key", "pad-ui:up,0", "--key", "pad-ui:b,0"]);
+    assert!(opened(&log).contains("Keyboard") && opened(&log).contains("[Space"), "{}", opened(&log));
+    assert!(log.contains("help: case 133 now for Gamepad { modern: true }") && log.contains("[A]"));
+}
+
+#[test]
+#[ignore = "requires KQ8_GAME_DIR and a Windows graphics device"]
+fn the_back_flip_works_as_its_help_text_says() {
+    let logs = run("back-flip", &["--world", "DeadCity", "--updates", "140", "--command", "KQMonster::inventory Connor INVITEM_BroadSword 1,20",
+        "--key", "pad:y,35", "--key", "pad-stick:left:0:-1:100,60", "--key", "pad:a,80"]);
+    assert!(read(&logs, "connor.log").contains("jump: backJump from back"), "inspect {}", logs.display());
 }

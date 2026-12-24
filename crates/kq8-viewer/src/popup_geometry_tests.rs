@@ -50,12 +50,12 @@ fn original_popup_geometry_draw_hit_and_keyboard_matrix() {
         for kind in 0..5 {
             match kind {
                 0 => portal(&mut gui, &sim),
-                1 => open_help(&mut gui, &sim, &bindings, HelpPage::Tutorial(127), &shared),
-                2 => open_help(&mut gui, &sim, &bindings, HelpPage::Catalog(0), &shared),
-                3 => open_help(&mut gui, &sim, &bindings, HelpPage::MapGo, &shared),
+                1 => open_help(&mut gui, &sim, &bindings, HelpPage::Tutorial(127), HelpInput::Keyboard, &shared),
+                2 => open_help(&mut gui, &sim, &bindings, HelpPage::Catalog(0), HelpInput::Keyboard, &shared),
+                3 => open_help(&mut gui, &sim, &bindings, HelpPage::MapGo, HelpInput::Keyboard, &shared),
                 // A tutorial >=170 has ordinary OK but no checkbox.
                 _ => {
-                    open_help(&mut gui, &sim, &bindings, HelpPage::MapGo, &shared);
+                    open_help(&mut gui, &sim, &bindings, HelpPage::MapGo, HelpInput::Keyboard, &shared);
                     gui.popup.as_mut().unwrap().help.as_mut().unwrap().page = HelpPage::Tutorial(170);
                 }
             }

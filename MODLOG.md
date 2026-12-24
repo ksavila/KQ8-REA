@@ -1,5 +1,34 @@
 # MODLOG
 
+## 2026-12-24 — Keyboard and mouse: help texts for the Modern camera
+
+- With the Modern style ten popups have our own text, naming your keys: the
+  camera, tilt, moving, combat, health items, inventory, both rope pages and
+  the two on using things. The rest, and all of Classic, stay the original's.
+- Checked: unit tests (every text fits, also with long key names; a key you
+  changed is named, a lost one left out), and real-game runs of the combat
+  page in both camera styles. **Not tested:** by hand, how the texts look,
+  and the inventory and rope steps from start to end with a real mouse.
+- To try it: `cargo play --world DeadCity --camera modern --god`, press F1:
+  the first page says to move the mouse. >> turns the pages.
+
+## 2026-12-24 — Gamepad: the tutorial popups name its buttons
+
+- After a button or stick was used, the tutorials, the F1 pages and the map's
+  Go tip name controller buttons; after a key press they are the original
+  texts with your keys. An open popup changes along.
+- The gamepad's wording is ours (`kq8_core::pad_help`), with a version for
+  each camera style. Pages that name no key or click stay the original's.
+- Not changed here: the keyboard and mouse texts (see the entry above).
+- Checked: unit tests (every text fits, every button name is real), and
+  real-game runs with the made-up controller (a tutorial in both camera
+  styles, the change while one is open, the back flip done as its text says).
+  My first back flip check failed only because it looked for the wrong word
+  in the log. **Not tested:** by hand, and how the texts look.
+- To try it: `cargo play --world DeadCity --camera modern --god`, press F1,
+  then a D-pad button: the camera page changes to the right stick. >> turns
+  the pages.
+
 ## 2026-12-23 — Gamepad: D-pad right shows or hides the bottom bar
 
 - The same code as the Z key, with both camera styles. In the inventory it
