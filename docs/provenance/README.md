@@ -3809,6 +3809,7 @@ This replaces the Q94 stand-ins of 3l-2.
 | Head-on during the walk (also while it walks the rest of the turn): put at the contact, cue, Wait (`Stop`), no crash, no block | `anim-scripts.md` rule 24 (Q94 a) | — |
 | `walkTo x y <who>` without both cue numbers: console line, the walk, no cue; `walkTo x y`: no cue | `anim-scripts.md` rule 24 (Q94 d) | Unit test `walk_to_point_and_cue_and_walk_exit_become_requests` |
 | "Move starts afresh" re-measures the distance only; the walk animation goes on | **Our reading** | — |
+| A target inside the circle he walks while turning: from update 3 he turns on the spot (`Left`/`Right`) and walks once the circle no longer holds it. Circle from the longest logged step (walk 81.4, run 208.2) and 3.5 rad/s | **Ours**: with rule 24 alone he circles the target for ever (playtest, Dead City `scary.cs`). How the original gets out of this is not known | Unit test `a_scripted_walk_to_a_near_spot_never_circles_it`; viewer test `paddle_pedestal.rs` |
 
 ### 3m-4, camera flights and cuts — `crates/kq8-core/src/{camera_flight,active,script}.rs`, `crates/kq8-viewer/src/{game_camera,door_view}.rs`
 

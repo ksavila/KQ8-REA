@@ -1,5 +1,28 @@
 # MODLOG
 
+## 2026-12-24 — Connor no longer circles for ever at Dead City's pedestals
+
+- Playtest bug: placing the paddle (the key-like item) on a pedestal for the
+  first time starts a short scene in which Connor walks to a spot close by.
+  Standing beside that spot he walked round it for ever, with the keys off.
+- Cause: a script's walk starts while he is still turning, so he walks a curve
+  about 670 units wide. A spot inside that curve never comes in front of him.
+- Fix (`connor_auto.rs`): if the spot is inside the curve he turns on the spot
+  first, then walks. It covers every scripted walk; ones to spots farther off
+  play as before.
+- This part is ours, not traced: how the original avoids the circling is not
+  known.
+- Checked: the circling happened in the old build with the same steps (over 17
+  seconds, until the run ended). In the new one the scene ended at all four
+  pedestals, from eight standing places in all. A new unit test walks from many
+  distances and headings, and a new test (`paddle_pedestal.rs`) plays the
+  scene. The user tested the fix by hand and it works. **Not tested:** a game
+  saved while circling.
+- To try it: `cargo play --world DeadCity --god --item INVITEM_Paddle`. In the
+  terminal type `move Connor 0 175300 65100 1100 0 0 3.14`, press Enter, then
+  click the pedestal in front of him: he turns, takes a few steps, the paddle
+  goes in and the keys work again.
+
 ## 2026-12-24 — Leaving Castle Daventry no longer drops Connor under the cave
 
 - Playtest bug: back in Daventry, Connor stood under the cave floor and could

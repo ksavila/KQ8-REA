@@ -200,7 +200,9 @@ pub fn tick_with_requests<'a>(
             Before::Turned { by, left, n, intent: i } => {
                 walker.turn_by_script = true;
                 intent = i;
-                let walk = if n == 3 && matches!(a.kind, AutoKind::Walk { .. }) && !blocked {
+                let walk = if n >= 3 && matches!(a.kind, AutoKind::Walk { .. }) && i.forward == 0 {
+                    "; the spot is inside the circle he would walk: turns on the spot first (ours, connor_auto.rs)".to_string()
+                } else if n == 3 && matches!(a.kind, AutoKind::Walk { .. }) && !blocked {
                     let (x, y) = (mover.position[0], mover.position[1]);
                     format!("; the walk is asked for, from ({x:.0}, {y:.0}), {:.0} to go", ((a.target[0] - x).powi(2) + (a.target[1] - y).powi(2)).sqrt())
                 } else {
