@@ -299,6 +299,9 @@ impl SpawnedCharacter {
         }
         if let (Some(saved), Some(tower)) = (&self.tower, c.tower.as_mut()) {
             tower.restore(saved, now);
+            // The slot doesn't hold the radius; without it the skeleton
+            // can't take Connor as its target.
+            if let Some(ai) = c.ai.as_mut() { ai.settings.alarm_radius = tower.alarm_radius(); }
         }
     }
 

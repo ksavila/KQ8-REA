@@ -741,15 +741,30 @@ scripted fall, not the ordinary `die`:
   doesn't have, so never in the data) and the odd steering point above.
 
 - It hears Connor's state changes (`towSklTp.cs` asks for them):
-  - the **first time Connor starts climbing a rope**: a greeting scene,
-    controls off, camera on the skeleton, line 2000.msg noun 16 verb 0
-    condition 18; when it ends the camera goes back and the music
-    `mtower.aud` starts;
-  - Connor **readies a ranged weapon**: line 2000/16/0/102.
-- Its movement cues: **Cue 50** says 2000/16/12/22 the first time; the
-  second time the camera goes behind Connor (0, −5,000, +1,000 from
-  him) and the fight starts. **Cue 201** sets its alarm radius to
-  `realAlarm` (data 5,000).
+  - the **first time Connor gets off the rope** (corrected 2026-12-24,
+    traced: his **old** state is Rope, not the new one; the trap covers
+    only the tower's top, so it starts listening while he already hangs
+    on the rope): a greeting scene. Controls off, third person locked, it
+    turns to him, the camera's position is kept, the camera cuts to
+    (0, −500, +1,200) in its frame, aimed at it, line 2000.msg noun 16
+    verb 0 condition 18. When the line ends the camera **flies** back to
+    the kept position (5,000 units/s, aimed at the skeleton) and the
+    music `mtower.aud` starts;
+  - his **new** state is SwapWeapons with a ranged weapon: line
+    2000/16/0/102.
+- **Cue 201** comes from the end of that camera flight: the camera sends
+  it to Connor, who passes it on to those that hear his state changes.
+  It sets the alarm radius (0 until then) to `realAlarm` (data 5,000),
+  gives the camera and the controls back, and says 2000/16/0/98
+  (about his "feeble potion") if the Invisible potion runs (traced: the
+  same switch as `potions.md` rule 26).
+- **Cue 50** says 2000/16/12/22 the first time; the second time the
+  camera goes behind Connor (0, −5,000, +1,000 from him), the controls
+  come back, `mtower.aud` ends and its death is finished.
+- Its `reactback` moves it by the model's own frame steps, 412 back for
+  each (data, `skcmrcbk.kqs`; `objects.md` rule 6a). Being knocked back
+  again and again to the edge is how it is beaten: ordinary hits take no
+  health.
 - The chain mail it drops when killed gets the script `chainmal.cs`.
 
 ### 8. Ranged characters (`doMode=1`)

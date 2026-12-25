@@ -15,6 +15,8 @@ pub struct Tower {
     pub stagger_ended: bool,
     pub flinch_pause: f64,
     greeted: bool,
+    /// Where the camera was before the greeting; it flies back there.
+    old_camera: Option<[f32; 3]>,
     fall: Option<Fall>,
 }
 
@@ -53,7 +55,12 @@ impl SavedTower {
 
 impl Tower {
     pub fn new(keys: TowerKeys) -> Self {
-        Self { move_time: keys.move_time, time_to_run: 5.0, keys, stagger_ended: false, flinch_pause: crate::fight::FLINCH_PAUSE, greeted: false, fall: None }
+        Self { move_time: keys.move_time, time_to_run: 5.0, keys, stagger_ended: false, flinch_pause: crate::fight::FLINCH_PAUSE, greeted: false, old_camera: None, fall: None }
+    }
+
+    /// The alarm radius it should have now: 0 until it has greeted Connor.
+    pub(crate) fn alarm_radius(&self) -> f32 {
+        if self.greeted { self.keys.real_alarm } else { 0. }
     }
 
     pub(crate) fn take(&self, now: f64) -> SavedTower {
@@ -105,15 +112,39 @@ impl WorldState {
         let Some(i) = self.character_index(actor) else { return };
         let Some(t) = self.anims[i].character.as_mut().and_then(|c| c.tower.as_mut()) else { return };
         if data.first().is_none_or(|s| !s.eq_ignore_ascii_case("Connor")) { return; }
-        match data.get(2).and_then(|v| v.parse().ok()) {
-            Some(state_number::ROPE) if !t.greeted => {
-                t.greeted = true;
-                self.tower_controls(false);
-                self.requests.push(Request::CameraAround { point: Some(self.anims[i].player.base.position), at: "tower greeting".into() });
-                self.tower_say(actor, 0, 18, 1);
-            }
-            Some(state_number::SWAP_WEAPONS) if self.weapon_mode == crate::weapons::WeaponMode::Ranged => self.tower_say(actor, 0, 102, 1),
-            _ => {}
+        let state = |k: usize| data.get(k).and_then(|v| v.parse::<u32>().ok());
+        let (old, new) = (state(1), state(2));
+        if new == Some(state_number::SWAP_WEAPONS) {
+            if self.weapon_mode == crate::weapons::WeaponMode::Ranged { self.tower_say(actor, 0, 102, 1); }
+        } else if old == Some(state_number::ROPE) && !t.greeted {
+            // Its trap covers only the top, so it can't hear him start to
+            // climb: the scene comes when he gets off the rope.
+            t.greeted = true;
+            t.old_camera = self.camera_at;
+            self.tower_greeting(i);
+            self.tower_say(actor, 0, 18, 1);
+        }
+    }
+
+    fn tower_greeting(&mut self, i: usize) {
+        let lock = crate::connor_inventory::rope_lock(self, true, "tower greeting");
+        self.requests.push(Request::HandsOff { on: true, at: "tower greeting".into() });
+        let connor = self.connor_at;
+        let a = &mut self.anims[i];
+        let (base, name) = (a.player.base, a.player.name.clone());
+        if let (Some(c), Some(at)) = (a.character.as_mut(), connor) { c.ask_turn([at[0], at[1]]); }
+        self.requests.push(Request::CamSpot { spot: base.to_world([0., -500., 1200.]), newlist: true, at: "tower greeting".into() });
+        self.requests.push(Request::CamCut { aim: base.position, roll: 0., at: "tower greeting".into() });
+        self.fight_note(&name, format!("tower greeting: Connor got off the rope{lock}"));
+    }
+
+    /// A camera flight ended. The original tells Connor's listeners with
+    /// Cue 201; only the tower skeleton is known to need it from here.
+    pub fn camera_flight_ended(&mut self) {
+        let listeners = self.connor_listeners();
+        for name in listeners {
+            let tower = self.character_index(&name).is_some_and(|i| self.anims[i].character.as_ref().is_some_and(|c| c.tower.is_some()));
+            if tower { self.queue.send(self.now(), 0., &name, "KQCueEvent", &["201".into()], "camera flight ended"); }
         }
     }
 
@@ -123,19 +154,22 @@ impl WorldState {
         let Some(i) = self.character_index(actor) else { return false };
         if self.anims[i].character.as_ref().and_then(|c| c.tower.as_ref()).is_none() { return false; }
         if line == Tuple::new(2000, 16, 0, 18, 1) {
-            self.requests.push(Request::CameraAround { point: None, at: "tower greeting ends".into() });
-            self.tower_controls(true);
             self.music.push(crate::music::MusicRequest::Push("mtower.aud".into()));
-            // The class consumes 201, but neither the tower trap nor the
-            // shipped movement list sends it. Use the end of the greeting
-            // as the activation boundary until the original timing is known.
-            self.queue.send(self.now(), 0., actor, "KQCueEvent", &["201".into()], "tower greeting ended");
+            let aim = self.anims[i].player.base.position;
+            let back = self.anims[i].character.as_mut().and_then(|c| c.tower.as_mut()).and_then(|t| t.old_camera.take());
+            if let Some(spot) = back {
+                // The flight's end brings Cue 201 (camera_flight_ended).
+                self.requests.push(Request::CamSpot { spot, newlist: true, at: "tower greeting ends".into() });
+                self.requests.push(Request::CamFly { aim, seconds: None, end_roll: None, at: "tower greeting ends".into() });
+            } else {
+                self.queue.send(self.now(), 0., actor, "KQCueEvent", &["201".into()], "tower greeting ended, no camera");
+            }
         }
         line.file == 2000 && line.noun == 16 && matches!((line.verb, line.case), (0, 18 | 102) | (12, 22))
     }
 
     pub(crate) fn tower_fall_start(&mut self, i: usize) {
-        self.first_person = false;
+        crate::connor_inventory::rope_lock(self, true, "tower fall");
         let a = &mut self.anims[i];
         let name = a.player.name.clone();
         let tower = a.character.as_mut().unwrap().tower.as_mut().unwrap();
@@ -235,6 +269,9 @@ impl WorldState {
             Some("201") => {
                 if let Some(ai) = &mut c.ai { ai.settings.alarm_radius = t.keys.real_alarm; }
                 self.fight_note(actor, "tower Cue 201: enabled its real alarm radius");
+                self.tower_controls(true);
+                crate::connor_inventory::rope_lock(self, false, "tower Cue 201");
+                if self.connor_invisible() { self.tower_say(actor, 0, 98, 1); }
             }
             Some("50") => {
                 let Some(fall) = t.fall.as_mut() else { return false };
@@ -248,6 +285,8 @@ impl WorldState {
                         self.tower_camera(placement.to_world([0., -5000., 1000.]), p);
                     }
                     self.tower_controls(true);
+                    crate::connor_inventory::rope_lock(self, false, "tower fall ended");
+                    self.music.push(crate::music::MusicRequest::Pop("mtower.aud".into()));
                     self.death_ended(i, self.now());
                     if let Some(item) = mail.and_then(|name| self.items.objects.iter_mut().find(|o| o.name == name)) { item.script = Some("chainmal.cs".into()); }
                 }

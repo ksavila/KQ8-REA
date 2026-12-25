@@ -283,6 +283,8 @@ pub struct GameCam {
     /// authored camera flight ends (icelord.cs, Cue branch).
     flight_scene_cue: Option<(&'static str, &'static str, i32)>,
     completed_scene_cue: Option<(&'static str, &'static str, i32)>,
+    /// A flight took its last step in this update.
+    flight_ended: bool,
     /// The flight was asked for during this update: its first step is the
     /// next update's (the note's timing: watermill cue 5, 30 updates after
     /// cue 4, comes one update before the flight's last).
@@ -691,6 +693,7 @@ impl GameCam {
             line += "; last update: its last step, places on and heading idle before the one full update; the flight is over";
             self.flight = None;
             self.completed_scene_cue = self.flight_scene_cue.take();
+            self.flight_ended = true;
             if let Some(hold) = self.after_flight.take() {
                 self.follow_due = Some(hold);
                 line += "; Connor follow notice queued (tile-puzzle.md rule 13)";
@@ -841,6 +844,7 @@ pub fn make(
         flight: None,
         flight_scene_cue: None,
         completed_scene_cue: None,
+        flight_ended: false,
         flight_fresh: false,
         view: View { tilt: DEFAULT_TILT, heading: 0.0, roll: 0.0, locked: false },
         places: true,
@@ -1147,6 +1151,11 @@ pub fn camera_step(
         g.glide_from = None;
     }
     if let Some(mut modern) = modern { modern.hand_over(g); }
+    let ended = std::mem::take(&mut g.flight_ended);
+    if let Some(doors) = doors.as_deref_mut() {
+        doors.active.world.camera_at = Some(g.cam.position);
+        if ended { doors.active.world.camera_flight_ended(); }
+    }
 }
 /// Draws the view from the game camera, blended between its last two
 /// updates: from its position, along its view heading and tilt.

@@ -1,5 +1,39 @@
 # Design
 
+## M8 the tower skeleton's greeting starts its fight (planned 2026-12-24, built 2026-12-25)
+
+Goal, from the user: the fight on Dead City's tower (`Skeltowr`) is broken.
+Its opening scene never plays, it doesn't fight, and it walks off the edge.
+
+Cause: one mix-up, in our notes and so in the code. The skeleton hears every
+change of Connor's state as an old and a new number. We started its greeting
+when the **new** state was the rope. But its trap covers only the top of the
+tower, so it starts listening while Connor already hangs on the rope and never
+hears him begin. The original looks at the **old** state: the scene starts when
+Connor gets **off** the rope. Without the scene the skeleton never gets its
+real alarm radius (how near Connor must be to be noticed), so it can't take
+Connor as its target. Hit in that state it runs at him blindly, without the
+check for ground ahead, and off the tower.
+
+The chain in the original (`fighting.md` section 7a, corrected):
+
+1. Connor gets off the rope: controls off, third person, the skeleton turns to
+   him, the camera cuts to a spot before its face, it speaks.
+2. The line ends: the camera flies back to where it was; the music starts.
+3. The flight ends: the camera tells Connor's listeners with Cue 201. The
+   skeleton gets its real alarm radius, the controls come back, the fight is on.
+4. After its fall the music ends too.
+
+A second fault showed once the scene played: a knock-back (`reactback`) played
+on the spot. The animation holds a step of about 410 units back, but our code
+used those steps for Lucreto only. The skeleton now uses them too. Each
+knock-back moves it, and when there is no ground behind it, it falls. Hits
+take none of its health, so this is the way to win.
+
+Two parts are ours. Without a game camera (unit tests) Cue 201 comes when the
+line ends. A save does not hold the alarm radius, so loading one made after
+the greeting gives it back.
+
 ## M8 help texts for the Modern style with keyboard and mouse (planned and built 2026-12-24)
 
 Goal, from the user: with the Modern style the original's texts are partly

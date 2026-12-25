@@ -854,6 +854,8 @@ pub struct WorldState {
     calls_out: Vec<(String, Vec<String>)>,
     /// The active perspective and the script's paired-call memory (Q89/Q193).
     pub first_person: bool,
+    /// Where the game camera is, set by the caller after its update.
+    pub camera_at: Option<[f32; 3]>,
     pub camera_world: String,
     first_person_locked: bool,
     was_first_person: bool,
@@ -4973,6 +4975,11 @@ impl WorldState {
         "0".into()
     }
 
+    /// Who hears Connor's state changes now.
+    pub(crate) fn connor_listeners(&self) -> Vec<String> {
+        self.notify.get(&CONNOR.to_ascii_lowercase()).cloned().unwrap_or_default()
+    }
+
     pub fn change_state_watch(&mut self, recipient: &str, issuer: &str, listen: bool, at: &str) {
         let list = self.notify.entry(issuer.to_ascii_lowercase()).or_default();
         let line = if listen {
@@ -5609,6 +5616,7 @@ impl Active {
                 spawned_monsters: BTreeMap::new(),
                 script_shapes: BTreeMap::new(),
                 first_person: false,
+                camera_at: None,
                 camera_world: String::new(),
                 first_person_locked: false,
                 was_first_person: false,
@@ -12637,6 +12645,56 @@ deleteObject waterfall2
     }
 
     #[test]
+    fn tower_greets_connor_as_he_gets_off_the_rope_and_the_camera_flight_starts_the_fight() {
+        use crate::character::state_number::{MOVE, ROPE, WAIT};
+        let mut a = fighter();
+        let name = a.world.anims[0].player.name.clone();
+        let c = a.world.anims[0].character.as_deref_mut().unwrap();
+        c.tower = Some(crate::tower_skeleton::Tower::new(kq8_data::characters::TowerKeys { real_alarm: 5000., react_pause: 1.2, stun_pause: 1.5, move_time: 0. }));
+        c.ai.as_mut().unwrap().settings.alarm_radius = 0.;
+        a.world.connor_at = Some([0., -2500., 100.]);
+        a.world.camera_at = Some([10., 20., 30.]);
+        a.world.first_person = true;
+        // Its trap makes it listen while he already hangs on the rope.
+        a.world.connor_state = Some(ROPE);
+        a.world.observe_connor_state();
+        a.world.change_state_watch(&name, "Connor", true, "test");
+        a.update();
+        let told = |a: &Active, text: &str| a.world.fight_log.iter().filter(|l| l.contains(text)).count();
+        let radius = |a: &Active| a.world.anims[0].character.as_ref().unwrap().ai.as_ref().unwrap().settings.alarm_radius;
+        assert_eq!(told(&a, "tower greeting"), 0, "not while he climbs");
+        a.world.requests.clear();
+        a.world.connor_state = Some(WAIT);
+        a.update();
+        assert_eq!(told(&a, "tower greeting"), 1);
+        assert!(!a.world.first_person && a.world.rope_first_person_lock);
+        assert!(matches!(&a.world.requests[..], [Request::HandsOff { on: true, .. }, Request::CamSpot { newlist: true, .. }, Request::CamCut { .. }]), "{:?}", a.world.requests);
+        assert_eq!(radius(&a), 0.);
+
+        a.world.requests.clear();
+        assert!(a.world.tower_speech_ended(&name, kq8_data::msg::Tuple::new(2000, 16, 0, 18, 1)));
+        assert!(matches!(&a.world.requests[..], [Request::CamSpot { spot, .. }, Request::CamFly { seconds: None, .. }] if *spot == [10., 20., 30.]), "{:?}", a.world.requests);
+        for _ in 0..5 { a.update(); }
+        assert_eq!(radius(&a), 0., "not before the camera is back");
+        a.world.camera_flight_ended();
+        a.update();
+        assert_eq!(radius(&a), 5000.);
+        assert!(a.world.first_person && !a.world.rope_first_person_lock);
+        assert!(a.world.requests.iter().any(|r| matches!(r, Request::HandsOff { on: false, .. })));
+        assert_eq!(told(&a, "tower line 2000 16 0 98 1"), 0, "only when the Invisible potion runs");
+
+        for state in [MOVE, ROPE, WAIT] { a.world.connor_state = Some(state); a.update(); }
+        assert_eq!(told(&a, "tower greeting:"), 1, "once only");
+
+        // The slot does not hold the radius: a load must give it back.
+        let saved = a.world.saved_placed_characters_for_disk_save();
+        let saved: Vec<SavedPlacedCharacter> = serde_json::from_value(serde_json::to_value(saved).unwrap()).unwrap();
+        a.world.anims[0].character.as_deref_mut().unwrap().ai.as_mut().unwrap().settings.alarm_radius = 0.;
+        a.world.restore_placed_characters(&saved);
+        assert_eq!(radius(&a), 5000.);
+    }
+
+    #[test]
     fn tower_waits_at_a_drop_and_holds_its_attack_while_connor_is_on_the_rope() {
         struct Ledge;
         impl crate::connor_mover::GroundLookup for Ledge {
@@ -12704,7 +12762,7 @@ deleteObject waterfall2
         let name = a.world.anims[0].player.name.clone();
         a.world.simulation_time = 10.0;
         a.world.anims[0].character.as_deref_mut().unwrap().tower = Some(crate::tower_skeleton::Tower::new(keys));
-        a.world.tower_notified(&name, &["Connor".into(), "0".into(), state_number::ROPE.to_string()]);
+        a.world.tower_notified(&name, &["Connor".into(), state_number::ROPE.to_string(), state_number::WAIT.to_string()]);
         a.world.tower_fall_start(0);
         {
             let tower = a.world.anims[0].character.as_deref_mut().unwrap().tower.as_mut().unwrap();
@@ -12725,7 +12783,7 @@ deleteObject waterfall2
         let tower = restored.world.anims[0].character.as_deref().unwrap().tower.as_ref().unwrap();
         assert_eq!((tower.move_time, tower.time_to_run, tower.flinch_pause), (6.0, 4.0, 1.2));
         assert!(tower.stagger_ended);
-        restored.world.tower_notified(&name, &["Connor".into(), "0".into(), state_number::ROPE.to_string()]);
+        restored.world.tower_notified(&name, &["Connor".into(), state_number::ROPE.to_string(), state_number::WAIT.to_string()]);
         assert!(!restored.world.fight_log.iter().any(|line| line.contains("tower line 2000 16 0 18 1")), "the greeting must not repeat");
         assert!(restored.world.tower_cue(&name, Some(&"50".into())));
         assert!(restored.world.fight_log.iter().any(|line| line.contains("tower line 2000 16 12 22 2")), "the saved fall must continue to its second scream");

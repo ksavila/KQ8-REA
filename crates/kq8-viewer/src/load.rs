@@ -10291,10 +10291,10 @@ mod campaign_tests {
         let heading = kq8_core::connor_auto::heading_towards(from, [edge.position[0], edge.position[1]]);
         let ai = active.world.anims[0].character.as_ref().unwrap().ai.as_ref().unwrap();
         assert_eq!(ai.settings.alarm_radius, 0.);
-        active.world.connor_state = Some(kq8_core::character::state_number::WAIT);
+        active.world.connor_state = Some(kq8_core::character::state_number::ROPE);
         active.update();
         active.scripts.call("TowSklTp.cs", &["TowSklTp".into(), "On".into()], &mut active.world);
-        active.world.connor_state = Some(kq8_core::character::state_number::ROPE);
+        active.world.connor_state = Some(kq8_core::character::state_number::WAIT);
         for _ in 0..240 {
             active.update();
             if active.world.anims[0].character.as_ref().unwrap().ai.as_ref().unwrap().settings.alarm_radius > 0. { break; }

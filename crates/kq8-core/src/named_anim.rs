@@ -340,7 +340,7 @@ impl NamedAnimPlayer {
     /// Lucreto placements use the same physical backwards stagger.
     pub fn character_steps(&mut self, class: kq8_data::characters::Class) {
         self.loops_move_base = true;
-        self.physical_stagger = class == kq8_data::characters::Class::Lucreto;
+        self.physical_stagger = matches!(class, kq8_data::characters::Class::Lucreto | kq8_data::characters::Class::TowerSkeleton);
     }
 
     pub fn steps_move_base(&self) -> bool {

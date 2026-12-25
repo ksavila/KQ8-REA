@@ -1,5 +1,35 @@
 # MODLOG
 
+## 2026-12-25 — The skeleton on Dead City's tower greets, fights and falls
+
+- Playtest bug: its opening scene never played, it didn't fight, and it walked
+  off the tower by itself.
+- Cause 1: the scene waited for Connor to **start** climbing the rope, but the
+  skeleton only listens at the top of the tower. The original plays it when he
+  gets **off** the rope. Without the scene it never noticed him, and once hit
+  it ran at him blindly, off the edge.
+- Cause 2: a knock-back played on the spot. Its animation moves the skeleton
+  about 410 units back, but we used such steps for Lucreto only.
+- Now: at the top the controls go off, the camera cuts to the skeleton, it
+  speaks, the camera flies back, the music starts and the fight is on. It takes
+  no damage; knock it back to an edge and it falls and drops the chain mail.
+- Its line about a "feeble potion" comes only while Connor is invisible.
+- Ours, not traced: loading a save made after the scene gives the skeleton back
+  the distance at which it notices Connor.
+- Checked: the old build with a real climb (no scene). In the new one a new
+  test (`tower_climb.rs`) climbs the real rope, sees the scene and its attack,
+  and knocks it off the tower. With the Modern camera the scene and the
+  knock-backs worked too. Unit tests and the older tower tests pass. The user
+  tested the fix by hand and it works. **Not tested:** a real save and load on
+  the tower, starting the climb in first person, the fall with the Modern
+  camera.
+- Found, not changed: after Connor leaves the tower he should lose the special
+  stagger its script gives him, but our command refuses the script's short form
+  (`KQMonster::setSpecialReact Connor none`), so he keeps it.
+- To try it: `cargo play --world DeadCity --god --item INVITEM_RopeAndHook`. In
+  the terminal type `move Connor 0 182000 123862 4600 0 0 1.5`, press Enter,
+  use the rope on the tower and climb up.
+
 ## 2026-12-24 — Connor no longer circles for ever at Dead City's pedestals
 
 - Playtest bug: placing the paddle (the key-like item) on a pedestal for the
