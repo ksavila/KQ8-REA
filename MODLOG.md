@@ -1,5 +1,28 @@
 # MODLOG
 
+## 2026-12-24 — Leaving Castle Daventry no longer drops Connor under the cave
+
+- Playtest bug: back in Daventry, Connor stood under the cave floor and could
+  not get out. For one moment after loading he stood at Daventry's usual start.
+  The cave was too far from there, so its floor was switched off, and he fell
+  through before it was back. How the frames fell decided if it happened, which
+  is why the automated campaign got past it.
+- He now stands at the portal's place as soon as the world is built, as in the
+  original (`world-change.md` rule 20.1). This also cures the same fall from
+  the Ice World to Barren and from Temple 2 back to Temple 1.
+- Checked: a new test (`portal_arrival.rs`: the castle's exit and Ice World to
+  Barren; it fails without the fix), the unit tests, and 17 of the 18 portals
+  once each. The user tested the fix by hand and it works. **Not tested:**
+  Swamp's `skport3`, which the test command could not open.
+- Not changed: a script that moves Connor far away inside one world could still
+  meet a switched-off floor on a slow frame. Not seen, only possible.
+- `cottage_door_mushrooms_and_castle_round_trip` fails at a pickup tutorial,
+  before any portal; it does so without this change too.
+- A game saved under the floor stays there. In the game's terminal window type
+  `move Connor 0 158281 305600 9925 0 0 0` and press Enter.
+- To try it: `cargo play`, load a save in the castle and leave by its exit:
+  Connor stands in the cave, on its floor.
+
 ## 2026-12-24 — Aspect Ratio is a drop-down list too
 
 - Options > Graphics: Aspect Ratio opens the same list as Resolution (next
