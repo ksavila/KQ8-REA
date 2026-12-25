@@ -1,5 +1,21 @@
 # MODLOG
 
+## 2026-12-25 — Connor loses the tower's stagger when he leaves the tower
+
+- On Dead City's tower a script lets hits stagger Connor backwards. When he
+  left, he kept that stagger until he went to another world or a save was loaded.
+- Cause: the script switches it off with `KQMonster::setSpecialReact Connor
+  none`, without a number. Our command wanted a number and refused the line.
+  The original needs none there, and now ours doesn't either.
+- Checked: a unit test, and a run that climbs the tower and leaves it: the
+  stagger is set at the top and cleared on leaving. **Not tested:** by hand.
+- Seen, not changed: saves do not hold the stagger, so one made on the tower
+  may load without it. The same script also asks to put a living skeleton back
+  to sleep when Connor leaves (`KQMonster::setState Skeltowr Unborn`), which is
+  not built yet.
+- To try it: climb the tower as in the entry below and leave it. The game's
+  `characters.log` says `Connor's special react now None`.
+
 ## 2026-12-25 — The skeleton on Dead City's tower greets, fights and falls
 
 - Playtest bug: its opening scene never played, it didn't fight, and it walked

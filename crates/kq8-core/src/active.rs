@@ -3943,18 +3943,20 @@ impl WorldState {
     /// `KQMonster::setReactPercent <who> <p>` and `KQMonster::setSpecialReact
     /// <who> <movement> <p>` (`fighting.md` rule 23, batch 2): `-1` puts
     /// the normal percent back to the default (0.9, Connor 0.5); `none` or
-    /// `null` clears the special react. Short lines are refused (Do not
-    /// reproduce: the original reads past the end).
+    /// `null` clears the special react and needs no percent (the tower's
+    /// `Off` gives none). Other short lines are refused (Do not reproduce:
+    /// the original reads past the end).
     fn react_command(&mut self, words: &[String], at: &str) -> String {
         let special = words[0] == "KQMonster::setSpecialReact";
+        let clears = special && words.get(2).is_some_and(|m| m.eq_ignore_ascii_case("none") || m.eq_ignore_ascii_case("null"));
         let need = if special { 4 } else { 3 };
-        if words.len() < need || !looks_like_number(&words[need - 1]) {
+        if !clears && (words.len() < need || !looks_like_number(&words[need - 1])) {
             self.note(format!("{at}: usage: {} <name> {}<percent>; nothing (fighting.md rule 23)", words[0], if special { "<movement> " } else { "" }));
             return "1".into();
         }
         let who = words[1].clone();
-        let p = number_value(&words[need - 1]) as f32;
-        let movement = special.then(|| words[2].clone()).filter(|m| !m.eq_ignore_ascii_case("none") && !m.eq_ignore_ascii_case("null"));
+        let p = if clears { 0. } else { number_value(&words[need - 1]) as f32 };
+        let movement = (special && !clears).then(|| words[2].clone());
         let shown = |v: Option<f32>, default: f32| v.map_or(format!("default {default}"), |v| v.to_string());
         let line = if who.eq_ignore_ascii_case(CONNOR) {
             if special {
@@ -12470,6 +12472,11 @@ endif
         a.test_command("KQMonster::setReactPercent Connor -1", "t");
         a.test_command("KQMonster::setSpecialReact Connor none -1", "t");
         assert_eq!(a.world.connor_react, (None, None), "back to his own 0.5");
+        for clear in ["none", "null"] {
+            a.test_command("KQMonster::setSpecialReact Connor reactback 0.48", "t");
+            assert_eq!(a.test_command(&format!("KQMonster::setSpecialReact Connor {clear}"), "t").as_deref(), Some("0"));
+            assert_eq!(a.world.connor_react.1, None, "clearing needs no percent (towSklTp.cs Off)");
+        }
         assert_eq!(a.test_command("KQMonster::setSpecialReact Connor reactback", "t").as_deref(), Some("1"), "a short line is refused");
         a.world.connor_at = Some([1000.0, 2000.0, 300.0]);
         a.world.connor_heading = 0.0;

@@ -370,7 +370,9 @@ Words used here:
     **on Connor**: 0.21 and `reactback` 0.48 on `On`, `-1` and `none` on
     `Off`, so on the tower he flinches far more often and sometimes
     staggers back. (Do not reproduce: the original checks one argument
-    too few and then reads past the end; refuse short lines.) The flinch is an
+    too few and then reads past the end; refuse short lines. Clearing with
+    `none` or `null` never reads a percent, so there the short line is
+    right: the tower's `Off` uses it; traced 2026-12-25.) The flinch is an
     ordinary movement in its current state (standing or moving): when it
     ends, the chase timer is set to 5 s and the 2 s pause starts
     (`character-movement.md` rule 18), and the standing / moving state goes
