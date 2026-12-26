@@ -985,6 +985,19 @@ impl Mover {
         self.state = State::Fall { start_z: self.position[2] - JUMP_DEATH_OFFSET, stuck: 0 };
     }
 
+    /// Connor's Fall state was entered while the mover was not falling: a
+    /// refused Fall request, kept waiting, was admitted after he had
+    /// already landed. The fall's own checks ("Falling off an edge" rules
+    /// 3-4) only run in `State::Fall`, so without this nothing ends it.
+    /// The start height is his height now. Returns whether it was needed.
+    pub fn fall_admitted(&mut self) -> bool {
+        if self.state != State::Normal {
+            return false;
+        }
+        self.state = State::Fall { start_z: self.position[2], stuck: 0 };
+        true
+    }
+
     /// A script's `move` has just set his position (`objects.md` "(d)",
     /// refined 2026-10-17, Q92): no collision tests, but the move step's
     /// vertical bookkeeping still runs: up by the step-up and down by the

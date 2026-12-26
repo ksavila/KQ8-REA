@@ -1,5 +1,29 @@
 # MODLOG
 
+## 2026-12-25 — Connor no longer freezes in the falling animation
+
+- Playtest bug, seen once in Dead City: Connor stood on the ground in the
+  falling animation, and lifting him 3,000 did not free him.
+- Cause: a request to start falling that comes while he is busy (for example
+  changing weapons) waits its turn. It could get its turn after he had landed.
+  He then "fell" while standing, and nothing ended that. A lift only repeated it.
+- Fix 1 (`connor_requests.rs`): a waiting fall request is dropped once that
+  fall is over.
+- Fix 2, the safety net (`connor_update.rs`, `connor_mover.rs`): if the falling
+  animation is on with no fall under way, a fall is started, so the normal
+  landing check ends it. This should also free a game saved while stuck.
+- Fix 1 is ours, not traced: what the original does with such a request is not
+  known.
+- Checked: in the real game in Dead City, drawing the axe just before a 1,500
+  drop froze him in the old build, and a 3,000 lift did not help; in the new one
+  he lands and stands both times. Two new unit tests (a drop or jump mixed with a
+  weapon change, a script's list and other requests) fail without the fix.
+  **Not tested:** by hand, and a real save made while stuck. The playtest had
+  no log here, so that a weapon change set it off that time is a guess.
+- To try it (one line; it draws the axe and drops him by itself):
+  `cargo play --world DeadCity --god --no-ai --item SmallAx --command "KQConner::setDoMode 0,62" --console "move Connor 1 0 0 1500 0 0 0,63"`
+  About four seconds in, he draws the axe, drops, lands and stands, and the keys work.
+
 ## 2026-12-25 — Connor loses the tower's stagger when he leaves the tower
 
 - On Dead City's tower a script lets hits stagger Connor backwards. When he

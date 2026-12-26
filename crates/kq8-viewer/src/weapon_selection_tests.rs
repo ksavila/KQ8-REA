@@ -93,6 +93,32 @@ pub(super) fn tick(sim: &mut ConnorSim, active: &mut Active) {
     sim.finish_weapon_step(Some(&mut active.world));
 }
 
+#[test]
+fn landing_during_a_weapon_change_ends_the_falling_animation() {
+    let mut a = Active::new(Default::default(), vec![], vec![], ["Connor".to_string()], []);
+    let mut sim = controller();
+    for bank in ["", "fists.anm/"] {
+        for action in ["jumphold", "jumpend"] {
+            let name: &'static str = Box::leak(format!("{bank}{action}").into_boxed_str());
+            sim.movements.push(DrawnMovement { name, qualified: name, first_person: false,
+                movement_loop: MovementLoop { duration: 0.6, frames: 2, repeat: action == "jumphold",
+                    cut_short: true, speed: 1., ..Default::default() }, frames: 2, anim: 0, parts: vec![] });
+        }
+    }
+    for m in &mut sim.movements { if m.name.ends_with("draw") { m.movement_loop.duration = 1.; } }
+    // He draws his fists as he steps off a ledge and lands before they are out.
+    sim.mover = Mover::new([0., 0., 2000.], true);
+    sim.mover.on_ground = false;
+    sim.ready_set(Some("fists.anm".into()), WeaponMode::Hand, Some(kq8_core::weapons::FISTS.into()), false, false, false);
+    assert!(sim.readying);
+    for lift in [0., 3000.] {
+        sim.mover.position[2] += lift;
+        for _ in 0..90 { tick(&mut sim, &mut a); }
+        assert_eq!((sim.walker.mode, sim.mover.position[2], sim.readying), (Mode::Free, 0., false),
+            "after a lift of {lift}: {} pending {:?}", sim.walker.movement, sim.pending_state);
+    }
+}
+
 fn finish(sim: &mut ConnorSim, active: &mut Active) {
     for _ in 0..40 {
         if !sim.readying { return; }

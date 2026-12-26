@@ -340,6 +340,14 @@ impl Dispatch<'_> {
     }
 
     pub(super) fn request(&mut self, mover: &mut Mover, walker: &mut Walker, active: &mut Active, mut incoming: Request) -> String {
+        // Ours, not traced: a waiting Fall is dropped once its fall is over.
+        // Admitted after the landing it put him back in the falling
+        // animation on the ground, and the request it displaced then waited
+        // in its place and upset the next fall.
+        if mover.state == State::Normal && matches!(self.pending, Some(Request::ConnorTransition(StateRequest::Fall))) {
+            *self.pending = None;
+            self.log.detail(format!("connor update {}: a waiting Fall request is dropped: that fall is over", self.updates));
+        }
         if matches!(incoming, Request::ConnorTransition(StateRequest::RetryPending)) {
             let Some(old) = self.pending.take() else { return "completion: no pending state".into(); };
             if !self.admits(walker, &old) {
@@ -702,6 +710,67 @@ mod tests {
         assert!(tick.report.hits.is_empty()); assert!(hands);
         assert_eq!(pending, Some(Request::ConnorTransition(StateRequest::Wait)));
         assert!(matches!(active.world.scripted_death, kq8_core::connor::ScriptedDeath::HoldUntil(45)));
+    }
+
+    /// Runs Connor over flat ground with the real update and the real
+    /// dispatcher: `setup` starts something, then he has time to land, is
+    /// lifted 3,000 as from the console, and has time to land again. Gives
+    /// his mode at both rests.
+    fn rests_after_fall(height: f32, setup: impl FnOnce(&mut Dispatch<'_>, &mut Mover, &mut Walker, &mut Active)) -> [Mode; 2] {
+        struct Flat;
+        impl kq8_core::connor_mover::GroundLookup for Flat {
+            fn ground(&self, _: f32, _: f32) -> Option<(f32, [f32; 3])> { Some((0., [0., 0., 1.])) }
+        }
+        let clip = |updates: f32, repeat| MovementLoop { duration: updates / 15., frames: 2, repeat, cut_short: true, speed: 1., ..Default::default() };
+        let list = [("stop", clip(15., true)), ("jump", clip(10., false)), ("jumphold", clip(3., true)), ("jumpend", clip(10., false)),
+            ("draw", clip(10., false)), ("undraw", clip(10., false))];
+        let loops = |n: &str| list.iter().find(|(name, _)| *name == n).map(|(_, l)| l);
+        let mut active = Active::new(kq8_data::world_script::Vars::default(), vec![], vec![], ["Connor".to_string()], Vec::<(String, Vec<u8>)>::new());
+        let mut mover = Mover::new([0., 0., height], true); let mut walker = Walker::new(0.);
+        mover.on_ground = height == 0.;
+        let (mut pending, mut hands) = (None, false);
+        with_dispatch(&mut pending, &mut hands, false, |d| {
+            setup(d, &mut mover, &mut walker, &mut active);
+            let mut rest = |lift: f32| {
+                mover.position[2] += lift;
+                for _ in 0..90 {
+                    kq8_core::connor_update::tick_with_requests(&mut mover, &mut walker, Intent::default(), false, &loops, &Flat,
+                        &mut |m, w, next| { d.request(m, w, &mut active, Request::ConnorTransition(next)); });
+                    // As `weapon_step`: a landing ends a weapon change.
+                    if *d.swap && walker.mode != Mode::Special { *d.swap = false; walker.restore_swap_owner(false); }
+                }
+                assert!(mover.on_ground && mover.position[2] == 0., "{:?}", mover.position);
+                walker.mode
+            };
+            [rest(0.), rest(3000.)]
+        })
+    }
+
+    #[test]
+    fn no_fall_leaves_connor_in_the_falling_animation() {
+        use kq8_core::connor::{JumpKind, SpecialStep};
+        let step = |n: &'static str| SpecialStep::Play(n, n.into());
+        let mut wrong = Vec::new();
+        let mut check = |what: &str, got: [Mode; 2]| if got != [Mode::Free; 2] { wrong.push(format!("{what}: {got:?}")) };
+        check("plain fall", rests_after_fall(2000., |_, _, _, _| {}));
+        check("plain jump", rests_after_fall(0., |_, m, w, _| { m.start_jump(); w.start_jump(JumpKind::Stand); }));
+        check("Wait asked for in a jump", rests_after_fall(0., |d, m, w, a| {
+            m.start_jump(); w.start_jump(JumpKind::Stand);
+            d.request(m, w, a, Request::ConnorWait { at: "script".into() });
+        }));
+        check("Special asked for in a jump", rests_after_fall(0., |d, m, w, a| {
+            m.start_jump(); w.start_jump(JumpKind::Stand);
+            d.request(m, w, a, Request::ConnorSpecial { items: "stop".into(), at: "script".into() });
+        }));
+        check("fall during a scripted list", rests_after_fall(2000., |_, _, w, _| { w.start_special(vec![step("draw"), step("undraw")]); }));
+        check("fall during a weapon change", rests_after_fall(2000., |d, _, w, _| { *d.swap = true; w.start_swap_special(vec![step("undraw"), step("draw")]); }));
+        check("Fall left waiting on the ground", rests_after_fall(0., |d, m, w, a| {
+            *d.pending = Some(Request::ConnorTransition(StateRequest::Fall));
+            d.request(m, w, a, Request::ConnorTransition(StateRequest::Wait));
+        }));
+        // As in a game saved while he was stuck.
+        check("Fall state on the ground", rests_after_fall(0., |_, _, w, _| w.set_mode(Mode::Fall)));
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]

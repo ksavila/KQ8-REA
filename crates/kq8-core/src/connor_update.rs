@@ -255,6 +255,10 @@ pub fn tick_with_requests<'a>(
     // The choice this update uses the water test from the end of the last
     // move (water.md "Wading animations" rule 3).
     walker.submerged = mover.submerged;
+    // The Fall state always has a fall to end, however it was entered.
+    if walker.mode == Mode::Fall && mover.fall_admitted() {
+        notes.push(format!("Fall state without a fall (a Fall request admitted late): it starts at z={:.0} and ends as any fall", mover.position[2]));
+    }
     let mut step = None;
     let report = if mover.state == State::Dead {
         // The mover stands still; the death animation plays on.
