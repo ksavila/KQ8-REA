@@ -480,7 +480,8 @@ How it works, in plain language:
    and Connor are skipped, since the player aims past him.
 4. The crosshair shows a dot; a ring appears for something usable (gold
    in reach, grey too far) or an enemy (red, with a weapon ready).
-   An item in hand is shown beside it.
+   An item in hand is shown beside it. The Swamp's puzzle stumps never get
+   a ring: it would show only on the safe ones.
 5. Forward and the side keys move Connor relative to the view. Back
    still steps backward, so he can retreat while facing an enemy.
 6. The pointer comes back for the map, menus and questions, when Z

@@ -6791,8 +6791,12 @@ impl Active {
     /// from `feet` would be in reach, by the click's own rules (a
     /// conversation partner's areas, the river's 1,300, else the box).
     /// `None`: a click there does nothing (no script). Changes nothing.
+    /// Also `None` for every tile of the Swamp's floor puzzle: only its safe
+    /// tiles have a script (secondary-tile-puzzles.md rule 17), so showing
+    /// that would give the answer away.
     pub fn click_reach(&self, name: &str, feet: [f32; 3], attack_dist: f32) -> Option<bool> {
         let w = &self.world;
+        if w.swamp_tiles.contains_key(&name.to_ascii_lowercase()) { return None; }
         let known = w.items.index(name).is_some() || w.chest_index(name).is_some() || w.object_index(name).is_some() || w.door_index(name).is_some();
         if !known {
             let clickable = w.clickables.iter().find(|c| c.name.eq_ignore_ascii_case(name))

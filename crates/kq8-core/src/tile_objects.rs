@@ -393,6 +393,21 @@ mod tests {
         a.scripts.vars.set("Swamp::Tile::PowerOn","True".into());a.scripts.vars.set("Swamp::Tile::SwitchOn","True".into());a.world.updates=45;a.world.advance_clock_for_test(3.);a
     }
 
+    /// The Modern crosshair must not tell safe Swamp tiles (scripted, rule
+    /// 17) from the others, near or far; other scripted things keep theirs.
+    #[test]
+    fn crosshair_does_not_give_away_safe_swamp_tiles() {
+        let mut a=active();
+        for scripted in [false,true] {
+            a.world.clickables[0].script=scripted.then(||"fiensafe.cs".into());
+            a.world.swamp_tiles.get_mut("tile00").unwrap().has_script=scripted;
+            for feet in [[10.,20.,30.],[5000.,20.,30.]] {assert_eq!(a.click_reach("Tile00",feet,300.),None,"scripted {scripted}");}
+        }
+        a.world.swamp_tiles.clear();
+        assert_eq!(a.click_reach("tile00",[10.,20.,30.],300.),Some(true));
+        assert_eq!(a.click_reach("tile00",[5000.,20.,30.],300.),Some(false));
+    }
+
     #[test]
     fn secondary_tiles_grouped_dispatch_flags_damage_and_continuation() {
         use crate::{active::{AnimObject,Request},kept_interactions::KeptInteractions,character::state_number};

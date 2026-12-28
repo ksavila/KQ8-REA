@@ -1,5 +1,19 @@
 # MODLOG
 
+## 2026-12-28 — The crosshair no longer gives away the swamp's safe stumps
+
+- Playtest report: with the Modern camera, the ring appeared only on the safe
+  stumps of the swamp's hopping puzzle.
+- Cause: the ring shows on things that have a script. Only the safe stumps have
+  one (an empty one, which is how the original marks them).
+- Fix (`active.rs`): no stump or gas trap in that puzzle gets a ring or a
+  controller button hint. Clicking them and throwing rocks work as before.
+- Checked: a new unit test, and one turn of the view over the stumps in the real
+  game: the old build ringed nine stumps, all safe; the new one ringed none. Then tried by hand.
+  **Not tested:** with a rock in hand.
+- To try it: `cargo play --world Swamp --god --no-ai --command "sendEvent 0 fiendoor KQCueEvent 13 0,1"`
+  Connor starts beside the stumps. Point the crosshair at any of them: it stays a dot.
+
 ## 2026-12-27 — Pushing the metal box out frees the girl in Dead City
 
 - Playtest bug: the box could be pushed past the right spot and no scene came.
