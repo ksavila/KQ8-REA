@@ -1,5 +1,26 @@
 # MODLOG
 
+## 2026-12-28 — The cracked pillar in Dead City falls at the first touch
+
+- Playtest bug: Connor could push the cracked pillar in the Hall of Respite, so
+  it fell in the wrong place and was no use for crossing the black liquid.
+- Cause: the pillar's own script makes it fall 0.3 seconds after Connor touches
+  it. We never told the script about a touch that turned into a push, so it only
+  fell once he stopped pushing. In the old build he pushed it over 9,000 units.
+- Fix (`connor_view.rs`): an object that can be pushed and whose script also
+  answers a touch is now a wall for Connor. He stops at it, and it falls where it
+  stands. In all the worlds' object files this pillar is the only such object.
+- That Connor never starts to push comes from the user's recording of the
+  original, not from our study of the program (`pushing.md`).
+- Checked: a new test (`cracked_pillar.rs`) in the real game, with damage on:
+  he touches it, it falls in place, he jumps up, walks to its end and leaps to
+  the far bank. It also falls in place with an axe in hand and when he comes at
+  an angle. Pushing the metal box (`girl_rescue.rs`) still works. The user
+  tried it by hand and it worked.
+- A save in which the pillar was already pushed keeps it in the wrong place.
+- To try it: `cargo play --world DeadCity --god --no-ai --console "move Connor 0 36800 204900 -1 0 0 0,30"`,
+  then walk forward into the pillar.
+
 ## 2026-12-28 — The crosshair no longer gives away the swamp's safe stumps
 
 - Playtest report: with the Modern camera, the ring appeared only on the safe

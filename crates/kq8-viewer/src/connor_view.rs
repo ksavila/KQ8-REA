@@ -3323,6 +3323,13 @@ pub fn connor_step(
     );
     scene.not_pushable = sim.not_pushable.clone();
     if let Some(doors) = doors.as_ref() {
+        // pushing.md "Do not reproduce": an object whose own script answers
+        // Connor's touch (Dead City's cracked pillar) is a wall for him, so
+        // the touch is a hit and its script hears of it.
+        use kq8_core::collide::{PUSHABLE, SCRIPTED_PUSH};
+        scene.not_pushable.extend(objects.iter().flat_map(|o| &o.0)
+            .filter(|o| o.kind.collision_type & (PUSHABLE | SCRIPTED_PUSH) == PUSHABLE && doors.active.has_contact_script(&o.name))
+            .map(|o| o.name.clone()));
         if let Some(tiles) = &doors.active.world.push_tiles {
             if tiles.solved {
                 scene.not_pushable.extend(tiles.cells.keys().cloned());

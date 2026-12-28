@@ -384,6 +384,13 @@ Words used here:
 
 ## Do not reproduce
 
+- **A physical pushable whose script answers Connor's touch** (type 0x100
+  without 0x10000, and the three conditions of `connor-collision.md` rule 7).
+  Data: only Dead City's cracked pillar, `eplrdie.kq` (type 0x121). By the
+  rules above, empty hands would push it for the 0.3 s before its script
+  topples it. The user saw no push in a recording of the original
+  (2026-12-28); why is not traced. Do: treat it as a wall, so it is never
+  moved, and the touch reaches its script.
 - **Walking into a scripted pushable that doesn't react** (last-but-one
   edge case): no data does it; if it ever happens, treat the touch as a
   wall hit as well, and log it.
