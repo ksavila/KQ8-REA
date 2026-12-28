@@ -1058,6 +1058,16 @@ fn find<'a>(movements: &'a [DrawnMovement], set: Option<&str>, name: &str) -> Op
     movements.iter().find(|m| m.name.eq_ignore_ascii_case(name) || m.qualified.eq_ignore_ascii_case(name))
 }
 
+/// A movement a script's Special list names without an `AnimList`: as
+/// [`find`]; when neither the weapon's list nor his own has it (Swamp's
+/// Henchman killed with a weapon that has no `kill2`), the first other
+/// weapon's version. That last part is ours, not the original's: without it
+/// the scene's cameras would film Connor standing still.
+fn find_scripted<'a>(movements: &'a [DrawnMovement], set: Option<&str>, name: &str) -> Option<&'a DrawnMovement> {
+    find(movements, set, name).or_else(|| movements.iter().find(|m| !m.first_person
+        && m.name.contains('/') && kq8_core::connor::plain_movement_name(m.name).eq_ignore_ascii_case(name)))
+}
+
 impl ConnorSim {
     fn saved_movement_name(&self, name: &str) -> Option<&'static str> {
         let movement = self.drawn(name)?;
@@ -2944,7 +2954,16 @@ impl ConnorSim {
         self.placement.angles = if flags & 2 == 0 { turn }
             else if note.is_none() { [pitch, roll, old.1 + turn[2]] } else { [pitch, roll, old.1] };
         self.walker.heading = self.placement.angles[2];
-        let tilt = note.map_or_else(String::new, |reason| format!(" ({reason})"));
+        let mut tilt = note.map_or_else(String::new, |reason| format!(" ({reason})"));
+        // A script has prepared him for a scene (`preSpecial`) and now turns
+        // him itself: what was left of the turn of his last swing or click
+        // must not go on (ours: it swung the Henchman's whole death round).
+        use kq8_core::connor_auto::{AutoKind, AutoPhase};
+        if self.walker.pre_special_stop && flags & 2 == 0
+            && self.walker.auto.as_ref().is_some_and(|a| a.kind == AutoKind::Point && a.phase == AutoPhase::Turning && a.cue.is_none()) {
+            self.walker.auto = None;
+            tilt += " (his unfinished automatic turn dropped)";
+        }
         let set = self.mover.position;
         let drop = self.mover.after_move(world);
         let mut rest = format!("; the move step: gravity step {drop:.1} -> z {:.1}", self.mover.position[2]);

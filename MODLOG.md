@@ -1,5 +1,32 @@
 # MODLOG
 
+## 2026-12-28 — Connor's execution of the Swamp Henchman plays
+
+- Playtest bug: the Henchman's death scene on the tower's bridge made no sense.
+  He vanished, and three cameras filmed Connor standing still for 12 seconds.
+- Cause: the scene is one long movement (`kill2`) in which Connor and the
+  Henchman are a single model: the kill, then the body thrown over the edge.
+  Only five hand weapons' movement lists have it. We looked for it in Connor's
+  own list, did not find it and skipped it.
+- Fix 1 (`load.rs`): a movement a script asks for that is not in his own list is
+  now loaded from each hand weapon that has it. Barren's `attack3` is the only
+  other such movement in any world.
+- Fix 2 (`connor_view.rs`, `connor_requests.rs`), ours: a weapon without the
+  scene (e.g. the Flame Sword) borrows the axe's; in the scene Connor then holds
+  the axe. What the original shows in that case was not checked.
+- Fix 3 (`connor_view.rs`), ours: if the killing blow landed while Connor was
+  still turning to him, that turn went on and swung the whole scene round by up
+  to half a turn. It now stops when the script places Connor for the scene.
+- Checked: a new test (`swamp_henchman_death.rs`) kills him with real swings of
+  the five weapons, the Flame Sword, and in first person: the movement plays its
+  full 9.9 seconds, nothing turns it, the hand appears after it and the keys work
+  again. By the numbers in the model, the body goes over the edge about 7.6 s in
+  and falls past the third camera, which looks up from below. Unit tests pass.
+  The user played the command below: works great. **Not tested:** the fight
+  reached through the chest, and a real save.
+- To try it (one line; he has 5 health left, so one hit kills him):
+  `cargo play --world Swamp --god --item SkelKingSword --command "set Swamp::Henchman::metConnor 1,1" --command "KQConner::setDoMode 0,40" --command "sendEvent 0 Henchman KQStatsChangeRequestEvent -845 0 0 0 0,30" --console "move Connor 0 146300 31300 14530 0 0 1.57,15" --console "move Henchman 0 148200 31300 14800 0 0 -1.57,15"`
+
 ## 2026-12-28 — The cracked pillar in Dead City falls at the first touch
 
 - Playtest bug: Connor could push the cracked pillar in the Hall of Respite, so

@@ -483,13 +483,18 @@ impl Dispatch<'_> {
             }
             Request::ConnorSpecial { items, at } => {
                 let current_set = self.weapon_set.as_deref();
+                // The script's `setThirdPerson` just before may not have
+                // changed the drawn list yet.
+                let third_person = active.world.equipped_weapon_bank(false, *self.set_mode);
                 let resolve = |list: Option<&str>, word: &str| {
                     match list {
                         Some(file) => {
                             let wanted = kq8_core::connor::special_movement_name(file, word);
                             self.movements.iter().find(|m| m.name.eq_ignore_ascii_case(&wanted)).map(|m| m.name)
                         }
-                        None => find(self.movements, current_set, word).map(|m| m.name),
+                        None => find(self.movements, current_set, word)
+                            .or_else(|| find_scripted(self.movements, third_person.as_deref(), word).filter(|_| !active.world.first_person))
+                            .map(|m| m.name),
                     }
                 };
                 let steps = kq8_core::connor::special_steps(&items, &resolve);

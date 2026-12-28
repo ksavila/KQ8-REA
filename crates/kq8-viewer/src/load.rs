@@ -4397,6 +4397,23 @@ impl Placer<'_> {
                 wanted.extend(record.into_inner());
             }
         }
+        // A scripted movement that is not in Conner.anm at all belongs to
+        // the weapon he holds then (Swamp's Henchman: `special kill2`, which
+        // only five hand weapons' lists have; Conner.anm has no such name).
+        // Which weapon that will be is not known here: load each one's own.
+        if let Some(f) = &self.connor_fight {
+            let in_list = |sections: &[kq_text::Section], word: &str| sections.first().is_some_and(|s| s.entries.iter()
+                .any(|(key, name)| key.to_ascii_lowercase().starts_with("movement") && name.trim().eq_ignore_ascii_case(word)));
+            let words: Vec<String> = wanted.iter().filter(|(file, word)| file.is_none() && !in_list(anm, word)).map(|(_, word)| word.clone()).collect();
+            if !words.is_empty() {
+                for (_, file) in &f.third_person.hand {
+                    let sections = read_set(self.game, self.world, file);
+                    for word in words.iter().filter(|word| in_list(&sections, word)) {
+                        wanted.insert((Some(file.clone()), word.clone()));
+                    }
+                }
+            }
+        }
         // pushing.md rule 11g (Q173): a `KQPaddleObject` (Dead City's
         // `paddle2`, loaded by a script) plays these itself; no script
         // line names them.
