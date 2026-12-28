@@ -1,5 +1,36 @@
 # MODLOG
 
+## 2026-12-27 — Pushing the metal box out frees the girl in Dead City
+
+- Playtest bug: the box could be pushed past the right spot and no scene came.
+- Cause: the spot is an invisible trigger box. Its script waits for "the box
+  left, but something else is still inside". In the original that something is
+  two fixed bumpers at the trigger's edges. We counted only things that move into
+  a trigger, never things that already stand in one, so for us it was empty.
+- Fix 1 (`active.rs`, `draw_distance.rs`): an object that already stands in a
+  trigger when it comes into play now counts as inside (traced: `traps.md` rule
+  5c, `object-lighting.md` rule 41).
+- Fix 2 (`door_view.rs`): the triggers never got the shapes of plain objects in
+  the real game; the list was already empty when it was copied. So a script
+  moving such an object out of a trigger was not noticed either.
+- Fix 3 (`active.rs`): the scene puts the box at height -1, which left it under
+  the floor. Such objects are now lifted onto the floor (`buildings.md` rule 3).
+- Looked through all worlds: at the start, fix 1 changes only this trigger and
+  the Sylph's four block plates, which play as before (one of them tried).
+- Checked: in the real game the old build does nothing; in the new one a new
+  test (`girl_rescue.rs`) pushes the box, the scene plays to its end, she
+  leaves, 4,000 experience comes and the keys work again. Also from a save made
+  half-way through the push, and from one changed to look like an older save. Unit
+  tests (three new), and the book, pedestal, portal and tower tests pass.
+  **Not tested:** by hand, how it looks, sound, and with the Modern camera.
+- A save in which the box is already out stays stuck: the box cannot be passed in
+  the passage. Stand at the west end (where the box was), and in the game's
+  terminal window type `move girlbx.02 0 66339 66605 889 0 0 1.57`, press Enter,
+  then push it again.
+- To try it: `cargo play --world DeadCity --god`. In the terminal type
+  `move Connor 0 64800 66605 -1 0 0 1.57`, press Enter, put any weapon away and
+  walk forward into the box until the scene starts (about ten seconds).
+
 ## 2026-12-25 — Connor no longer freezes in the falling animation
 
 - Playtest bug, seen once in Dead City: Connor stood on the ground in the

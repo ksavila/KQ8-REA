@@ -982,6 +982,9 @@ pub struct WorldState {
     /// bit 0x8 lost: far, off or hidden; `object-lighting.md` rule 41),
     /// lower case: clicks pass through them (M1 step 7b).
     switched_off: BTreeSet<String>,
+    /// The props present from the start have had their first trap contact
+    /// ([`Active::register_standing_props`]). False again after a restore.
+    pub standing_props_registered: bool,
     /// Remarks and speech (M4 4a-2, `talking.md`): every character's
     /// queue of lines.
     pub talk: Talk,
@@ -3895,7 +3898,21 @@ impl WorldState {
         // A box object (a barrel, a script's copy such as Dead City's
         // `paddle2`): its click box moves here; its drawing and collider
         // in the viewer.
-        let placement = self.place_of(&who).map(|old| moved_placement(old, flags, position, turn).0);
+        let mut placement = self.place_of(&who).map(|old| moved_placement(old, flags, position, turn).0);
+        // Below the floor, a prop with `keepOnGround` is lifted onto it, as
+        // after any move (buildings.md rule 3): Dead City's `girlbx.02` is
+        // put at z -1.
+        let (mut flags, mut position, mut lifted) = (flags, position, String::new());
+        if self.prop_colliders.get(&who.to_ascii_lowercase()).is_some_and(|b| b.kind.keep_on_ground) {
+            if let Some(p) = placement.as_mut() {
+                let floor = self.heights.as_ref().and_then(|h| h(p.position[0], p.position[1], true));
+                if let Some(z) = floor.filter(|z| *z > p.position[2]) {
+                    lifted = format!("; lifted from {:.0} onto the floor at {z:.0}", p.position[2]);
+                    p.position[2] = z;
+                    (flags, position) = (flags & !1, p.position);
+                }
+            }
+        }
         let click_box = match self.clickables.iter_mut().find(|c| !c.gone && c.name.eq_ignore_ascii_case(&who)) {
             Some(c) => {
                 c.placement = moved_placement(c.placement, flags, position, turn).0;
@@ -3914,7 +3931,7 @@ impl WorldState {
                 }
             }
         }
-        self.note(format!("{at}: move {who} {flags} {position:?} {turn:?}: handed to the viewer{click_box}"));
+        self.note(format!("{at}: move {who} {flags} {position:?} {turn:?}: handed to the viewer{click_box}{lifted}"));
         self.requests.push(Request::Move { who, flags, position, turn, at: at.to_string() });
         "0".into()
     }
@@ -5552,6 +5569,7 @@ impl Active {
                 connor_script_list: None,
                 deleted: BTreeSet::new(),
                 switched_off: BTreeSet::new(),
+                standing_props_registered: false,
                 connor_stats: None,
                 terrain_hazards: Default::default(),
                 connor_stats_events: 0,
@@ -6304,6 +6322,40 @@ impl Active {
         let calls = self.traps_check_path(&v, false, false, Some(&path));
         self.character_placements();
         calls
+    }
+
+    /// A prop's collider has just joined the collision world: it enters
+    /// every trap it already stands in, without having to move (traps.md
+    /// rule 5c, object-lighting.md rule 41). Dead City's `girltrap` needs
+    /// its two fixed bumpers inside, so that the box leaving gives `Cue 302`.
+    pub fn register_standing_prop(&mut self, name: &str) -> Vec<String> {
+        let mut calls = Vec::new();
+        for i in 0..self.world.traps.len() {
+            // An earlier trap's script may have moved, deleted or changed it.
+            if self.world.is_deleted(name) || self.world.is_switched_off(name) { break; }
+            let Some(b) = self.world.prop_colliders.get(&name.to_ascii_lowercase()) else { break };
+            let collision_type = self.world.collision_type_of(name).unwrap_or(b.kind.collision_type);
+            let trap = &self.world.traps[i];
+            if !trap.counts(collision_type) || trap.inside.iter().any(|n| n.eq_ignore_ascii_case(name)) { continue; }
+            let b = b.clone();
+            let placement = self.world.place_of(name).unwrap_or(b.placement);
+            let balls = crate::collide::BallStack::from_box(b.min, b.max);
+            let shape = if b.kind.ball_stack { crate::trap::VisitorShape::Balls(&balls) }
+                else { crate::trap::VisitorShape::Box(placement.rotation) };
+            let v = Visitor { name: &b.name, collision_type, from: placement.position,
+                position: placement.position, min: b.min, max: b.max, shape };
+            calls.extend(self.trap_check_at(i, &v, false, false, None));
+        }
+        self.character_placements();
+        calls
+    }
+
+    /// The same for every prop whose collider is in the world now: once
+    /// after the world is built, and once more after a save is restored.
+    pub fn register_standing_props(&mut self) -> Vec<String> {
+        self.world.standing_props_registered = true;
+        let names: Vec<_> = self.world.prop_colliders.values().map(|b| b.name.clone()).collect();
+        names.iter().flat_map(|name| self.register_standing_prop(name)).collect()
     }
 
     /// Retain original shapes for script placement, including restored occupants.

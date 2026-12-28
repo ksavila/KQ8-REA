@@ -596,6 +596,8 @@ impl Snapshot {
                         w.map_log.push("disk restore: Connor remains on the teleporter pad".into());
                     }
                 }
+                // Saves from before standing props counted lack them.
+                sim.active.world.standing_props_registered = false;
                 sim.connor_checked_at = self.trap_checked_at;
             }
             if let Some(drains) = &self.drains {

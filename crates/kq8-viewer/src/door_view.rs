@@ -574,6 +574,9 @@ pub fn spawn_doors(
     main_log: &mut Log,
     gpu: &crate::anim_gpu::AnimGpu,
 ) {
+    // So far these are the plain props' alone (`setup_objects` has already
+    // taken them out of `objects.objects`).
+    let props = colliders.clone();
     let log = match Log::create("doors") {
         Ok(l) => l,
         Err(e) => {
@@ -786,7 +789,8 @@ pub fn spawn_doors(
     }
     active.world.camera_world = objects.realm.clone();
     active.world.prop_placements = std::mem::take(&mut objects.prop_placements);
-    active.register_prop_colliders(objects.objects.iter().cloned());
+    main_log.summary(format!("traps: the shapes of {} props registered", props.len()));
+    active.register_prop_colliders(props);
     active.world.shadows_allowed = objects.shadows_allowed;
     // Traps (3d-2): loaded where the start-up scripts left them.
     let mut trap_log = match Log::create("traps") {

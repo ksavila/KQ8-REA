@@ -130,6 +130,58 @@ fn pushed_prop_leaving_an_occupied_trigger_sends_cue_302_with_its_name() {
 }
 
 #[test]
+fn a_prop_standing_in_a_trigger_counts_so_the_pushed_one_leaves_with_cue_302() {
+    let mut a = world("if test $2 == Cue\n set Test::cue $3 $4\nendif\nif test $2 == Off\n set Test::off $3\nendif\n");
+    plate(&mut a, "plate", [0.; 3], 20., 1);
+    let post = prop(&mut a, "bumper", [22., 0., 0.], false);
+    let far = prop(&mut a, "outside", [200., 0., 0.], false);
+    let mut pushed = prop(&mut a, "crate", [0.; 3], true);
+    a.register_prop_colliders([post, far, pushed.clone()]);
+    assert_eq!(a.register_standing_props(), ["plate On bumper", "plate Cue 301 crate"]);
+    assert!(a.register_standing_props().is_empty(), "each enters once");
+    assert!(push(&mut a, &mut pushed, [100., 0., 0.]).is_empty(), "its path still started inside");
+    assert_eq!(push(&mut a, &mut pushed, [1., 0., 0.]), ["plate Cue 302 crate"]);
+    assert_eq!(a.scripts.vars.get("Test::cue"), Some("302 crate"));
+    assert_eq!(a.scripts.vars.get("Test::off"), None);
+}
+
+#[test]
+fn a_prop_a_script_puts_below_the_floor_is_lifted_onto_it() {
+    let moved = |keep_on_ground: bool, floor: f32| {
+        let mut a = world("move crate 0 70 30 -1 0 0 1.57\n");
+        a.world.heights = Some(Box::new(move |_, _, _| Some(floor)));
+        let mut b = prop(&mut a, "crate", [0., 0., 50.], true);
+        b.kind.keep_on_ground = keep_on_ground;
+        a.register_prop_colliders([b]);
+        a.run_script("plate.cs", &["plate".into()]);
+        let place = a.world.place_of("crate").unwrap().position;
+        let sent = a.world.requests.iter().find_map(|r| match r {
+            crate::active::Request::Move { position, .. } => Some(*position),
+            _ => None,
+        });
+        assert_eq!(sent, Some(place), "the viewer puts it at the same place");
+        place
+    };
+    assert_eq!(moved(true, 864.), [70., 30., 864.]);
+    assert_eq!(moved(true, -900.), [70., 30., -1.], "only ever raised");
+    assert_eq!(moved(false, 864.), [70., 30., -1.]);
+}
+
+#[test]
+fn a_standing_prop_enters_only_with_its_collider_in_the_world_and_a_matching_mask() {
+    let mut a = world("");
+    plate(&mut a, "plate", [0.; 3], 20., 1);
+    plate(&mut a, "connors", [0.; 3], 20., 4);
+    let b = prop(&mut a, "bumper", [0.; 3], false);
+    a.register_prop_colliders([b]);
+    a.switch_collider("bumper", false);
+    assert!(a.register_standing_props().is_empty(), "too far away: its collider is out");
+    a.switch_collider("bumper", true);
+    assert_eq!(a.register_standing_prop("bumper"), ["plate On bumper"]);
+    assert!(a.world.traps[1].inside.is_empty());
+}
+
+#[test]
 fn pushed_prop_uses_a_type_changed_by_an_earlier_callback_in_the_same_update() {
     let mut a = world("if test $2 == On\n KQObject::collisionType next -1\nendif\n");
     plate(&mut a, "plate", [0.; 3], 20., 1);

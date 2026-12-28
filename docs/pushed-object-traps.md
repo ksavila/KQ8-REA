@@ -17,6 +17,15 @@ updated. Traps now expose their resolved position to getLoc and
 checkDistance, as those original callbacks require. A moved prop that
 has no clickable box can also resolve its recorded position.
 
+## Objects that already stand in a trigger
+
+Since 2026-12-27 a prop also enters a trigger without moving, when its
+collider joins the collision world: once after the world is built or a
+save is restored, and whenever Connor comes near it (`traps.md` rule 5c,
+`object-lighting.md` rule 41). Dead City's girltrap depends on it: two
+fixed bumpers stand in it, so the box leaving gives Cue 302 and not Off.
+A prop copy that a script loads while playing does not do this yet.
+
 ## Sources and limits
 
 Rules come from `behaviour/traps.md` rules 4-9 and

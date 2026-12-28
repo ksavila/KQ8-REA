@@ -529,7 +529,8 @@ pub fn apply_collider_switches(
     mut buildings: Option<ResMut<crate::terrain_view::Buildings>>,
     shared: Res<Shared>,
 ) {
-    if switches.0.is_empty() {
+    let first = sim.as_ref().is_some_and(|s| !s.active.world.standing_props_registered);
+    if switches.0.is_empty() && !first {
         return;
     }
     let (mut sim, mut colliders, mut view) = (sim, colliders, view);
@@ -584,6 +585,13 @@ pub fn apply_collider_switches(
             if on { "back" } else { "out" },
             if sim.is_some() { ", clicks follow" } else { "" }
         ));
+        // Back in the collision world: it enters the traps it stands in.
+        if let Some(s) = sim.as_mut().filter(|_| on && !first) {
+            s.active.register_standing_prop(&name);
+        }
+    }
+    if let Some(s) = sim.as_mut().filter(|_| first) {
+        s.active.register_standing_props();
     }
     let mut log = shared.log.lock().unwrap();
     for l in lines {
