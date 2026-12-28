@@ -1,5 +1,27 @@
 # MODLOG
 
+## 2026-12-28 — The Swamp tower's gate lets Connor in once it is open
+
+- Playtest bug: an arrow on the pulley raised the iron gate, but something
+  invisible still stopped Connor until he left the Swamp and came back.
+- Cause: the script did make the gate passable, but Connor's movement never
+  looked at that. It only asked which objects are solid when the world loads.
+- Fix (`connor_mover.rs`, `connor_view.rs`): it now asks at every update.
+- This applies to every door, chest and scripted moving object. Looking through
+  all scripts, it should also open up the Barren queen's jail doors and lever, and the
+  wizard's book and quill in Daventry. **Not tested** there.
+- Seen, not changed: plain objects still keep their old solidity until a reload.
+  One case found: Daventry's bell stand, after the bell is hung.
+- Checked: in the real game the old build stops him at the open gate. In the
+  new one an arrow opens it and he walks in to the pulley; the closed gate still
+  stops him (new test `swamp_keep_gate.rs`, and a new unit test).
+  Also played by hand: the gate works. **Not tested:** after a real fight with the witch (the runs remove
+  her by command), and with the Modern camera.
+- To try it (one line): `cargo play --world Swamp --god --no-ai --at 159632,19500,3.14
+  --command "deleteObject Swmpwich,10" --command "KQMonster::inventory Connor
+  INVITEM_ShortBow 1,20" --command "KQConner::setDoMode 1,35"`
+  Shoot the pulley through the gate, wait for it to rise, then walk in.
+
 ## 2026-12-28 — Connor's execution of the Swamp Henchman plays
 
 - Playtest bug: the Henchman's death scene on the tower's bridge made no sense.

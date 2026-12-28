@@ -2161,9 +2161,10 @@ impl WorldState {
             old & CLICKABLE != 0,
             new & CLICKABLE != 0
         ));
-        if character.is_none() && (old ^ new) & CONNOR_MASK != 0 {
-            // No Daventry door script does this; the collider list is not
-            // rebuilt in this step.
+        // Doors, chests and scripted animated objects hand their type to
+        // his collision each update; plain objects and buildings don't yet.
+        let followed = self.door_index(name).is_some() || self.object_index(name).is_some() || self.chest_index(name).is_some();
+        if character.is_none() && !followed && (old ^ new) & CONNOR_MASK != 0 {
             self.note(format!("{at}: NOTE bits Connor collides with changed on {name}; not applied to his collision (not done)"));
         }
         "0".into()

@@ -3335,6 +3335,8 @@ pub fn connor_step(
         sim.updates += 1;
         return;
     }
+    // Asked again each update: a script may have opened a gate.
+    let solid_order = objects.as_ref().map(|c| kq8_core::connor_mover::solid_for_connor(&c.0, order.as_ref().map(|o| &o.0[..])));
     let mut scene = MoverScene::new(
         &lookup.0,
         buildings.as_ref().map_or(&[][..], |b| &b.0),
@@ -3357,7 +3359,7 @@ pub fn connor_step(
             }
         }
     }
-    scene.order = order.as_ref().map(|o| &o.0[..]);
+    scene.order = solid_order.as_deref();
     // M4 4d-12-3: the characters solid for him now.
     let solid = characters.list.clone();
     scene.characters = &solid;
